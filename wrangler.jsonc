@@ -6,6 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "assets": { "directory": "public" },
+  // Cloudflare creates the DNS record and certificate. The domain must be in the same account.
+  "routes": [{ "pattern": "journal.pakanthro.org", "custom_domain": true }],
   // Replace the ID with the one printed by: npx wrangler d1 create jihss
   "d1_databases": [{ "binding": "DB", "database_name": "jihss", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "jihss-files" }],
