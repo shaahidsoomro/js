@@ -23,6 +23,7 @@ import { canDiscard, discard } from '../lib/trash'
 import { Office, Rare, type Task, Tasks } from '../views/office'
 import { DraftNote } from './drafts'
 import { Checks, checksOf } from './indexing'
+import { PdfChecks } from './identifiers'
 import { Handler, ownOnly, type Row, rowsOf, Views } from './stages'
 import { clearToPublish } from '../lib/publish'
 import { pagesOf } from './issues'
@@ -45,12 +46,13 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const s = c.get('settings')
   const on = (id: string) => active(s).some((p) => p.id === id)
   const mine = '(s.submitter_id = ? OR EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?))'
-  const [paying, refused, setup, advised, dated] = await Promise.all([
+  const [paying, refused, setup, advised, dated, broken] = await Promise.all([
     on('fees') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM payments p JOIN submissions s ON s.id = p.submission_id WHERE p.status IN ('sent', 'waiver_requested') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id) : null,
     on('crossref') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM doi_deposits d JOIN submissions s ON s.id = d.submission_id WHERE d.status = 'failed' AND NOT ${mine}`, me(c).id, me(c).email) : null,
     me(c).is_admin && !c.get('practice') ? inspect(c.env, s, box) : null,
     one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(DISTINCT s.id) AS n FROM advice a JOIN submissions s ON s.id = a.submission_id AND s.round = a.round WHERE s.status IN ('submitted', 'in_review') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id),
     db.prepare("SELECT * FROM issues WHERE published_at IS NULL AND (publish_at IS NOT NULL OR publish_error <> '')").all<Issue>().then((r) => r.results),
+    one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM doi_checks k JOIN submissions s ON s.id = k.submission_id AND s.doi = k.doi WHERE k.state IN ('missing', 'elsewhere') AND s.status = 'published'"),
   ])
   // The list shows the latest change first. What another editor handles is their work, but an administrator still sees when it is late
   const open = all.filter((x) => !x.mine).reverse()
@@ -62,6 +64,7 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const some = (one: string, many: string) => (n: number) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
   const review = rows.filter((x) => x.status === 'in_review')
   for (const i of dated.filter((x) => x.publish_error)) tasks.push({ title: `${issueName(i)} was not published on its date`, text: i.publish_error!, action: 'Put it right', link: `/editor/issues/${i.id}/publish?step=3`, urgent: true })
+  if (broken?.n) tasks.push({ title: some('DOI does not lead to its article', 'DOIs do not lead to their articles')(broken.n), text: 'Readers who follow such a link do not find the article.', action: 'See which', link: '/editor/indexing/dois' })
   if (advised?.n) tasks.push({ title: some('manuscript has a guest editor’s recommendation', 'manuscripts have a guest editor’s recommendation')(advised.n), text: 'Read it with the reviews, then decide.', action: 'Decide', link: `/editor/submissions/${advised.id}`, urgent: true })
   add((me(c).is_admin ? open : rows).filter((x) => x.late), some('manuscript has an overdue review', 'manuscripts have overdue reviews'), 'Send a reminder, or invite someone else.', 'See the reviews', true)
   add(review.filter((x) => !x.waiting && x.done >= 2), some('manuscript is ready for a decision', 'manuscripts are ready for a decision'), 'All its reviews have arrived.', 'Decide', true)
@@ -162,6 +165,7 @@ editor.get('/editor/submissions/:id', async (c) => {
         <Field label="Issue" name="issue" value={s.issue_id ?? ''} options={[...(s.status === 'published' ? [] : [['', 'Not scheduled'] as const]), ...issues.filter((i) => s.status !== 'published' || i.id === s.issue_id).map((i) => [i.id, `${issueName(i)}${i.published_at ? ', published' : ''}`] as const)]} optional hint={s.status === 'published' ? undefined : 'Choosing a published issue publishes the article immediately.'} />
         <div class="pair"><Field label="Pages" name="pages" value={s.pages} optional max={20} hint="For example 12-34" /><Field label="DOI" name="doi" value={s.doi} optional max={200} hint={active(c.get('settings')).some((p) => p.id === 'crossref') ? 'Leave empty to have one assigned on publication.' : 'Register it with your DOI agency first.'} /></div>
         <Field label={files.some((f) => f.kind === 'galley') ? 'Replace the final PDF' : 'Final PDF'} name="file" type="file" accept=".pdf" optional hint="Needed before scheduling. The latest PDF is the one readers get." /><div><button class="button">Save</button></div></form>}
+      {production && files.some((f) => f.kind === 'galley') && <section class="panel"><h2>PDF and Google Scholar</h2>{await PdfChecks(c, [s.id])}</section>}
       {s.status === 'published' && <section class="panel"><h2>Corrections and retractions</h2>
         {notices.length > 0 && <ul class="entries bare">{notices.map((n) => <li><strong>{NOTICE_KINDS[n.kind]}</strong> <span class="muted"><When at={n.created_at} /></span><p class="keep prose">{n.body}</p><form method="post" action={`/editor/submissions/${s.id}/notices/${n.id}/remove`} data-confirm="Remove this notice from the article? Do this only if it was a mistake or a concern has been settled."><button class="button quiet small">Remove</button></form></li>)}</ul>}
         <details><summary>Add a notice</summary><form method="post" action={`/editor/submissions/${s.id}/notices`} class="fields space" data-confirm="Publish this notice with the article and email the author?">

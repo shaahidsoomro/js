@@ -7,6 +7,7 @@ import { editorOnly, me } from '../lib/auth'
 import { articles, issueName, logEvent, now, one, publishedIssues } from '../lib/db'
 import { doaj } from '../lib/exports'
 import { type Lookup, lookedUp, LookupError, lookUp, references, similar } from '../lib/integrity'
+import { known, makePack, missingIn, PACK_NAMES, PACKS } from '../lib/packs'
 import { readiness, RULES_READ } from '../lib/readiness'
 import { Field, StatusTag, When } from '../views/ui'
 import { Office } from '../views/office'
@@ -17,7 +18,7 @@ for (const p of ['/editor/indexing', '/editor/indexing/*', '/editor/submissions/
 const STATE = { yes: ['good', 'Met'], no: ['bad', 'Not met'], ask: ['', 'Check yourself'] } as const
 indexing.get('/editor/indexing', async (c) => {
   const s = c.get('settings')
-  const [{ cards, gaps }, issues] = await Promise.all([readiness(c.env.DB, s), publishedIssues(c.env.DB)])
+  const [{ cards, gaps }, issues, facts] = await Promise.all([readiness(c.env.DB, s), publishedIssues(c.env.DB), known(c.env.DB, s, origin(c))])
   return c.html(<Office c={c} title="Indexing"><div class="page-head"><div><h1>Indexing</h1><p class="muted">How ready the journal is for each index, from what this site can see. The rules were read at their sources on {RULES_READ}; read them again before you apply. The indexes make their own decisions.</p></div></div>
     {cards.map((card) => {
       const checked = card.criteria.filter((x) => x.state !== 'ask')
@@ -25,6 +26,8 @@ indexing.get('/editor/indexing', async (c) => {
       return <section class="panel"><h2>{card.name}</h2><p>{card.summary} <a href={card.source}>Read the rules</a></p><p id={`p-${card.id}`}>{met} of {checked.length} checks are met.</p><progress value={met} max={checked.length} aria-labelledby={`p-${card.id}`}></progress>
         <details open={met < checked.length && card.id === 'doaj'}><summary>See the checks<span class="sr">: {card.name}</span></summary><ul class="lights bare">{[...card.criteria].sort((a, b) => ['no', 'ask', 'yes'].indexOf(a.state) - ['no', 'ask', 'yes'].indexOf(b.state)).map((x) => <li><span class={`status ${STATE[x.state][0]}`}>{STATE[x.state][1]}</span><div><h3>{x.name}</h3><p>{x.text}</p></div></li>)}</ul></details></section>
     })}
+    <section class="panel"><h2>Application packs</h2><p>Each pack holds the steps, the answers and the tables for one application. What only you can answer is asked once and used in all of them.</p><ul class="entries bare">{PACKS.map((p) => { const left = missingIn(makePack(p, facts)); return <li class="row"><span><a class="title-link" href={`/editor/indexing/packs/${p}`}>{PACK_NAMES[p]}</a></span><span class={`status ${left ? 'act' : 'good'}`}>{left ? `${left} ${left === 1 ? 'answer' : 'answers'} missing` : 'Complete'}</span></li> })}</ul></section>
+    <section class="panel"><h2>DOIs and PDFs</h2><div class="row"><a class="button" href="/editor/indexing/dois">DOIs of all articles</a><a class="button quiet" href="/editor/indexing/pdfs">Checks of the PDFs</a></div></section>
     <section class="panel"><h2>File for DOAJ</h2>{!issues.length ? <p class="muted">There are no published articles yet.</p> : !(s.issn_online || s.issn_print) ? <p class="muted">DOAJ needs an ISSN. Enter it in Settings first.</p>
       : <form method="get" action="/editor/indexing/doaj.xml" class="fields" data-plain="true"><Field label="Articles" name="issue" options={[['all', 'All published articles'], ...issues.map((i) => [i.id, issueName(i)] as const)]} hint="Upload the file on doaj.org, in the publisher area, under “Upload article XML”. An article sent again replaces the earlier record." /><div><button class="button">Download</button></div></form>}</section>
     <section class="panel"><h2>Gaps in article details</h2><p class="muted">In the latest six issues. Complete records are easier to find and cite. Each article page also offers its record as JATS XML, the format archives and indexes use.</p>{gaps.length ? <ul class="entries bare">{gaps.map((g) => <li><a href={`/editor/submissions/${g.article.id}`}>{g.article.title}</a><p class="muted">Missing: {g.missing.join(', ')}</p></li>)}</ul> : <p>Nothing is missing.</p>}</section></Office>)

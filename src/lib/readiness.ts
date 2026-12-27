@@ -1,5 +1,7 @@
 import type { Article, Settings } from '../types'
 import { all, articles, issueName, one } from './db'
+import type { IssnResult } from './issn'
+import type { Finding } from './pdfcheck'
 
 /** yes and no are read from the site; ask is for a person to judge. */
 export interface Criterion { name: string; state: 'yes' | 'no' | 'ask'; text: string }
@@ -12,7 +14,7 @@ const scholarly = (a: Article) => !/book review/i.test(a.section)
 const percent = (part: number, whole: number) => Math.round((100 * part) / whole)
 
 export async function readiness(db: D1Database, s: Settings, year = new Date().getUTCFullYear()): Promise<{ cards: Scorecard[]; gaps: { article: Article; missing: string[] }[] }> {
-  const [published, board, slugs, facts] = await Promise.all([
+  const [published, board, slugs, facts, portal, pdfs, dois] = await Promise.all([
     articles(db, 'i.id IN (SELECT id FROM issues WHERE published_at IS NOT NULL ORDER BY volume DESC, number DESC LIMIT 6)'),
     all<{ name: string; role: string; affiliation: string }>(db, 'SELECT name, role, affiliation FROM board'),
     all<{ slug: string }>(db, 'SELECT slug FROM pages WHERE published = 1'),
@@ -20,7 +22,13 @@ export async function readiness(db: D1Database, s: Settings, year = new Date().g
       (SELECT COUNT(*) FROM submissions s JOIN sections x ON x.id = s.section_id WHERE s.status = 'published' AND x.title NOT LIKE '%book review%') AS total, (SELECT MIN(published_at) FROM issues) AS first,
       (SELECT COUNT(*) FROM pages WHERE published = 1 AND body LIKE '%{fees}%') AS fees, (SELECT COUNT(*) FROM pages WHERE published = 1 AND body LIKE '%copyright%') AS copyright,
       (SELECT COUNT(*) FROM submissions s JOIN sections x ON x.id = s.section_id WHERE s.status = 'published' AND x.title NOT LIKE '%book review%' AND (SELECT COUNT(DISTINCT reviewer_id) FROM reviews r WHERE r.submission_id = s.id AND r.status = 'completed') < 2) AS underreviewed`),
+    all<{ issn: string; result: string }>(db, 'SELECT issn, result FROM issn_checks'),
+    all<{ result: string }>(db, "SELECT k.result FROM pdf_checks k JOIN files f ON f.id = k.file_id JOIN submissions s ON s.id = f.submission_id WHERE s.status = 'published' AND f.id = (SELECT MAX(id) FROM files WHERE submission_id = s.id AND kind = 'galley')"),
+    one<{ n: number; without: number; broken: number }>(db, "SELECT COUNT(*) AS n, COALESCE(SUM(s.doi = ''), 0) AS without, COALESCE(SUM(k.state IN ('missing', 'elsewhere')), 0) AS broken FROM submissions s LEFT JOIN doi_checks k ON k.submission_id = s.id AND k.doi = s.doi WHERE s.status = 'published'"),
   ])
+  const record = portal.filter((p) => p.issn === s.issn_online || p.issn === s.issn_print).map((p) => JSON.parse(p.result) as IssnResult)
+  const wrong = record.find((r) => r.state === 'bad')
+  const poor = pdfs.filter((p) => (JSON.parse(p.result) as Finding[]).some((x) => x.state === 'bad')).length
   const f = facts!
   const page = (slug: string) => slugs.some((p) => p.slug === slug)
   const is = (name: string, good: unknown, yes: string, no: string): Criterion => ({ name, state: good ? 'yes' : 'no', text: good ? yes : no })
@@ -33,7 +41,8 @@ export async function readiness(db: D1Database, s: Settings, year = new Date().g
   const byBoard = (items: Article[]) => items.filter((a) => a.authors.some((x) => members.has(person(`${x.given_name} ${x.family_name}`)))).length
   const recent = f.total >= 1 ? published.filter((a) => scholarly(a) && Date.parse(a.published_at!) > Date.now() - 365 * 86_400_000).length : 0
 
-  const issn = is('ISSN', s.issn_online || s.issn_print, 'Entered and shown on the site. The journal name must match the ISSN record exactly.', 'Not entered. Apply to the national ISSN centre.')
+  const issn = is('ISSN', (s.issn_online || s.issn_print) && !wrong, record.length ? 'Entered here, and found on the ISSN Portal.' : 'Entered and shown on the site. Check it against the ISSN Portal, because the names must match exactly.', wrong ? wrong.notes[0]! : 'Not entered. The ISSN pack below says how to get one.')
+  const identifiers = is('DOIs that work', dois!.n && !dois!.without && !dois!.broken, 'Every published article has one, and no broken one is known.', !dois!.n ? none : dois!.without ? `${dois!.without} of ${dois!.n} published articles have no DOI.` : `${dois!.broken} of ${dois!.n} DOIs do not lead to their article.`)
   const ethics = is('Publication ethics statement', page('ethics'), 'Published.', 'The page is not published.')
   const review = is('Peer review policy', page('peer-review'), 'Published.', 'The page is not published.')
   const englishRecords = is('English titles and abstracts', published.every((a) => a.language === 'en' || (a.title_alt && a.abstract_alt)), 'Every article has them. The submission form requires them.', 'Some articles in Urdu have no English title or abstract.')
@@ -58,7 +67,8 @@ export async function readiness(db: D1Database, s: Settings, year = new Date().g
       launched,
       is('Articles to find', published.length, 'Each has its own address, a free abstract and the details Scholar reads.', none),
       is('Full text as PDF', published.length && published.every((a) => a.galley), 'Every article in the latest issues has one, well under the limit of 5 MB.', published.length ? 'Some articles have no PDF.' : none),
-      ask('Text can be searched', 'Open a published PDF and search for a word. Scanned pages cannot be read.'),
+      pdfs.length ? is('PDFs agree with their pages', !poor, `${pdfs.length} checked: text can be searched, and title and authors match.`, `${poor} of ${pdfs.length} checked PDFs need a look. See “Checks of the PDFs” below.`)
+        : ask('PDFs agree with their pages', 'Title and authors in the PDF must match the page, and the text must be searchable. See “Checks of the PDFs” below.'),
     ] },
     { id: 'doaj', name: 'DOAJ', summary: 'Free. Also counts as international indexing for the HEC. Upload the file below after the journal is accepted.', source: 'https://doaj.org/apply/guide/', criteria: [
       issn, launched,
@@ -72,7 +82,7 @@ export async function readiness(db: D1Database, s: Settings, year = new Date().g
       is('Aims, guidelines and review process', page('about') && page('guidelines') && page('peer-review'), 'All published.', 'Publish the pages About, Author guidelines and Peer review.'),
       contact,
       is('Few articles by the board', latest.length && latest.every((i) => byBoard(i.items) <= i.items.length * 0.25), 'At most 25% in each of the two latest issues, going by names. Reviewers count too, so check them.', latest.length ? `More than 25% in: ${latest.filter((i) => byBoard(i.items) > i.items.length * 0.25).map((i) => issueName(i.issue)).join(', ')}.` : none),
-      reviewers,
+      reviewers, identifiers,
       ask('Named contact person', 'DOAJ asks for a person as well as the journal’s own email address.'),
     ] },
     { id: 'hec', name: 'HEC Pakistan, category Y', summary: 'National recognition. The HEC sets the dates for applications and charges a fee. International indexing must follow within five years.', source: 'https://uoc.edu.pk/Downloads/HEC%20Journals%20and%20Publication%20Policy%202024-As%20amended%20wef%2005-11-2025.pdf', criteria: [
@@ -95,6 +105,17 @@ export async function readiness(db: D1Database, s: Settings, year = new Date().g
       ask('Reputation', 'Articles should be cited by journals already in Scopus.'),
     ] },
   ]
+  cards.push({ id: 'wos', name: 'Web of Science', summary: 'Selective. New journals are judged by 24 quality criteria and enter the Emerging Sources Citation Index. There is no wait after the first check, but at least two years after a failed full evaluation.', source: 'https://clarivate.com/academia-government/scientific-and-academic-research/research-discovery-and-referencing/web-of-science/web-of-science-core-collection/editorial-selection-process/journal-evaluation-process-selection-criteria/', criteria: [
+    issn, contact, review, ethics, launched, englishRecords,
+    is('Website of the publisher', s.publisher_url, 'Linked from every page. It must link back to this journal.', 'Enter it in Settings. Both websites must link to each other.'),
+    is('Stated frequency', s.frequency, `${s.frequency}. Issues must appear as promised.`, 'Enter it in Settings.'),
+    is('Affiliations of the board', board.length && board.every((b) => b.affiliation), 'All have one. Give the country as well.', board.length ? 'Some members have none.' : 'The board is empty.'),
+    is('Affiliation and country of every author', published.length && published.every((a) => a.authors.every((x) => x.affiliation && x.country)), 'Complete in the latest issues.', published.length ? 'Some are missing. See the gaps below.' : none),
+    is('Funding stated in articles', published.length && published.filter(scholarly).every((a) => a.funding), 'Every research article states it.', published.length ? 'Some research articles say nothing about funding.' : none),
+    ask('References in Roman script', 'Cited works, names and affiliations must be readable in Roman script, also in Urdu articles.'),
+    ask('Contacts for editing and production', 'Both are asked for by name.'),
+    ask('Depth and reach', 'Enough articles across the whole scope, with authors and editors who publish in the field and come from different places.'),
+  ] })
   const gaps = published.map((a) => ({ article: a, missing: [
     !a.galley && 'PDF', !a.pages && 'pages', !a.doi && 'DOI', !a.keywords && 'keywords', !a.refs && scholarly(a) && 'references', a.authors.some((x) => !x.affiliation) && 'an affiliation', a.authors.some((x) => !x.country) && 'a country', a.authors.some((x) => !x.orcid) && 'an ORCID iD',
   ].filter((x): x is string => !!x) })).filter((g) => g.missing.length)

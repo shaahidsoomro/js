@@ -281,3 +281,26 @@ document.addEventListener('submit', async (e) => {
   box.textContent = message
   box.focus()
 })
+
+// Compare final PDFs with their articles, one after the other
+const checks = all('[data-pdf-check]')
+if (checks.length) (async () => {
+  for (const box of checks) {
+    const run = async () => {
+      const status = box.querySelector('[role=status]')
+      status.textContent = 'Reading the PDF…'
+      try {
+        const { readPdf } = await import('/pdfcheck.js')
+        const body = new FormData()
+        body.set('file', box.dataset.file)
+        body.set('found', JSON.stringify(await readPdf(`/files/${box.dataset.file}`)))
+        const r = await fetch(box.dataset.pdfCheck, { method: 'POST', body, headers: { 'x-form': '1' } })
+        if (!r.ok) throw new Error((await r.json()).error)
+        box.innerHTML = await r.text()
+      } catch (e) { status.textContent = `The PDF could not be checked. ${e.message}` }
+    }
+    box.addEventListener('click', (e) => { if (e.target.closest('[data-check-again]')) run() })
+    if (box.dataset.auto) await run()
+  }
+})()
+all('[data-print]').forEach((b) => b.addEventListener('click', () => print()))

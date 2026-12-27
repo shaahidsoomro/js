@@ -331,3 +331,9 @@ progress::-webkit-progress-bar { background: var(--inset); } progress::-webkit-p
 .indexes li { display: flex; align-items: center; gap: .75rem; }
 .index-logo { display: grid; flex: none; place-items: center; width: 2.5rem; height: 2.5rem; font-weight: 700; color: #000; background: #fff; border: 1px solid var(--line); border-radius: 8px; } .index-logo svg { width: 1.6rem; height: 1.6rem; }
 .block .planned { padding-bottom: 0; color: var(--muted); }
+
+/* Application packs, sample issue and PDF checks */
+.answers > li { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start; padding: .85rem 0; border-top: 1px solid var(--line); } .answers > li > div { min-width: 0; overflow-wrap: anywhere; } .answers h3, .answers p { margin: 0; } .answers p { margin-top: .2rem; } .answers .button { flex: none; }
+.pdf-check + .pdf-check { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.sheet { margin-top: 1.5rem; padding: clamp(1rem, 5vw, 3rem); background: #fff; color: #000; border: 1px solid var(--line); } .sheet h2, .sheet dt, .sheet dd { color: #000; } .sheet-cover { text-align: center; padding: 3rem 0; } .sheet-cover img { max-width: min(100%, 22rem); max-height: 30rem; } .sheet-name { font: 700 clamp(2.2rem, 7vw, 4rem)/1.05 var(--display, 'Amatic SC'); } .sheet-page { padding: 2rem 0; border-top: 1px solid #ccc; }
+@media print { .no-print, .office-top, .tabs, .help, .footer, footer, header { display: none !important; } .sheet { border: 0; padding: 0; margin: 0; } .sheet-page { break-before: page; border: 0; } }

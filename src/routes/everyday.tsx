@@ -1,4 +1,5 @@
 // What every screen of the editorial office shares: simple and advanced mode, the search, undo and the trash
+import { PACK_NAMES, PACKS } from '../lib/packs'
 import { Hono } from 'hono'
 import { type App, type C, type Issue, type Status, type User, UserError } from '../types'
 import { adminOnly, editorOnly, me } from '../lib/auth'
@@ -34,6 +35,7 @@ interface Place { name: string; where: string; link: string; words?: string }
 const places = (c: C): Place[] => [
   ...screens(c).map((x) => ({ name: x.name, where: 'Screen', link: x.link })),
   { name: 'Board', where: 'Screen', link: '/editor/stages', words: 'stages kanban drag' }, { name: 'New announcement', where: 'Screen', link: '/editor/announcements/new', words: 'news' }, { name: 'New letter', where: 'Screen', link: '/editor/letters/new' },
+  ...PACKS.map((p) => ({ name: `${PACK_NAMES[p]} application pack`, where: 'Screen', link: `/editor/indexing/packs/${p}`, words: 'apply index membership' })), { name: 'DOIs of all articles', where: 'Screen', link: '/editor/indexing/dois', words: 'crossref backfill broken resolve' }, { name: 'Checks of the PDFs', where: 'Screen', link: '/editor/indexing/pdfs', words: 'google scholar' }, { name: 'Sample issue', where: 'Screen', link: '/editor/indexing/sample', words: 'issn' },
   { name: 'Issue covers', where: 'Screen', link: '/editor/issues', words: 'picture image' }, { name: 'Publish on a date', where: 'Screen', link: '/editor/issues', words: 'schedule scheduled planned time' }, { name: 'Special issues, guest editors and calls for papers', where: 'Screen', link: '/editor/issues' },
   { name: 'Practice journal', where: 'Screen', link: '/editor/practice', words: 'sample demo training' }, { name: 'Your profile and summary emails', where: 'Screen', link: '/profile', words: 'digest daily weekly password' }, { name: 'Two-step sign-in', where: 'Screen', link: '/profile/two-step', words: 'security code phone' },
   ...(me(c).is_admin ? [

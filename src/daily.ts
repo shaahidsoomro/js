@@ -1,6 +1,9 @@
 import type { Env } from './types'
 import { inDays, now, one } from './lib/db'
+import type { Settings } from './types'
+import { all } from './lib/db'
 import { checkBackup } from './lib/backup'
+import { checkDois } from './lib/doi'
 import { sendDigests } from './lib/digest'
 import { dropOldDrafts } from './lib/drafts'
 import { remindReviewers } from './lib/reminders'
@@ -26,4 +29,7 @@ export async function daily(env: Env) {
     AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.reviewer_id = users.id) AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.submitter_id = users.id)`).bind(inDays(-14)).run().catch((e) => console.error(e))
   await purge(env).catch((e) => console.error(e))
   await checkBackup(env)
+  // Each DOI about once a month
+  const s = Object.fromEntries((await all<{ key: string; value: string }>(db, "SELECT key, value FROM settings WHERE key IN ('site_url', 'crossref_test')")).map((x) => [x.key, x.value])) as Settings
+  if (s.crossref_test !== '1') await checkDois(db, s, 10, inDays(-30)).catch((e) => console.error(e))
 }

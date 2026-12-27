@@ -1,4 +1,6 @@
 import { Hono } from 'hono'
+import type { FC } from 'hono/jsx'
+import { explain } from '../lib/doi'
 import type { Plugin } from './types'
 import { type App, type Article, type Env, type Settings, UserError } from '../types'
 import { handled } from '../lib/access'
@@ -12,6 +14,15 @@ const DEFAULT_SUFFIX = '{acronym}.v{volume}i{number}.{id}'
 
 const queue = (db: D1Database, id: number, prefix: string) => db.prepare(`INSERT INTO doi_deposits (submission_id, status, queued_at, next_at) SELECT id, 'queued', ?, ? FROM submissions WHERE id = ? AND instr(doi, ? || '/') = 1
   ON CONFLICT DO UPDATE SET status = 'queued', queued_at = excluded.queued_at, next_at = excluded.next_at, attempts = 0, message = ''`).bind(now(), now(), id, prefix)
+
+/** The DOI that an article gets, unless it has one. */
+export function doiFor(s: Settings, i: { id: number; volume: number; number: number; year: number }) {
+  if (!s.crossref_prefix) return ''
+  const values: Record<string, string | number> = { acronym: (s.acronym || 'article').toLowerCase().replace(/[^a-z0-9]/g, ''), ...i }
+  return `${s.crossref_prefix}/${(s.crossref_suffix || DEFAULT_SUFFIX).replace(/\{(\w+)\}/g, (_, k: string) => String(values[k] ?? ''))}`
+}
+/** Give articles their DOIs and have them registered. */
+export const assign = (db: D1Database, s: Settings, items: { id: number; volume: number; number: number; year: number }[]) => (s.crossref_prefix ? items.flatMap((i) => [db.prepare("UPDATE submissions SET doi = ? WHERE id = ? AND doi = ''").bind(doiFor(s, i), i.id), queue(db, i.id, s.crossref_prefix!)]) : [])
 
 const el = (name: string, value: string | number | undefined | null) => (value ? `<${name}>${xml(String(value))}</${name}>` : '')
 const published = (iso: string) => `<publication_date media_type="online"><month>${iso.slice(5, 7)}</month><day>${iso.slice(8, 10)}</day><year>${iso.slice(0, 4)}</year></publication_date>`
@@ -50,6 +61,9 @@ routes.post('/editor/doi/:id', editorOnly, async (c) => {
   return c.redirect(`/editor/submissions/${s.id}?ok=queued`, 303)
 })
 
+/** Why Crossref refused an article, in plain words, with its own words one click away. */
+export const Refusal: FC<{ message: string }> = ({ message }) => { const { text, fix } = explain(message); return <><p><strong>{text}</strong> {fix}</p><details><summary>What Crossref wrote</summary><p class="keep mono">{message}</p></details></> }
+
 export const crossref: Plugin = {
   id: 'crossref', name: 'Crossref DOIs', description: 'Gives each article a DOI when it is published and registers it with Crossref. Later changes to an article are sent again.',
   settings: [
@@ -64,15 +78,7 @@ export const crossref: Plugin = {
     ...(s.issn_online || s.issn_print ? [] : ['Enter an ISSN under Settings. Crossref needs one to identify the journal.']), ...(s.crossref_test === '1' ? ['Test system is on, so DOIs will not work for readers.'] : []),
   ],
   routes,
-  published: (c, items) => {
-    const s = c.get('settings')
-    if (!s.crossref_prefix) return []
-    return items.flatMap((i) => {
-      const values: Record<string, string | number> = { acronym: (s.acronym || 'article').toLowerCase().replace(/[^a-z0-9]/g, ''), ...i }
-      const doi = `${s.crossref_prefix}/${(s.crossref_suffix || DEFAULT_SUFFIX).replace(/\{(\w+)\}/g, (_, k: string) => String(values[k] ?? ''))}`
-      return [c.env.DB.prepare("UPDATE submissions SET doi = ? WHERE id = ? AND doi = ''").bind(doi, i.id), queue(c.env.DB, i.id, s.crossref_prefix!)]
-    })
-  },
+  published: (c, items) => assign(c.env.DB, c.get('settings'), items),
   changed: (c, id) => [c.env.DB.prepare("UPDATE doi_deposits SET status = 'queued', queued_at = ?, next_at = ?, attempts = 0 WHERE submission_id = ?").bind(now(), now(), id)],
   async tick(env, s) {
     if (!env.CROSSREF_USER || !env.CROSSREF_PASSWORD || !s.crossref_prefix || !s.site_url || !(s.issn_online || s.issn_print)) return
@@ -108,7 +114,7 @@ export const crossref: Plugin = {
     const d = await one<{ status: 'queued' | 'registered' | 'failed'; message: string }>(c.env.DB, 'SELECT * FROM doi_deposits WHERE submission_id = ?', s.id)
     return <section class="block"><h2>DOI registration</h2><div>
       <p><span class={`status ${d ? { queued: 'act', registered: 'good', failed: 'bad' }[d.status] : ''}`}>{d ? { queued: 'Waiting', registered: 'Registered', failed: 'Failed' }[d.status] : 'Not sent'}</span></p>
-      {d?.message && <p class="muted">{d.message}</p>}
+      {d && d.status !== 'registered' && d.message && <Refusal message={d.message} />}
       {s.doi ? <form method="post" action={`/editor/doi/${s.id}`}><button class="button quiet small">{d ? 'Send again' : 'Register this DOI'}</button></form> : <p>Enter a DOI under Publication first.</p>}
     </div></section>
   },

@@ -10,7 +10,7 @@ export interface Step { name: string; why: string; done: boolean; link: string; 
 export interface Health { name: string; state: 'good' | 'act' | 'bad'; text: string; link?: string; action?: string }
 
 interface Facts {
-  admins: number; open_admins: number; editors: number; reviewers: number; copyeditors: number; board: number; archiving: number
+  pack_facts: number; admins: number; open_admins: number; editors: number; reviewers: number; copyeditors: number; board: number; archiving: number
   migration: string | null; files: number; copied: number; bytes: number; waiting: number; stuck: number; oldest: string | null; doi_failed: number; doi_waiting: number; no_doi: number; overdue: number
 }
 
@@ -20,7 +20,7 @@ const facts = (db: D1Database) => one<Facts>(db, `SELECT
   (SELECT COUNT(*) FROM board) AS board, (SELECT MAX(name) FROM d1_migrations) AS migration, (SELECT COUNT(*) FROM pages WHERE slug = 'archiving' AND published = 1) AS archiving,
   (SELECT COUNT(*) FROM files) + (SELECT COUNT(*) FROM issues WHERE cover_key <> '') AS files, (SELECT COUNT(*) FROM files WHERE backup_id <> '') + (SELECT COUNT(*) FROM issues WHERE cover_copy <> '') AS copied, (SELECT COALESCE(SUM(size), 0) FROM files) + (SELECT COALESCE(SUM(cover_size), 0) FROM issues) AS bytes,
   (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND digest = '') AS waiting, (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND attempts >= 6) AS stuck, (SELECT MIN(created_at) FROM outbox WHERE sent_at IS NULL AND digest = '' AND template <> 'alert') AS oldest,
-  (SELECT COUNT(*) FROM doi_deposits WHERE status = 'failed') AS doi_failed, (SELECT COUNT(*) FROM doi_deposits WHERE status = 'queued') AS doi_waiting, (SELECT COUNT(*) FROM submissions WHERE status = 'published' AND doi = '') AS no_doi,
+  (SELECT COUNT(*) FROM pack_facts) AS pack_facts, (SELECT COUNT(*) FROM doi_deposits WHERE status = 'failed') AS doi_failed, (SELECT COUNT(*) FROM doi_deposits WHERE status = 'queued') AS doi_waiting, (SELECT COUNT(*) FROM submissions WHERE status = 'published' AND doi = '') AS no_doi,
   (SELECT COUNT(*) FROM reviews WHERE status IN ('invited', 'accepted') AND due_at < ?) AS overdue`, now())
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -43,8 +43,9 @@ export async function inspect(env: Env, s: Settings, box: Mailbox | null): Promi
     { name: 'Have a copyeditor', why: 'Editors can do this work too.', done: f.copyeditors > 0, link: '/editor/users', action: 'Add a person', optional: true },
     { name: 'Publish the archiving policy', why: 'It says who keeps the articles if this site ever closes. Indexes ask for it.', done: f.archiving > 0, link: '/editor/pages/archiving', action: 'Complete the page' },
     { name: 'Have the Urdu text checked', why: 'A fluent reader should go through the Urdu pages and buttons.', done: !!s.checked_urdu, link: '/?lang=ur', action: 'See the site in Urdu', confirm: 'urdu' },
-    { name: 'Enter the ISSN', why: 'National ISSN centres usually ask for a published issue first, so this can follow the launch.', done: issn, link: '/editor/settings', action: 'Open Settings', optional: true },
-    { name: 'Register DOIs', why: 'Needs Crossref membership and an ISSN.', done: !!crossref && !crossrefProblems.length, link: '/editor/plugins', action: 'Open Plugins', optional: true },
+    { name: 'Collect what indexes ask for', why: 'Ten minutes now save a rejection later. Each index has a pack that shows which answers are missing.', done: f.pack_facts > 5, link: '/editor/indexing/packs/doaj', action: 'Open the DOAJ pack', optional: true },
+    { name: 'Enter the ISSN', why: 'An online journal gets one after its first issue, which needs at least five articles. The pack has the steps and the answers.', done: issn, link: '/editor/indexing/packs/issn', action: 'Open the ISSN pack', optional: true },
+    { name: 'Register DOIs', why: 'Needs an ISSN and Crossref membership, which is free for publishers in Pakistan in 2026.', done: !!crossref && !crossrefProblems.length, link: '/editor/indexing/packs/crossref', action: 'Open the Crossref pack', optional: true },
     { name: 'Launch the journal', why: 'Lets search engines list the site. Do this last.', done: s.launched === '1', link: '/editor/settings', action: 'Open Settings' },
   ]
 
@@ -77,7 +78,7 @@ export async function inspect(env: Env, s: Settings, box: Mailbox | null): Promi
     (s.last_daily ?? '') < inDays(-1).slice(0, 10) ? { name: 'Daily work', state: 'act', text: s.last_daily ? `Last done on ${s.last_daily}. Reminders are late.` : 'Not done yet. It starts with a visit to the site.' }
       : { name: 'Daily work', state: 'good', text: s.last_daily === today ? 'Reminders and clean-up are done for today.' : 'Done yesterday. Today it starts with the next visit.' },
     !crossref ? { name: 'DOIs', state: 'act', text: `DOI registration is off.${f.no_doi ? ` ${count(f.no_doi, 'published article has', 'published articles have')} no DOI.` : ''}`, link: '/editor/plugins', action: 'Open Plugins' }
-      : f.doi_failed ? { name: 'DOIs', state: 'bad', text: `Crossref refused ${count(f.doi_failed, 'article')}. The reason is on the submission page.`, link: '/editor?status=published', action: 'See published articles' }
+      : f.doi_failed ? { name: 'DOIs', state: 'bad', text: `Crossref refused ${count(f.doi_failed, 'article')}. The list says why.`, link: '/editor/indexing/dois', action: 'See the DOIs' }
         : crossrefProblems.length ? { name: 'DOIs', state: 'act', text: crossrefProblems[0]!, link: '/editor/plugins', action: 'Open Plugins' }
           : { name: 'DOIs', state: 'good', text: f.doi_waiting ? `${f.doi_waiting} waiting to be registered.` : 'Nothing is waiting.' },
     s.launched !== '1' ? { name: 'Indexing', state: 'act', text: 'Hidden, because the journal is not launched.', ...settings }

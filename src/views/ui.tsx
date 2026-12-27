@@ -14,6 +14,7 @@ export { origin } from '../lib/access'
 export { names }
 
 const NOTICES: Record<string, string> = {
+  doisgiven: 'The articles have their DOIs. They are sent to Crossref within the next hour or so.', doisagain: 'They are sent to Crossref again within a few minutes.', doischecked: 'The DOIs were looked up. The result is below.', issnchecked: 'The ISSN Portal has answered. The result is below.',
   mailbox: 'The mailbox is connected. Waiting email is sent within a few minutes.', testmail: 'The test email is on its way. If it does not arrive within a few minutes, see Email below.',
   twostep: 'Two-step sign-in is on. One thing is left: create your recovery codes.', twostepoff: 'Two-step sign-in is off.',
   backup: 'The backup is on. Files are copied a few at a time.', backingup: 'The backup has started. Reload this page in a moment to see the result.',

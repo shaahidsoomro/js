@@ -19,6 +19,7 @@ import { Field, names, origin, StatusTag } from '../views/ui'
 import { Office } from '../views/office'
 import { articlePage, IssueView } from './public'
 
+import { PdfChecks } from './identifiers'
 export const issues = new Hono<App>()
 issues.use('/editor/issues', editorOnly)
 issues.use('/editor/issues/*', editorOnly)
@@ -87,6 +88,7 @@ issues.get('/editor/issues/:id/publish', async (c) => {
   const stops = problems.filter((p) => p.stops)
   if (step === 3) return c.html(<Guide c={c} i={i} step={3}><section class="panel"><h2>See it as readers will</h2><p>Open the preview, and from there each article. Nobody else can see it yet.</p><p><a class="button" href={`/editor/issues/${i.id}/preview`} target="_blank">Preview this issue<span class="sr"> in a new tab</span></a></p></section>
     <section class="panel"><h2>Checks</h2>{problems.length ? <ul class="lights bare">{problems.map((p) => <li><span class={`status ${p.stops ? 'bad' : 'act'}`}>{p.stops ? 'Needs fixing' : 'Look at this'}</span><div><h3 dir="auto">{p.name}</h3><p>{p.text}</p></div>{p.link && <a class="button quiet small" href={p.link}>Fix this<span class="sr">: {p.name}</span></a>}</li>)}</ul> : <p><span class="status good">Good</span> Every article has its PDF, pages and approvals.</p>}</section>
+    {items.some((s) => !s.mine && s.galley) && <section class="panel"><h2>Final PDFs and Google Scholar</h2><p class="muted">Google Scholar reads the details on the article's page and the first page of the PDF. Both must say the same. This does not stop the issue.</p>{await PdfChecks(c, items.filter((s) => !s.mine && s.galley).map((s) => s.id))}</section>}
     <form method="post" action={`${here}/checked`} class="row space">{stops.length ? <p class="muted">Fix what stops the issue, then go on.</p> : <button class="button">It looks right, go on</button>}<a class="button quiet" href={`${here}?step=2`}>Back</a></form></Guide>)
   const readers = (await one<{ n: number }>(c.env.DB, 'SELECT COUNT(*) AS n FROM subscribers WHERE confirmed_at IS NOT NULL'))!.n
   const start = inPakistan(new Date(i.publish_at ?? Date.now() + 86_400_000))
