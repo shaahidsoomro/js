@@ -132,7 +132,7 @@ An accepted article passes through copyediting, the author's check, typesetting,
 
 ## Certificates for reviewers
 
-Under **Editorial office > Certificates**, an administrator says who signs, and adds the signatures and the seal. An editor then opens a submission and chooses *Certificate* next to a finished review. The reviewer gets an email with a link to a page that prints on one A4 sheet, or can be saved as a PDF. Only that reviewer and the editors can open it.
+Under **Editorial office > Certificates**, an administrator says who signs, and adds the logo, the signatures and the seal (PNG or JPG, up to 100 KB each). An editor then opens a submission and chooses *Certificate* next to a finished review. The reviewer gets an email with a link to a page that prints on one A4 sheet, or can be saved as a PDF. Only that reviewer and the editors can open it.
 
 The manuscript's title is withheld unless an editor chooses to print it, which is possible only after the final decision. A certificate keeps the names and signatures it was issued with, and its number is never used again. The code is in `src/routes/certificates.tsx`, with `public/certificate.css`.
 

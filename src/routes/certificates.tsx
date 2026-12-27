@@ -18,10 +18,12 @@ certificates.use('/editor/submissions/:id/reviews/:review/certificate', editorOn
 certificates.use('/editor/submissions/:id/reviews/:review/certificate/*', editorOnly)
 for (const p of ['/editor/certificates', '/editor/certificates/*']) certificates.use(p, adminOnly)
 
-interface Signers { chief: string; official: string; official_title: string; chief_image: number; official_image: number; seal_image: number }
+interface Signers { chief: string; official: string; official_title: string; chief_image: number; official_image: number; seal_image: number; /** Certificates from before 28 December 2026 have none, and show the usual logo. */ logo_image?: number }
 interface Certificate { id: number; submission_id: number; reviewer_id: number; round: number; name: string; affiliation: string; title: string; completed_on: string; issued_on: string; signers: string }
-const IMAGES = [['chief_image', 'Signature of the editor-in-chief'], ['official_image', 'Signature of the second person'], ['seal_image', 'Seal of the association']] as const
-const signersOf = (s: Settings): Signers => ({ chief: s.cert_chief ?? '', official: s.cert_official ?? '', official_title: s.cert_official_title ?? '', chief_image: Number(s.cert_chief_image) || 0, official_image: Number(s.cert_official_image) || 0, seal_image: Number(s.cert_seal_image) || 0 })
+const IMAGES = [['logo_image', 'Logo'], ['chief_image', 'Signature of the editor-in-chief'], ['official_image', 'Signature of the second person'], ['seal_image', 'Seal of the association']] as const
+/** SQL: the pictures that a certificate (k) shows. */
+const SHOWN = IMAGES.map(([key]) => `json_extract(k.signers, '$.${key}')`).join(', ')
+const signersOf = (s: Settings): Signers => ({ chief: s.cert_chief ?? '', official: s.cert_official ?? '', official_title: s.cert_official_title ?? '', chief_image: Number(s.cert_chief_image) || 0, official_image: Number(s.cert_official_image) || 0, seal_image: Number(s.cert_seal_image) || 0, logo_image: Number(s.cert_logo_image) || 0 })
 const isReady = (s: Settings) => !!(s.cert_chief && s.cert_official && s.cert_official_title)
 const numberOf = (c: C, k: Pick<Certificate, 'id' | 'issued_on'>) => `${c.get('practice') ? 'PRACTICE' : c.get('settings').acronym || 'JOURNAL'}-PR-${k.issued_on.slice(0, 4)}-${k.id ? String(k.id).padStart(4, '0') : '0000'}`
 /** The certificate is in English, with dates as in "December 28, 2026". */
@@ -46,7 +48,7 @@ function sheet(c: C, k: Certificate, back: string, sample = false) {
       <svg class="frame" viewBox="0 0 297 210" aria-hidden="true" fill="none"><defs><Corner /></defs><rect x="6" y="6" width="285" height="198" stroke="#14233f" stroke-width="1.4" /><rect x="9.5" y="9.5" width="278" height="191" stroke="#a98435" stroke-width=".45" />
         <use href="#corner" /><use href="#corner" transform="matrix(-1 0 0 1 297 0)" /><use href="#corner" transform="matrix(1 0 0 -1 0 210)" /><use href="#corner" transform="matrix(-1 0 0 -1 297 210)" /></svg>
       <div class="content" id="content">
-        <header><svg class="logo" aria-hidden="true"><use href="/brand.svg#logo" /></svg><p class="association">{publisher}</p><p class="journal">{journal}</p><p class="access">Peer-Reviewed | Open Access</p></header>
+        <header>{by.logo_image ? <div class="logo"><Picture image={by.logo_image} alt="Logo" /></div> : <svg class="logo" aria-hidden="true"><use href="/brand.svg#logo" /></svg>}<p class="association">{publisher}</p><p class="journal">{journal}</p><p class="access">Peer-Reviewed | Open Access</p></header>
         <div><h1>CERTIFICATE OF RECOGNITION</h1><p class="subtitle">Peer Review Service</p></div>
         <section class="body"><p>This is to certify that</p><p class="name" dir="auto">{k.name}</p>{k.affiliation && <p class="place" dir="auto">{k.affiliation}</p>}
           <p class="text">has served as an independent peer reviewer for the {journal}, published by the {publisher}.</p><p class="text">In recognition of your rigorous, double-anonymized evaluation and constructive scholarly feedback on the following manuscript:</p>
@@ -62,7 +64,7 @@ function sheet(c: C, k: Certificate, back: string, sample = false) {
 // ---------- To open one ----------
 certificates.get('/certificates/images/:id', async (c) => {
   const u = me(c)
-  const image = await one<{ mime: string; data: string }>(c.env.DB, `SELECT mime, data FROM certificate_images i WHERE id = ?1 AND (?2 = 1 OR EXISTS (SELECT 1 FROM certificates k WHERE k.reviewer_id = ?3 AND i.id IN (json_extract(k.signers, '$.chief_image'), json_extract(k.signers, '$.official_image'), json_extract(k.signers, '$.seal_image'))))`, id(c), isEditor(u) ? 1 : 0, u.id)
+  const image = await one<{ mime: string; data: string }>(c.env.DB, `SELECT mime, data FROM certificate_images i WHERE id = ?1 AND (?2 = 1 OR EXISTS (SELECT 1 FROM certificates k WHERE k.reviewer_id = ?3 AND i.id IN (${SHOWN})))`, id(c), isEditor(u) ? 1 : 0, u.id)
   if (!image) throw new UserError('This picture was not found.', 404)
   return new Response(Buffer.from(image.data, 'base64'), { headers: { 'content-type': image.mime, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } })
 })
@@ -144,7 +146,7 @@ certificates.get('/editor/certificates', async (c) => {
   return c.html(<Office c={c} title="Certificates"><div class="page-head"><div><h1>Certificates</h1><p class="muted">For reviewers. Open a submission and choose "Certificate" next to a finished review to issue one.</p></div><a class="button quiet" href="/editor/certificates/example" target="_blank" rel="noopener">See an example</a></div>
     {!isReady(s) && <p class="warning">Fill in the names below. Until then, no certificate can be issued.</p>}
     <form method="post" enctype="multipart/form-data" class="panel fields"><h2>Who signs</h2><div class="pair"><Field label="Editor-in-chief" name="cert_chief" value={by.chief} max={120} /><Field label="Second person" name="cert_official" value={by.official} max={120} /><Field label="Title of the second person" name="cert_official_title" value={by.official_title} max={120} hint="For example: Managing Editor, or President" /></div>
-      <h2>Signatures and seal</h2><p class="muted">PNG or JPG, up to 100 KB each. A PNG with a transparent background looks best. Use a signature only with that person's consent. Without a picture, the space stays free to sign or stamp by hand.</p>
+      <h2>Logo, signatures and seal</h2><p class="muted">PNG or JPG, up to 100 KB each. A PNG with a transparent background looks best. Use a signature only with that person's consent. Without a logo file, the Association's usual logo is printed. Without a signature or seal, the space stays free to sign or stamp by hand.</p>
       {IMAGES.map(([key, label]) => <div>{!!by[key] && <p><img src={`/certificates/images/${by[key]}`} alt={`${label}, in use`} height="60" /></p>}<Field label={label} name={key} type="file" accept=".png,.jpg,.jpeg" optional hint={by[key] ? 'Choose a file to replace it.' : undefined} />{!!by[key] && <Check name={`${key}_remove`} label="Remove this picture" />}</div>)}
       <p class="muted">Changes are for new certificates. Those already issued keep the names and pictures they were issued with.</p><div><button class="button">Save</button></div></form>
     <section class="panel"><h2>Issued</h2>{list.length ? <div class="scroll" tabindex={0} role="region" aria-label="Issued certificates"><table><thead><tr><th scope="col">Number</th><th scope="col">Name</th><th scope="col">Submission</th><th scope="col">Issued</th></tr></thead><tbody>{list.map((k) => <tr><th scope="row"><a href={`/certificates/${k.id}`}>{numberOf(c, k)}</a></th><td>{k.name}</td><td><a href={`/editor/submissions/${k.submission_id}`}>{k.submission_id}</a></td><td class="mono">{k.issued_on}</td></tr>)}</tbody></table></div> : <p class="muted">No certificate has been issued yet.</p>}</section></Office>)
@@ -163,6 +165,6 @@ certificates.post('/editor/certificates', async (c) => {
   await db.batch(names.map(([k, v]) => save(k, v)))
   // Pictures that nothing shows any more. A certificate in the trash may still need one
   await run(db, `DELETE FROM certificate_images WHERE CAST(id AS TEXT) NOT IN (SELECT value FROM settings WHERE key LIKE 'cert\\_%\\_image' ESCAPE '\\') AND NOT EXISTS (SELECT 1 FROM trash WHERE kind = 'submission')
-    AND NOT EXISTS (SELECT 1 FROM certificates k WHERE certificate_images.id IN (json_extract(k.signers, '$.chief_image'), json_extract(k.signers, '$.official_image'), json_extract(k.signers, '$.seal_image')))`)
+    AND NOT EXISTS (SELECT 1 FROM certificates k WHERE certificate_images.id IN (${SHOWN}))`)
   return c.redirect('/editor/certificates?ok=saved', 303)
 })

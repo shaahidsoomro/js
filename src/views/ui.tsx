@@ -145,7 +145,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               {s.contact_email ? <p><a href={`mailto:${s.contact_email}`}>{s.contact_email}</a></p> : <p><a href="/board">{t('Editorial board')}</a></p>}
             </div>
           </div>
-          <div class="footer-base">© {new Date().getUTCFullYear()} {s.publisher}</div>
+          <div class="footer-base"><span>© {new Date().getUTCFullYear()} {s.publisher}</span><span>{t('Designed, Developed, and Maintained by')} <strong dir="ltr">MENTISERA</strong> <a href="https://www.mentisera.pk" rel="noopener" dir="ltr">www.mentisera.pk</a></span></div>
         </div></footer>
       </body>
     </html></>

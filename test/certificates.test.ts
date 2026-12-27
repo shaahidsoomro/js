@@ -6,6 +6,13 @@ const PNG = (mark: string) => new File([Uint8Array.from([0x89, 0x50, 0x4e, 0x47,
 const SETUP = '/editor/certificates'
 const NAMES = { cert_chief: 'Dr. Chief One', cert_official: 'Prof. Official', cert_official_title: 'President' }
 
+describe('footer', () => {
+  it('names who made the site', async () => {
+    await prepare()
+    expect(await new Client().get('/')).toMatch(/Maintained by <strong dir="ltr">MENTISERA<\/strong> <a href="https:\/\/www\.mentisera\.pk"/)
+  })
+})
+
 describe('certificates for reviewers', () => {
   let chief: Client, author: Client, reviewer: Client, other: Client, editor: Client, paper: number, review: number, base: string
   const count = () => env.DB.prepare('SELECT COUNT(*) AS n FROM certificates').first<number>('n')
@@ -36,7 +43,10 @@ describe('certificates for reviewers', () => {
     await chief.post(SETUP, { ...NAMES, chief_image: new File(['<svg/>'], 'a.png') }, 400)
     await chief.post(SETUP, { ...NAMES, chief_image: PNG('x'.repeat(101 * 1024)) }, 413)
     await chief.post(SETUP, { ...NAMES, chief_image: PNG('first'), seal_image: PNG('seal') })
-    expect(await chief.get(`${SETUP}/example`)).toContain('PREVIEW')
+    expect(await chief.get(`${SETUP}/example`)).toContain('/brand.svg#logo')
+    await chief.post(SETUP, { ...NAMES, logo_image: PNG('x'.repeat(101 * 1024)) }, 413)
+    await chief.post(SETUP, { ...NAMES, logo_image: PNG('logo') })
+    expect(await chief.get(`${SETUP}/example`)).toMatch(/alt="Logo"[^]*PREVIEW/)
   })
   it('is issued once, tells the reviewer, and keeps the title to itself', async () => {
     expect(await editor.post(`${base}/preview`, { name: 'Dr. <b>R</b>', affiliation: 'X' }, 200)).toContain('Dr. &lt;b&gt;R&lt;/b&gt;')
@@ -60,6 +70,7 @@ describe('certificates for reviewers', () => {
     await author.get(base, 403)
     await other.get(`/certificates/images/${image}`, 404)
     expect(await reviewer.get(`/certificates/images/${image}`)).toContain('first')
+    expect(await reviewer.get(`/certificates/images/${JSON.parse(k.signers).logo_image}`)).toContain('logo')
     expect((await new Client().fetch(`/certificates/${k.id}`)).status).toBe(302)
     expect((await new Client().fetch(`/certificates/images/${image}`)).status).toBe(302)
   })
@@ -86,7 +97,7 @@ describe('certificates for reviewers', () => {
     expect((await latest()).id).toBe(k.id + 1)
     // The old picture goes once no certificate shows it
     await chief.post(SETUP, NAMES)
-    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM certificate_images').first('n')).toBe(1)
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM certificate_images').first('n')).toBe(2)
   })
   it('does not list certificates to an administrator who wrote the paper', async () => {
     expect(await chief.get(SETUP)).toContain(`/editor/submissions/${paper}`)

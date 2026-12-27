@@ -258,7 +258,7 @@ dialog h2 { margin-bottom: 1rem; }
 .footer p { margin: 0 0 .75rem; } .footer li { margin-bottom: .5rem; }
 .footer a { color: inherit; text-decoration: none; } .footer a:hover { color: #fff; text-decoration: underline; }
 .footer p a { text-decoration: underline; }
-.footer-base { margin-top: 1.75rem; padding-top: 1.25rem; font-size: .87rem; border-top: 1px solid rgb(255 255 255 / 16%); }
+.footer-base a { text-decoration: underline; } .footer-base { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 2rem; margin-top: 1.75rem; padding-top: 1.25rem; font-size: .87rem; border-top: 1px solid rgb(255 255 255 / 16%); }
 
 @media (max-width: 62rem) {
   .columns, .hero, .mail-editor { grid-template-columns: minmax(0, 1fr); } .hero, [dir=rtl] .hero { gap: 2rem; background: linear-gradient(to top, transparent 14rem, var(--hero) 24rem), var(--hero-pattern) center bottom / 25rem, var(--hero); }
