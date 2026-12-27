@@ -10,9 +10,11 @@ import { t } from '../lib/i18n'
 import { mail } from '../lib/mail'
 import { day } from '../lib/text'
 import { Check, Field, origin, Page, STAGES, StatusTag, When } from '../views/ui'
-import { Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
+import { DECLARATIONS, Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
 
 import { active } from '../plugins'
+import { drafted, draftedList, draftOf, dropDraft } from '../lib/drafts'
+import { DraftNote } from './drafts'
 import { AuthorCheck, Notes, stageNotes, Steps } from './production'
 
 export const workspace = new Hono<App>()
@@ -46,11 +48,16 @@ const mustAccept = (c: C) => { if (c.get('settings').accepting !== '1') throw ne
 
 workspace.get('/submit', async (c) => {
   mustAccept(c)
+  const d = await draftOf(c, 'submit')
+  const value = (name: string) => drafted(d, name) ?? ''
+  const s = d ? { ...Object.fromEntries(['title', 'abstract', 'keywords', 'refs', 'title_alt', 'abstract_alt', ...DECLARATIONS.map(([k]) => k)].map((k) => [k, value(k)])), section_id: Number(value('section')), language: value('language') === 'ur' ? 'ur' as const : 'en' as const } : undefined
+  const column = (name: string, i: number) => draftedList(d, `author_${name}`)[i] ?? ''
+  const authors = d ? draftedList(d, 'author_given').slice(0, 50).map((given_name, i) => ({ given_name, family_name: column('family', i), email: column('email', i), orcid: column('orcid', i), affiliation: column('affiliation', i), country: column('country', i) })) : []
   return c.html(<Page c={c} title={t('Submit a manuscript')}><div class="page-head"><h1>{t('Submit a manuscript')}</h1></div>
-    <form method="post" enctype="multipart/form-data" class="panel fields">
-      <SubmissionFields authors={[me(c)]} sections={await openSections(c.env.DB)} />
+    <form method="post" enctype="multipart/form-data" class="panel fields" data-draft="submit"><DraftNote draft={d} file />
+      <SubmissionFields s={s} authors={authors.length ? authors : [me(c)]} sections={await openSections(c.env.DB)} />
       <Field label={t('Manuscript file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text, because reviewers will read it. Names in the file’s properties, comments and tracked changes are removed for you.')} />
-      <Field label={t('Note to the editor')} name="note" rows={4} max={5000} optional hint={t('Reviewers do not see this.')} />
+      <Field label={t('Note to the editor')} name="note" value={value('note')} rows={4} max={5000} optional hint={t('Reviewers do not see this.')} />
       <Check name="original" required label={t('This work is original and is not under review elsewhere.')} />
       <Check name="agreed" required label={t('Every author has approved this submission, and the file does not show author names.')} />
       <div><button class="button">{t('Send submission')}</button></div>
@@ -67,7 +74,7 @@ workspace.post('/submit', async (c) => {
   const created = (await one<{ id: number }>(db, "INSERT INTO submissions (submitter_id, section_id, title, abstract, keywords, refs, note, language, title_alt, abstract_alt, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.title, v.abstract, v.keywords, v.refs, note, v.language, v.title_alt, v.abstract_alt, now(), now()))!
   try {
     const file = await storeFile(c, f.file, created.id, 'manuscript', 1)
-    await db.batch([...saveAuthors(db, created.id, v.authors), saveDeclarations(db, created.id, v.declared), file, logEvent(db, created.id, u.id, 'Submitted'),
+    await db.batch([...saveAuthors(db, created.id, v.authors), saveDeclarations(db, created.id, v.declared), file, dropDraft(c, 'submit'), logEvent(db, created.id, u.id, 'Submitted'),
       mail(db, u, 'received', { title: v.title }, `${origin(c)}/submissions/${created.id}`)])
   } catch (e) {
     await run(db, 'DELETE FROM submissions WHERE id = ?', created.id)
@@ -89,14 +96,15 @@ workspace.get('/submissions/:id', async (c) => {
     publishedIssues(db), authorsOf(db, [s.id]), stageNotes(db, s.id), Promise.all(active(c.get('settings')).map((p) => p.authorPanel?.(c, s))),
   ])
   const issue = issues.find((i) => i.id === s.issue_id)
+  const draft = s.status === 'revisions' ? await draftOf(c, `revision-${s.id}-${s.round}`) : null
   return c.html(<Page c={c} title={s.title}>
     <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/dashboard">{t('Dashboard')}</a></nav>
     <div class="page-head"><div><h1 dir="auto">{s.title}</h1><p class="muted">{t('Submission {id}', { id: s.id })} · {t('Received')} <When at={s.submitted_at} /></p></div><StatusTag status={s.status} /></div>
     {s.status === 'published' && <p><a class="button" href={`/article/${s.id}`}>{t('View the published article')}</a> {issue && issueName(issue)}</p>}
     {s.status === 'accepted' && <section class="panel"><h2>{t('Production')}</h2><Steps stage={s.stage} /><AuthorCheck s={s} /><Notes notes={notes} /></section>}
     {panels}
-    {s.status === 'revisions' && <form method="post" action={`/submissions/${s.id}/revision`} enctype="multipart/form-data" class="panel fields"><h2>{t('Send your revised manuscript')}</h2>
-      <Field label={t('Revised file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text. Names in the file’s properties, comments and tracked changes are removed for you.')} /><Field label={t('Response to the reviewers')} name="note" rows={6} max={20000} hint={t('Editors see this. Do not include author names, as editors may share it with reviewers.')} /><div><button class="button">{t('Send revision')}</button></div></form>}
+    {s.status === 'revisions' && <form method="post" action={`/submissions/${s.id}/revision`} enctype="multipart/form-data" class="panel fields" data-draft={`revision-${s.id}-${s.round}`}><h2>{t('Send your revised manuscript')}</h2><DraftNote draft={draft} file />
+      <Field label={t('Revised file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text. Names in the file’s properties, comments and tracked changes are removed for you.')} /><Field label={t('Response to the reviewers')} name="note" value={drafted(draft, 'note')} rows={6} max={20000} hint={t('Editors see this. Do not include author names, as editors may share it with reviewers.')} /><div><button class="button">{t('Send revision')}</button></div></form>}
     {decisions.map((d) => <section class="panel"><h2>{t({ accept: 'Accepted', revisions: 'Revisions requested', decline: 'Declined' }[d.decision]!)} · {t('round {n}', { n: d.round })}</h2><p class="muted"><When at={d.created_at} /></p><p class="keep prose" dir="auto">{d.message}</p>
       {reviews.filter((r) => r.round === d.round && r.comments_author).map((r, i) => <><h3>{t('Reviewer')}{' '}{i + 1}</h3><p class="keep prose" dir="auto">{r.comments_author}</p></>)}</section>)}
     <section class="panel"><h2>{t('Files')}</h2><Files files={files} /></section>
@@ -111,7 +119,7 @@ workspace.post('/submissions/:id/revision', async (c) => {
   if (s.status !== 'revisions') throw new UserError('The editor is not waiting for a revision.', 409)
   const db = c.env.DB
   const file = await storeFile(c, f.file, s.id, 'manuscript', s.round + 1)
-  await commit(db, [move(db, s.id, ['revisions'], 'in_review'), db.prepare('UPDATE submissions SET round = round + 1, note = ? WHERE id = ?').bind(note, s.id), file, logEvent(db, s.id, me(c).id, `Revision sent, round ${s.round + 1}`),
+  await commit(db, [move(db, s.id, ['revisions'], 'in_review'), db.prepare('UPDATE submissions SET round = round + 1, note = ? WHERE id = ?').bind(note, s.id), file, dropDraft(c, `revision-${s.id}-${s.round}`), logEvent(db, s.id, me(c).id, `Revision sent, round ${s.round + 1}`),
     ...await mailEditors(c, s, 'revision', { title: s.title })])
   return c.redirect(`/submissions/${s.id}?ok=revised`, 303)
 })
@@ -131,6 +139,7 @@ const assigned = async (c: C) => {
 }
 workspace.get('/reviews/:id', async (c) => {
   const r = await assigned(c)
+  const draft = r.status === 'accepted' ? await draftOf(c, `review-${r.id}`) : null
   const files = r.status === 'accepted' || r.status === 'completed' ? await all<FileRow>(c.env.DB, "SELECT * FROM files WHERE submission_id = ? AND kind = 'manuscript' AND round = ? ORDER BY id", r.submission_id, r.round) : []
   return c.html(<Page c={c} title={`Review: ${r.title}`}>
     <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/dashboard">{t('Dashboard')}</a></nav>
@@ -138,9 +147,9 @@ workspace.get('/reviews/:id', async (c) => {
     <section class="panel prose"><h2>{t('Abstract')}</h2><p class="keep" dir="auto">{r.abstract}</p><p class="muted" dir="auto">{r.keywords}</p></section>
     {r.status === 'invited' && <form method="post" action={`/reviews/${r.id}/reply`} class="panel fields"><h2>{t('Can you review this manuscript?')}</h2><p>{t('Please decline if you have a conflict of interest or recognise the author. The manuscript is confidential.')}</p><div class="row"><button class="button" name="reply" value="accept">{t('Accept')}</button><button class="button quiet" name="reply" value="decline">{t('Decline')}</button></div></form>}
     {files.length > 0 && <section class="panel"><h2>{t('Manuscript')}</h2><Files files={files} anonymous /></section>}
-    {r.status === 'accepted' && <form method="post" action={`/reviews/${r.id}/complete`} enctype="multipart/form-data" class="panel fields"><h2>{t('Your review')}</h2>
-      <Field label={t('Recommendation')} name="recommendation" options={[['', t('Choose…')], ...Object.entries(RECOMMENDATIONS).map(([k, v]) => [k, t(v)] as const)]} /><Field label={t('Comments for the author')} name="comments_author" rows={10} max={30000} hint={t('The author can read these after the editor decides. Do not identify yourself.')} />
-      <Field label={t('Confidential comments for the editor')} name="comments_editor" rows={4} max={10000} optional /><Field label={t('Attachment for the editor')} name="file" type="file" accept={ACCEPT} optional hint={t('Only editors can open this.')} /><div><button class="button">{t('Send review')}</button></div></form>}
+    {r.status === 'accepted' && <form method="post" action={`/reviews/${r.id}/complete`} enctype="multipart/form-data" class="panel fields" data-draft={`review-${r.id}`}><h2>{t('Your review')}</h2><DraftNote draft={draft} file />
+      <Field label={t('Recommendation')} name="recommendation" value={drafted(draft, 'recommendation')} options={[['', t('Choose…')], ...Object.entries(RECOMMENDATIONS).map(([k, v]) => [k, t(v)] as const)]} /><Field label={t('Comments for the author')} name="comments_author" value={drafted(draft, 'comments_author')} rows={10} max={30000} hint={t('The author can read these after the editor decides. Do not identify yourself.')} />
+      <Field label={t('Confidential comments for the editor')} name="comments_editor" value={drafted(draft, 'comments_editor')} rows={4} max={10000} optional /><Field label={t('Attachment for the editor')} name="file" type="file" accept={ACCEPT} optional hint={t('Only editors can open this.')} /><div><button class="button">{t('Send review')}</button></div></form>}
     {r.status === 'completed' && <section class="panel prose"><h2>{t('Your review')}</h2><p><strong>{t(RECOMMENDATIONS[r.recommendation!]!)}</strong></p><p class="keep">{r.comments_author}</p>{r.comments_editor && <><h3>{t('For the editor')}</h3><p class="keep">{r.comments_editor}</p></>}</section>}
   </Page>)
 })
@@ -163,7 +172,7 @@ workspace.post('/reviews/:id/complete', async (c) => {
   let file: number | null = null
   if (f.file instanceof File && f.file.size) file = (await (await storeFile(c, f.file, r.submission_id, 'review', r.round)).run()).meta.last_row_id
   if (!(await run(db, "UPDATE reviews SET status = 'completed', recommendation = ?, comments_author = ?, comments_editor = ?, file_id = ?, completed_at = ? WHERE id = ? AND status = 'accepted'", recommendation, ...comments, file, now(), r.id))) throw new UserError('This review has already been sent or is no longer needed.', 409)
-  await db.batch([logEvent(db, r.submission_id, me(c).id, 'Review completed'), ...await mailEditors(c, { id: r.submission_id, submitter_id: 0 }, 'review_received', { title: r.title })])
+  await db.batch([dropDraft(c, `review-${r.id}`), logEvent(db, r.submission_id, me(c).id, 'Review completed'), ...await mailEditors(c, { id: r.submission_id, submitter_id: 0 }, 'review_received', { title: r.title })])
   return c.redirect(`/reviews/${r.id}?ok=reviewed`, 303)
 })
 

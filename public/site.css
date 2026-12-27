@@ -276,3 +276,19 @@ dialog h2 { margin-bottom: 1rem; }
 /* Two-step sign-in */
 .qr { display: block; width: 13rem; max-width: 100%; margin: 1rem 0; border-radius: 8px; }
 .codes { margin: 1rem 0; padding: 1rem 1.25rem; background: var(--inset); border-radius: 10px; line-height: 1.9; overflow-x: auto; }
+
+/* Drafts */
+.draft { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; padding: .7rem 1.1rem; background: var(--inset); border-radius: 10px; font-size: .93rem; }
+.draft p { margin: 0; } .draft .button { margin-inline-start: auto; }
+
+/* What needs attention, and the health panel */
+.tasks-area { margin-bottom: 2rem; } .tasks-area > h2 { margin-bottom: 1rem; }
+.tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.tasks li { display: flex; flex-direction: column; align-items: flex-start; padding: 1.2rem 1.3rem; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--river); border-radius: 12px; }
+.tasks li.urgent { border-top-color: var(--bad); }
+.tasks h3, .lights h3 { margin: 0; font: 700 1.05rem/1.4 var(--sans); } .tasks p { flex: 1; margin: .3rem 0 1rem; color: var(--muted); }
+.lights li { display: grid; grid-template-columns: 8.5rem 1fr auto; align-items: center; gap: .4rem 1rem; padding: .9rem 0; } .lights li + li { border-top: 1px solid var(--line); }
+.lights .status { justify-self: start; } .lights p { margin: .1rem 0 0; color: var(--muted); }
+progress { display: block; width: 100%; height: .8rem; margin: .6rem 0 1rem; appearance: none; overflow: hidden; background: var(--inset); border: 1px solid var(--muted); border-radius: 99px; }
+progress::-webkit-progress-bar { background: var(--inset); } progress::-webkit-progress-value { background: var(--river); } progress::-moz-progress-bar { background: var(--river); }
+@media (max-width: 40rem) { .lights li { grid-template-columns: 1fr; justify-items: start; } }

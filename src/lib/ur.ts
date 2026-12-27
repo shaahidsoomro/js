@@ -117,6 +117,12 @@ export const UR: Record<string, string> = {
   'Remove author names from the text. Names in the file’s properties, comments and tracked changes are removed for you.': 'متن سے مصنفین کے نام ہٹا دیجیے۔ فائل کی خصوصیات، تبصروں اور درج شدہ تبدیلیوں میں موجود نام خود بخود ہٹا دیے جاتے ہیں۔',
   'The names saved inside this file could not be removed. Please open it, save it again as DOCX or PDF without a password or comments, and choose the new file.': 'اس فائل کے اندر محفوظ نام ہٹائے نہیں جا سکے۔ براہِ کرم اسے کھول کر پاس ورڈ اور تبصروں کے بغیر دوبارہ DOCX یا PDF میں محفوظ کیجیے، اور نئی فائل منتخب کیجیے۔',
 
+  // Drafts
+  'What you type is saved as a draft, so you can finish later.': 'آپ جو لکھتے ہیں وہ مسودۂ عارضی کے طور پر محفوظ ہوتا رہتا ہے، تاکہ آپ بعد میں مکمل کر سکیں۔', 'This is your draft, saved on': 'یہ آپ کا محفوظ شدہ عارضی مسودہ ہے، تاریخ:',
+  'A chosen file is not saved with the draft.': 'منتخب کی گئی فائل اس کے ساتھ محفوظ نہیں ہوتی۔', 'Delete the draft': 'عارضی مسودہ حذف کریں', 'Draft saved at {time}.': 'عارضی مسودہ {time} پر محفوظ ہوا۔',
+  'The draft could not be saved. Please keep a copy of your text.': 'عارضی مسودہ محفوظ نہیں ہو سکا۔ براہِ کرم اپنے متن کی نقل رکھیے۔', 'Delete this draft and start again?': 'کیا یہ عارضی مسودہ حذف کر کے نئے سرے سے شروع کرنا ہے؟',
+  'This draft is too long to be saved.': 'یہ عارضی مسودہ محفوظ کرنے کے لیے بہت طویل ہے۔', 'This draft could not be saved.': 'یہ عارضی مسودہ محفوظ نہیں ہو سکا۔',
+
   // Notices
   Correction: 'تصحیح', 'Expression of concern': 'اظہارِ تشویش', Retraction: 'مضمون کی منسوخی',
 

@@ -13,7 +13,9 @@ import { deliver } from './lib/mail'
 import { active, PLUGINS } from './plugins'
 import { account } from './routes/account'
 import { editor } from './routes/editor'
+import { drafts } from './routes/drafts'
 import { feeds } from './routes/feeds'
+import { office } from './routes/office'
 import { production } from './routes/production'
 import { twostep } from './routes/twostep'
 import { publicRoutes } from './routes/public'
@@ -60,7 +62,7 @@ app.use(async (c, next) => {
   // Pages differ by who is signed in; files and feeds set their own rule
   if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')
   if (c.get('settings').launched !== '1') c.header('x-robots-tag', 'noindex')
-  c.executionCtx.waitUntil(background(c.env, c.get('settings'), c.req.method === 'POST' && c.res.status < 400))
+  c.executionCtx.waitUntil(background(c.env, c.get('settings'), c.req.method === 'POST' && c.res.status < 400 && !c.req.path.startsWith('/drafts/')))
 })
 // OAI-PMH harvesters post from other sites and change nothing
 const guard = csrf()
@@ -71,9 +73,11 @@ app.route('/', publicRoutes)
 app.route('/', feeds)
 app.route('/', account)
 app.route('/', twostep)
+app.route('/', drafts)
 app.route('/', workspace)
 app.route('/', production)
 app.route('/', editor)
+app.route('/', office)
 // A plugin's pages exist only while it is on
 for (const p of PLUGINS) for (const r of p.routes?.routes ?? []) app.on(r.method, r.path, (c, next) => (active(c.get('settings')).includes(p) ? r.handler(c, next) : next()))
 

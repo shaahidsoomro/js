@@ -2,9 +2,9 @@ import { all, now } from './db'
 
 /**
  * Never copied: sign-ins, links and keys that would let whoever holds the file into an account,
- * waiting email (it contains such links), and the search index, which is made again from the articles.
+ * waiting email (it contains such links), private drafts, and the search index, which is made again from the articles.
  */
-const SKIP = ['sessions', 'tokens', 'recovery_codes', 'mailbox', 'outbox']
+const SKIP = ['sessions', 'tokens', 'recovery_codes', 'mailbox', 'outbox', 'drafts']
 const SECRET = ['password_hash', 'totp_secret', 'totp_step', 'totp_on']
 /** Rows read at a time. Articles and reviews hold long texts. */
 const ROWS: Record<string, number> = { submissions: 100, reviews: 200, decisions: 200, stage_notes: 200 }

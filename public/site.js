@@ -100,6 +100,62 @@ all('[data-authors]').forEach((box) => {
   refresh()
 })
 
+// Drafts: a long form saves what is typed a few seconds after each change
+const stopSaving = new WeakMap()
+all('form[data-draft]').forEach((form) => {
+  const note = form.querySelector('[data-draft-note]')
+  const status = note.querySelector('[data-draft-status]')
+  const remove = note.querySelector('[data-draft-delete]')
+  const address = `/drafts/${form.dataset.draft}`
+  let timer = 0
+  let sending = null
+  note.hidden = false
+  const save = async (leaving) => {
+    clearTimeout(timer)
+    timer = 0
+    const body = new URLSearchParams([...new FormData(form)].filter(([, v]) => typeof v === 'string'))
+    sending = new AbortController()
+    const { signal } = sending
+    let saved = false
+    // A page that is closing can still send up to 64 KB
+    try { saved = (await fetch(address, { method: 'POST', body, signal, headers: { 'x-form': '1' }, keepalive: leaving && String(body).length < 60_000 })).status === 204 } catch { /* told below */ }
+    if (signal.aborted) return
+    status.textContent = saved ? say('Draft saved at {time}.').replace('{time}', new Date().toLocaleTimeString(root.lang === 'ur' ? 'ur-PK' : 'en-GB', { hour: '2-digit', minute: '2-digit' })) : say('The draft could not be saved. Please keep a copy of your text.')
+    if (saved) remove.hidden = false
+  }
+  form.addEventListener('input', (e) => { if (e.target.type !== 'file') timer ||= setTimeout(save, 4000) })
+  // Added and removed authors change the form without typing
+  form.addEventListener('click', (e) => { if (e.target.closest('[data-add], [data-remove]')) timer ||= setTimeout(save, 4000) })
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && timer) save(true) })
+  stopSaving.set(form, () => { clearTimeout(timer); timer = 0; sending?.abort() })
+  remove.addEventListener('click', async () => {
+    if (!confirm(say('Delete this draft and start again?'))) return
+    stopSaving.get(form)()
+    try { if ((await fetch(`${address}/delete`, { method: 'POST', body: new URLSearchParams(), headers: { 'x-form': '1' } })).status === 204) location.reload() } catch { /* the draft stays */ }
+  })
+})
+
+// Letters: a decision starts from one, and nothing the editor wrote is lost without asking
+all('[data-letters]').forEach((box) => {
+  const form = box.closest('form')
+  const choice = box.querySelector('select')
+  const message = form.elements.message
+  let inserted = ''
+  box.hidden = false
+  choice.addEventListener('change', () => {
+    const letter = choice.selectedOptions[0]
+    if (!choice.value) return
+    if (message.value.trim() && message.value !== inserted && !confirm('Replace the message you have written with this letter?')) { choice.value = ''; return }
+    message.value = inserted = letter.dataset.body
+    form.elements.decision.value = letter.dataset.decision
+    message.dispatchEvent(new Event('input', { bubbles: true }))
+    // Straight to the first part that needs the editor's own words
+    const from = message.value.indexOf('[[')
+    message.focus()
+    if (from >= 0) message.setSelectionRange(from, message.value.indexOf(']]', from) + 2)
+  })
+})
+
 // Send forms in the background so that an error never clears what was typed.
 // Without this script the same forms post normally and show an error page.
 document.addEventListener('submit', async (e) => {
@@ -109,6 +165,7 @@ document.addEventListener('submit', async (e) => {
   if (form.dataset.confirm && !confirm(form.dataset.confirm)) return
   if (form.dataset.busy) return
   form.dataset.busy = '1'
+  stopSaving.get(form)?.()
   const button = e.submitter
   const label = button?.textContent
   // Read the fields before disabling the button, which may carry a value itself
