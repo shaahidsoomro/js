@@ -10,6 +10,8 @@ export interface Env {
   /** Another client, open to everyone, for the button "Sign in with Google". */
   GOOGLE_SIGNIN_CLIENT_ID?: string
   GOOGLE_SIGNIN_CLIENT_SECRET?: string
+  TURNSTILE_SITE_KEY?: string
+  TURNSTILE_SECRET?: string
   SETUP_TOKEN?: string
   CROSSREF_USER?: string
   CROSSREF_PASSWORD?: string
@@ -23,7 +25,7 @@ export interface User {
 
 export type Settings = Record<string, string>
 export interface PageLink { slug: string; title: string; title_ur: string }
-export type App = { Bindings: Env; Variables: { user: User | null; settings: Settings; pages: PageLink[]; /** The answer is an email to show in a frame. */ email?: boolean } }
+export type App = { Bindings: Env; Variables: { user: User | null; settings: Settings; pages: PageLink[]; /** The answer is an email to show in a frame. */ email?: boolean; /** The page holds the check for people. */ human?: boolean } }
 export type C = Context<App>
 
 export type Status = 'submitted' | 'in_review' | 'revisions' | 'accepted' | 'scheduled' | 'published' | 'declined' | 'withdrawn'

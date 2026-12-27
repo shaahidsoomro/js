@@ -51,6 +51,13 @@ The buttons *Sign up with Google* and *Sign in with Google* appear once this is 
 
 New people check their details and accept the privacy statement before an account is made. Someone who already has an account under the same Gmail or Workspace address gets into that account. Two-step sign-in still asks for its code. To turn the buttons off, delete either secret.
 
+### Protection against bots
+
+- **Check for people:** creating an account and asking for a new password need Cloudflare Turnstile. Make a *Managed* widget for the site's address under **Turnstile** in Cloudflare, put its site key in `TURNSTILE_SITE_KEY` in `wrangler.jsonc`, and run `npx wrangler secret put TURNSTILE_SECRET`. Without both, the check is off
+- **Limits:** the site allows ten attempts a minute for each address on the sign-in, registration and password forms
+- **Firewall rules** in the Cloudflare zone, for the journal's address only: one blocks addresses that send these forms too often, one blocks scanners that look for secrets and WordPress
+- **Unconfirmed accounts** are deleted after 14 days
+
 ### Backup
 
 1. In the same Google Cloud project, enable the **Google Drive API**, and add the `drive.file` scope

@@ -16,5 +16,8 @@ export async function daily(env: Env) {
     db.prepare('DELETE FROM tokens WHERE expires_at < ?').bind(now()),
     db.prepare('DELETE FROM outbox WHERE sent_at < ?').bind(inDays(-30)),
   ])
+  // Accounts that programs or typing mistakes left behind: made by the person themselves and never confirmed
+  await db.prepare(`DELETE FROM users WHERE verified_at IS NULL AND created_at < ? AND (password_hash IS NOT NULL OR google_sub IS NOT NULL) AND is_admin = 0 AND is_editor = 0 AND is_copyeditor = 0
+    AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.reviewer_id = users.id) AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.submitter_id = users.id)`).bind(inDays(-14)).run().catch((e) => console.error(e))
   await checkBackup(env)
 }

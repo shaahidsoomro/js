@@ -36,6 +36,8 @@ const define = <K extends string>(m: Record<K, Message>) => m
 export const MESSAGES = define({
   verify: { group: 'Accounts', name: 'Confirm email address', details: [], subject: 'Confirm your email address', button: 'Confirm my address',
     body: 'Dear {name},\n\nPlease confirm your email address to finish creating your account at {journal}.\n\nThe link works for two days. If you did not ask for an account, please ignore this message.' },
+  welcome: { group: 'Accounts', name: 'Account ready', details: [], subject: 'Welcome to {journal}', button: 'Open your dashboard',
+    body: 'Dear {name},\n\nThank you for joining {journal}. Your email address is confirmed and your account is ready.\n\nFrom your dashboard you can submit a manuscript and follow its progress. If you offered to review, we will write to you when a manuscript matches your interests.\n\nIf you did not create this account, please reply to this message.' },
   exists: { group: 'Accounts', name: 'Account already exists', details: [], subject: 'You already have an account', button: 'Sign in',
     body: 'Dear {name},\n\nSomeone tried to create an account at {journal} with this address, but you already have one.\n\nIf you have forgotten your password, choose "Forgot your password?" on the sign-in page. If this was not you, please ignore this message.' },
   password: { group: 'Accounts', name: 'Reset password', details: [], subject: 'Reset your password', button: 'Choose a new password',

@@ -4,6 +4,9 @@ const phrases = JSON.parse(document.body.dataset.phrases ?? '{}')
 const say = (text) => phrases[text] ?? text
 const all = (selector, scope = document) => [...scope.querySelectorAll(selector)]
 
+// Cloudflare's check for people starts after this script
+all('.cf-turnstile').forEach((box) => { box.dataset.theme = root.dataset.mode === 'dark' ? 'dark' : 'light' })
+
 // Colour mode and text size
 for (const [name, fallback] of [['mode', 'light'], ['text', 'normal']]) {
   const buttons = all(`[data-set-${name}]`)
@@ -181,6 +184,8 @@ document.addEventListener('submit', async (e) => {
     if (response.ok) { location.assign(response.url); return }
     message = (await response.json()).error
   } catch { /* keep the message */ }
+  // A check for people counts once
+  if (data.get('cf-turnstile-response')) window.turnstile?.reset()
   delete form.dataset.busy
   if (button) { button.disabled = false; button.textContent = label }
   let box = form.querySelector('.form-error')

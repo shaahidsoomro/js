@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { codeAt, stepNow } from '../src/lib/totp'
-import { admin, Client, PASSWORD, person, prepare, token } from './helpers'
+import { admin, Client, lastMail, PASSWORD, person, prepare, token } from './helpers'
 
 describe('sign in with Google', () => {
   let chief: Client
@@ -36,6 +36,7 @@ describe('sign in with Google', () => {
     await c.post('/register/google', { ...join, consent: '' }, 400)
     expect(await c.post('/register/google', join)).toBe('/submit')
     expect(await user('gul@gmail.com')).toMatchObject({ google_sub: '1', password_hash: null, is_admin: 0, is_editor: 0 })
+    expect((await lastMail('gul@gmail.com')).subject).toContain('Welcome to')
     expect(await c.get('/profile')).toContain('This account has no password')
     await c.post('/profile/password', { current: 'x', password: PASSWORD }, 400)
     await new Client().post('/login', { email: 'gul@gmail.com', password: PASSWORD }, 400)

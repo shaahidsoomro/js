@@ -15,7 +15,9 @@
   "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
     // Sender: the connected Google mailbox, or an address it may send as
-    "MAIL_FROM": "journal@pakanthro.org"
+    "MAIL_FROM": "journal@pakanthro.org",
+    // Public. Its secret is TURNSTILE_SECRET
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHEXOFVv1ajvmn2L"
   }
   // Secrets for the button "Sign in with Google": GOOGLE_SIGNIN_CLIENT_ID and GOOGLE_SIGNIN_CLIENT_SECRET. See the README.
   // Secrets for email: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Then connect the mailbox in Settings.

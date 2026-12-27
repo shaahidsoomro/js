@@ -4,6 +4,7 @@ import { issueToken, limited, safeNext, signIn } from '../lib/auth'
 import { now, one, run } from '../lib/db'
 import { newAccount, readForm } from '../lib/form'
 import { dropNote, googleOn, googlePage, googlePerson, keepNote, readNote } from '../lib/google'
+import { mustBeHuman } from '../lib/human'
 import { t } from '../lib/i18n'
 import { mail } from '../lib/mail'
 import { Names, NewAccount } from '../views/account'
@@ -66,10 +67,14 @@ google.get('/register/google', async (c) => {
 google.post('/register/google', async (c) => {
   const note = await readNote(c, 'join')
   if (!note) throw new UserError('This sign-in has expired. Please start again.', 403)
+  const form = await readForm(c)
+  await mustBeHuman(c, form)
   const { person, next } = note
   const created = await one<User>(c.env.DB, `INSERT INTO users (email, google_sub, verified_at, given_name, family_name, affiliation, country, interests, is_reviewer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT DO NOTHING RETURNING *`, person.email, person.sub, person.sure ? now() : null, ...newAccount(await readForm(c)), now())
+    ON CONFLICT DO NOTHING RETURNING *`, person.email, person.sub, person.sure ? now() : null, ...newAccount(form), now())
   if (!created) throw new UserError('There is already an account with this email address. Please sign in with your email and password.', 409)
   dropNote(c)
-  return person.sure ? enter(c, created, next) : confirm(c, created)
+  if (!person.sure) return confirm(c, created)
+  await mail(c.env.DB, created, 'welcome', {}, `${origin(c)}/dashboard`).run()
+  return enter(c, created, next)
 })

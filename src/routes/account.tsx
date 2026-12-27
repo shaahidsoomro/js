@@ -3,9 +3,10 @@ import { type App, type User, UserError } from '../types'
 import { checkPassword, hashPassword, issueToken, limited, me, safeNext, sameSecret, signedIn, signIn, signOut, useToken } from '../lib/auth'
 import { now, one, run } from '../lib/db'
 import { countries, country, email, newAccount, orcid, password, readForm, text } from '../lib/form'
+import { mustBeHuman } from '../lib/human'
 import { mail } from '../lib/mail'
 import { t } from '../lib/i18n'
-import { Names, NewAccount, WithGoogle } from '../views/account'
+import { Human, Names, NewAccount, WithGoogle } from '../views/account'
 import { Check, Field, origin, Page } from '../views/ui'
 
 export const account = new Hono<App>()
@@ -39,6 +40,7 @@ account.get('/register', (c) => c.html(<Page c={c} title={t('Create an account')
     <NewAccount c={c} /></form></div></Page>))
 account.post('/register', async (c) => {
   const form = await readForm(c)
+  await mustBeHuman(c, form)
   const address = email(text(form, 'email', 'Email'))
   const values = newAccount(form)
   const hash = await hashPassword(password(text(form, 'password', 'Password')))
@@ -60,13 +62,16 @@ account.get('/check-email', (c) => c.html(<Page c={c} title={t('Check your email
 account.get('/verify', (c) => c.html(<Page c={c} title={t('Confirm your email')}><div class="panel narrow"><h1>{t('Confirm your email')}</h1><form method="post" class="fields"><input type="hidden" name="token" value={c.req.query('token') ?? ''} /><button class="button">{t('Confirm my address')}</button></form></div></Page>))
 account.post('/verify', async (c) => {
   const user = await useToken(c.env.DB, text(await readForm(c), 'token', 'The link'), 'verify')
-  await run(c.env.DB, 'UPDATE users SET verified_at = COALESCE(verified_at, ?) WHERE id = ?', now(), user)
+  const ready = await one<User>(c.env.DB, 'UPDATE users SET verified_at = ? WHERE id = ? AND verified_at IS NULL RETURNING *', now(), user)
+  if (ready) await mail(c.env.DB, ready, 'welcome', {}, `${origin(c)}/dashboard`).run()
   return c.redirect('/login?ok=verified', 303)
 })
 
-account.get('/forgot', (c) => c.html(<Page c={c} title={t('Reset your password')}><div class="panel narrow"><h1>{t('Reset your password')}</h1><form method="post" class="fields"><Field label={t('Email')} name="email" type="email" autocomplete="email" /><button class="button">{t('Send a reset link')}</button></form></div></Page>))
+account.get('/forgot', (c) => c.html(<Page c={c} title={t('Reset your password')}><div class="panel narrow"><h1>{t('Reset your password')}</h1><form method="post" class="fields"><Field label={t('Email')} name="email" type="email" autocomplete="email" /><Human c={c} /><button class="button">{t('Send a reset link')}</button></form></div></Page>))
 account.post('/forgot', async (c) => {
-  const user = await one<User>(c.env.DB, 'SELECT * FROM users WHERE email = ? AND disabled = 0', text(await readForm(c), 'email', 'Email'))
+  const form = await readForm(c)
+  await mustBeHuman(c, form)
+  const user = await one<User>(c.env.DB, 'SELECT * FROM users WHERE email = ? AND disabled = 0', text(form, 'email', 'Email'))
   if (user) {
     const token = await issueToken(c.env.DB, user.id, 'password', 1 / 12)
     await mail(c.env.DB, user, 'password', {}, `${origin(c)}/reset?token=${token}`).run()

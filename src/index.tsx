@@ -7,6 +7,7 @@ import { secureHeaders } from 'hono/secure-headers'
 import { type App, type C, type Env, type PageLink, type Settings, UserError } from './types'
 import { currentUser } from './lib/auth'
 import { now, run } from './lib/db'
+import { TURNSTILE } from './lib/human'
 import { type Lang, LANGS, t, withLang } from './lib/i18n'
 import { backup, backupData } from './lib/backup'
 import { deliver } from './lib/mail'
@@ -39,8 +40,9 @@ app.use(async (c, next) => {
     return
   }
   const policy = c.res.headers.get('content-security-policy')
-  const extra = c.get('settings') ? active(c.get('settings')).flatMap((p) => (p.csp ? [p.csp] : [])) : []
-  if (policy && extra.length) c.header('content-security-policy', `${policy}; script-src 'self' ${extra.map((x) => x.script ?? '').join(' ')}; connect-src 'self' ${extra.map((x) => x.connect ?? '').join(' ')}`)
+  const extra: { script?: string; connect?: string }[] = c.get('settings') ? active(c.get('settings')).flatMap((p) => (p.csp ? [p.csp] : [])) : []
+  if (c.get('human')) extra.push({ script: TURNSTILE })
+  if (policy && extra.length) c.header('content-security-policy', `${policy}; script-src 'self' ${extra.map((x) => x.script ?? '').join(' ')}; connect-src 'self' ${extra.map((x) => x.connect ?? '').join(' ')}${c.get('human') ? `; frame-src ${TURNSTILE}` : ''}`)
 })
 app.use((c, next) => {
   // The editorial office is in English
