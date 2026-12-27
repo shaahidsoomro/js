@@ -4,7 +4,7 @@ export interface Wording { subject: string; body: string; button: string }
 interface Message extends Wording {
   name: string
   group: 'Accounts' | 'Authors' | 'Reviewers' | 'Editors and copyeditors' | 'Readers'
-  /** Details this message can mention, besides {name}, {journal} and {acronym}. */
+  /** Details this message can mention, besides those that every message can (see detailsOf). */
   details: (keyof typeof DETAILS)[]
   /** Details that must stay in the text, because the message is useless without them. */
   needs?: (keyof typeof DETAILS)[]
@@ -15,13 +15,22 @@ export const DETAILS = {
   name: ['Name of the person who receives the message', 'Amina Example'],
   journal: ['Name of the journal', ''],
   acronym: ['Abbreviation of the journal', ''],
+  publisher: ['Name of the publisher', ''],
+  registration: ['Registration of the publisher, from its details', ''],
+  contact: ['Contact email of the journal', ''],
+  link: ['On a line of its own: where the button stands. Without it, the button comes last', ''],
+  id: ['Number of the submission', '128'],
+  email: ['Address the person signs in with', 'amina@example.org'],
+  sender: ['Name of the editor who sends it', 'Bilal Example'],
+  role: ['Whether the sender is the handling editor or a guest editor', 'Handling Editor'],
+  respond_by: ['Date by which a reviewer should accept or decline', '10 January 2027'],
+  revise_by: ['Date by which the revision is due', '23 February 2027'],
+  reviews: ['The reviewers’ comments for the author, without names. Empty if there are none', 'Reviewer 1:\nThe fieldwork is rich, and the argument is clear. Please say more about how the households were chosen.\n\nReviewer 2:\nThe review of earlier work could be shorter.'],
   title: ['Title of the article', 'Household economies and seasonal migration in upland villages'],
   due: ['Date the review is due', '24 January 2027'],
   abstract: ['Abstract of the article', 'This article follows twelve households through one year of seasonal movement, and asks how work, care and debt are shared between those who leave and those who stay.'],
   password_link: ['Link to choose a password, for a reviewer who is new to the site', 'https://journal.pakanthro.org/reset?token=example'],
-  decision: ['The decision, for example: revisions requested', 'revisions requested'],
   message: ['Message the editor wrote', 'Both reviewers find the material rich and the argument promising.\n\nPlease explain how the households were chosen, and shorten the review of earlier work.'],
-  document: ['What the author should check: the proof or the copyedited version', 'The proof'],
   note: ['Message from the editorial office, which can be empty', 'Is the spelling of the village names in table 2 correct?'],
   answer: ['What the person has done', 'has approved the proof'],
   issue: ['The issue', 'Vol. 1 No. 2 (2026)'],
@@ -36,6 +45,12 @@ export const DETAILS = {
   expiry: ['When the document ends', 'ends on 24 January 2027'],
   recommendation: ['What the guest editor recommends', 'accept'],
 } as const
+
+/** How a letter ends. The Association's name, address and telephone follow at the foot of every email. */
+const EDITOR = 'Sincerely,\n\n{sender}\n{role}\n{journal} ({acronym})'
+const OFFICE = 'Sincerely,\n\nEditorial Office\n{journal} ({acronym})'
+const CHARITY = '{publisher} (PAA)\n{registration}'
+const COMMENTS = 'Comments of the reviewers:\n{reviews}'
 
 const define = <K extends string>(m: Record<K, Message>) => m
 /** The original wording of every message. Text between empty lines is one paragraph; a paragraph disappears when all its details are empty. */
@@ -52,12 +67,22 @@ export const MESSAGES = define({
     body: 'Dear {name},\n\nAn account has been created for you at {journal}. Please choose a password to start using it.\n\nThe link works for seven days.' },
   test: { group: 'Accounts', name: 'Test email', details: [], subject: 'Test email from {acronym}', button: 'Open the journal',
     body: 'Dear {name},\n\nThis message shows that the journal website can send email.' },
-  received: { group: 'Authors', name: 'Submission received', details: ['title'], subject: 'Submission received: {title}', button: 'Follow your submission',
-    body: 'Dear {name},\n\nThank you for submitting "{title}" to {journal}.\n\nAn editor will read it first and then decide whether to send it to reviewers. You can follow its progress on the journal website at any time.' },
-  decision: { group: 'Authors', name: 'Decision', details: ['title', 'decision', 'message'], needs: ['decision', 'message'], subject: 'Decision on your submission: {title}', button: "Read the reviewers' comments",
-    body: 'Dear {name},\n\nThe editor has made a decision on "{title}": {decision}.\n\n{message}' },
-  check: { group: 'Authors', name: 'Check the edits or the proof', details: ['title', 'document', 'note'], needs: ['document', 'note'], subject: 'Please check: {title}', button: 'Open the file',
-    body: 'Dear {name},\n\n{document} of your article "{title}" is ready for you to check. Please send your answer on the journal website.\n\n{note}' },
+  received: { group: 'Authors', name: 'Submission received', details: ['title', 'id', 'email'], subject: 'Submission Acknowledgment: {title} (ID: {id})', button: 'Follow your submission',
+    body: `Dear {name},\n\nThank you for submitting your manuscript, "{title}" (Submission ID: {id}), to the {journal} ({acronym}), published by the {publisher} (PAA).\n\nYou can follow your submission through the editorial process by signing in to the journal portal with this email address: {email}\n\n{link}\n\nYour manuscript will undergo an initial editorial screening to verify alignment with the journal's scope in anthropology, its allied branches, and interdisciplinary humanities and social sciences, as well as compliance with formatting and originality guidelines. If it passes initial screening, it will proceed to double-anonymized peer review.\n\nShould you have any questions regarding your submission, please reply to this message or contact the editorial desk directly at {contact}, quoting your Submission ID.\n\nThank you for considering the {journal} as a venue for your scholarly work.\n\n${OFFICE}` },
+  desk_declined: { group: 'Authors', name: 'Declined at initial screening', details: ['title', 'id', 'message', 'sender', 'role'], needs: ['message'], subject: 'Editorial Decision on Initial Screening: {title} (ID: {id})', button: 'Open your submission',
+    body: `Dear {name},\n\nThank you for submitting your manuscript, "{title}" (Submission ID: {id}), to the {journal} ({acronym}), published by the {publisher} (PAA).\n\nFollowing an initial editorial screening, I regret to inform you that we are unable to send your manuscript forward for external peer review.\n\n{message}\n\nSubmissions are screened for alignment with the journal's focus on anthropology, its allied branches, and interdisciplinary humanities and social sciences, as well as methodological readiness, formatting compliance, and originality. This decision is made promptly at the editorial stage to allow you to pursue other suitable publication venues without unnecessary delay.\n\n{link}\n\nShould you have any questions, please contact the editorial office at {contact}, referencing Submission ID {id}.\n\nWe appreciate your interest in {acronym} and wish you success in placing your work.\n\n${EDITOR}` },
+  declined: { group: 'Authors', name: 'Declined after review', details: ['title', 'id', 'message', 'reviews', 'sender', 'role'], needs: ['message', 'reviews'], subject: 'Editorial Decision: {title} (ID: {id})', button: 'Open your submission',
+    body: `Dear {name},\n\nWe have completed the double-anonymized peer review process for your manuscript, "{title}" (Submission ID: {id}), submitted to the {journal} ({acronym}).\n\nAfter careful consideration of the reviewers' evaluations and editorial assessment, I regret to inform you that we are unable to accept the manuscript for publication.\n\n{message}\n\nThe reviewers' comments are also available on your submission dashboard, to assist you in developing the manuscript further.\n\n${COMMENTS}\n\n{link}\n\nWe value your contribution to anthropological and interdisciplinary inquiry and encourage you to consider {acronym} for future scholarly submissions. For any inquiries, please write to {contact}, quoting Submission ID {id}.\n\n${EDITOR}` },
+  revisions: { group: 'Authors', name: 'Revisions required', details: ['title', 'id', 'message', 'reviews', 'revise_by', 'sender', 'role'], needs: ['message', 'reviews', 'revise_by'], subject: 'Editorial Decision – Revisions Required: {title} (ID: {id})', button: 'Send your revision',
+    body: `Dear {name},\n\nWe have reached a decision regarding your submission to the {journal} ({acronym}), "{title}" (Submission ID: {id}).\n\nOur decision is: Revisions Required.\n\nWe recognize the potential contribution of your work to anthropology and interdisciplinary scholarship; however, revisions are necessary before the manuscript can be considered for publication.\n\n{message}\n\n${COMMENTS}\n\nWhen preparing your revised submission, please provide:\n1. A revised, anonymized manuscript with all changes clearly incorporated.\n2. A point-by-point response addressing each reviewer and editorial comment. The form has a field for it.\n\nPlease submit your revision via the journal portal by {revise_by}. If you require an extension, kindly notify the editorial office in advance at {contact}.\n\n{link}\n\nWe look forward to receiving your revised manuscript.\n\n${EDITOR}` },
+  revision_received: { group: 'Authors', name: 'Revised manuscript received', details: ['title', 'id'], subject: 'Confirmation of Revised Manuscript Receipt: {title} (ID: {id})', button: 'Follow your submission',
+    body: `Dear {name},\n\nThis confirms that we have received your revised manuscript and response to the reviewers for "{title}" (Submission ID: {id}) in the {journal} ({acronym}).\n\nYour revision will now be reviewed by the handling editor and, where applicable, returned to the peer reviewers to verify that all required revisions have been adequately addressed. You can monitor the status of your submission via the journal portal:\n\n{link}\n\nFor any questions regarding the review timeline, please contact the editorial office at {contact}, quoting Submission ID {id}.\n\n${OFFICE}` },
+  accepted: { group: 'Authors', name: 'Accepted', details: ['title', 'id', 'message', 'reviews', 'sender', 'role'], needs: ['message', 'reviews'], subject: 'Acceptance of Manuscript for Publication: {title} (ID: {id})', button: 'Open your submission',
+    body: `Dear {name},\n\nI am pleased to inform you that your manuscript, "{title}" (Submission ID: {id}), has been formally accepted for publication in the {journal} ({acronym}), published by the {publisher} (PAA).\n\nThe editorial board congratulates you on the quality and rigor of your scholarship and thanks you for addressing the feedback provided during the peer review process.\n\n{message}\n\n${COMMENTS}\n\nNext Steps:\nYour manuscript will now move to the copyediting and production stage. You will be contacted via the journal portal with a proof for final verification prior to publication. Please ensure that all author names, institutional affiliations, ORCID iDs, funding disclosures, and reference details are accurate and complete. If any of them has to change, please write to us.\n\n{link}\n\nShould you have any questions regarding the production schedule or publication agreement, please contact the editorial office at {contact}, referencing Submission ID {id}.\n\nThank you for contributing to the {journal} and supporting the mission of the {publisher}.\n\n${EDITOR}\n\n${CHARITY}` },
+  check: { group: 'Authors', name: 'Check the copyedited version', details: ['title', 'id', 'note'], needs: ['note'], subject: 'Please check the copyedited version: {title} (ID: {id})', button: 'Open the file',
+    body: `Dear {name},\n\nThe copyedited version of your article, "{title}" (Submission ID: {id}), is ready for you to check. Please send your answer on the journal portal.\n\n{note}\n\n{link}\n\n${OFFICE}` },
+  proof: { group: 'Authors', name: 'Approve the proof', details: ['title', 'id', 'note'], needs: ['note'], subject: 'Final Proof Approval Required: {title} (ID: {id})', button: 'Open the proof',
+    body: `Dear {name},\n\nYour accepted manuscript, "{title}" (Submission ID: {id}), has completed copyediting and typesetting and is now ready for final author verification prior to publication in the {journal} ({acronym}).\n\n{note}\n\nPlease sign in to the journal portal to review the proof carefully:\n\n{link}\n\nWhen reviewing the proof, please verify:\n1. Spelling and formatting of all author names, institutional affiliations, and ORCID iDs.\n2. Accuracy of the abstract, keywords, tables, figures, and reference list.\n3. Completeness of funding disclosures, ethical approval statements, and acknowledgments.\n\nPlease submit any minor typographical corrections, or confirm your final approval, via the journal portal or by emailing {contact} within five business days. Note that substantial textual or structural changes cannot be introduced at the proof stage.\n\nSincerely,\n\nProduction & Editorial Office\n{journal} ({acronym})\n\n${CHARITY}` },
   published: { group: 'Authors', name: 'Article published', details: ['title', 'issue'], subject: 'Published: {title}', button: 'Read your article',
     body: 'Dear {name},\n\nCongratulations. Your article "{title}" is now published in {issue}.\n\nThank you for choosing {journal}.' },
   notice: { group: 'Authors', name: 'Correction or retraction published', details: ['title', 'notice', 'message'], needs: ['notice', 'message'], subject: 'Notice about your article: {title}', button: 'Open the article',
@@ -66,14 +91,16 @@ export const MESSAGES = define({
     body: 'Dear {name},\n\nYour article "{title}" has been accepted. The publication fee is {amount}.\n\nThe submission page has payment instructions, and a form to ask for a waiver.' },
   fee_answer: { group: 'Authors', name: 'Answer about the fee', details: ['title', 'result'], needs: ['result'], subject: 'Publication fee: {title}', button: 'Open your submission',
     body: 'Dear {name},\n\nThis is about the publication fee for "{title}".\n\n{result}' },
-  invitation: { group: 'Reviewers', name: 'Invitation to review', details: ['title', 'due', 'abstract', 'password_link'], needs: ['password_link'], subject: 'Invitation to review: {title}', button: 'Accept or decline',
-    body: 'Dear {name},\n\n{journal} invites you to review the manuscript "{title}". The review would be due by {due}.\n\nAbstract:\n{abstract}\n\nYou are new to our website, so please first choose a password here:\n{password_link}\n\nPlease tell us soon whether you can review, so that the author does not wait.' },
+  invitation: { group: 'Reviewers', name: 'Invitation to review', details: ['title', 'id', 'due', 'respond_by', 'abstract', 'password_link', 'sender', 'role'], needs: ['password_link'], subject: 'Invitation to Review: {title} – {acronym}', button: 'Accept or decline',
+    body: `Dear {name},\n\nGiven your scholarly expertise, I am writing to invite you to serve as an independent peer reviewer for the following manuscript submitted to the {journal} ({acronym}), published by the {publisher} (PAA).\n\nManuscript Title: {title}\nSubmission ID: {id}\n\nAbstract:\n{abstract}\n\n{acronym} operates under a double-anonymized peer review policy. Both author and reviewer identities remain strictly confidential throughout the evaluation process.\n\nIf you are available to review this manuscript, please sign in to the journal portal by {respond_by} to indicate whether you accept or decline the invitation. Should you accept, you will be able to access the anonymized manuscript and submit your evaluation by {due}.\n\nYou are new to our website, so please first choose a password here:\n{password_link}\n\n{link}\n\nIf you are unable to undertake this review, we would welcome recommendations of qualified colleagues who may be available. Please treat this invitation and all associated manuscript details as strictly confidential.\n\nFor any technical assistance or inquiries, please contact the editorial desk at {contact}.\n\nThank you for supporting rigorous scholarship and the academic community through your service.\n\n${EDITOR}` },
   review_due: { group: 'Reviewers', name: 'Review due soon', details: ['title', 'due'], subject: 'Review due: {title}', button: 'Open the review',
     body: 'Dear {name},\n\nYour review of "{title}" is due on {due}.\n\nIf you need more time, please reply to this message.' },
   review_unanswered: { group: 'Reviewers', name: 'Invitation not answered', details: ['title', 'due', 'password_link'], needs: ['password_link'], subject: 'Can you review: {title}?', button: 'Accept or decline',
     body: 'Dear {name},\n\nA short time ago {journal} invited you to review the manuscript "{title}". We have not had your answer yet. The review would be due by {due}.\n\nYou are new to our website, so please first choose a password here:\n{password_link}\n\nIf you cannot review it, please decline, so that we can ask someone else.' },
-  review_late: { group: 'Reviewers', name: 'Review overdue', details: ['title', 'due'], subject: 'Review overdue: {title}', button: 'Open the review',
-    body: 'Dear {name},\n\nYour review of "{title}" was due on {due}, and the author is waiting for a decision.\n\nPlease send it soon. If you need more time or can no longer do it, please reply to this message.' },
+  review_late: { group: 'Reviewers', name: 'Review overdue', details: ['title', 'id', 'due'], subject: 'Reminder: Peer Review Due for {title} – {acronym}', button: 'Open the review',
+    body: `Dear {name},\n\nThis is a polite reminder regarding your peer review assignment for the manuscript, "{title}" (Submission ID: {id}), submitted to the {journal} ({acronym}).\n\nOur records indicate that the review was due on {due}. To help us maintain timely editorial decisions for our authors, we would be grateful if you could submit your evaluation through the journal portal at your earliest convenience.\n\n{link}\n\nIf you need additional time to complete the review, or if circumstances prevent you from proceeding, please notify us at {contact} so we can update the schedule accordingly.\n\nThank you once again for your service to the journal and the scholarly community.\n\n${OFFICE}` },
+  review_thanks: { group: 'Reviewers', name: 'Thank you for the review', details: ['title', 'id'], subject: 'Thank You for Completing Your Review: {title} – {acronym}', button: '',
+    body: `Dear {name},\n\nThank you for completing your peer review of the manuscript, "{title}" (Submission ID: {id}), for the {journal} ({acronym}), published by the {publisher} (PAA).\n\nYour constructive evaluation and scholarly insight are essential to maintaining the academic rigor of the journal and supporting both established researchers and emerging scholars in anthropology and its allied disciplines.\n\nIf you require an official letter or certificate acknowledging your peer review service for institutional or academic records, please reply to this message or contact {contact}.\n\nWe sincerely appreciate your time and look forward to collaborating with you again in the future.\n\n${OFFICE}` },
   review_cancelled: { group: 'Reviewers', name: 'Review cancelled', details: ['title'], subject: 'Review no longer needed: {title}', button: '',
     body: 'Dear {name},\n\nYour review of "{title}" is no longer needed.\n\nThank you for your help.' },
   review_closed: { group: 'Reviewers', name: 'Decision made before the review', details: ['title'], subject: 'Review no longer needed: {title}', button: '',
@@ -115,13 +142,13 @@ export const MESSAGES = define({
 })
 export type MessageKey = keyof typeof MESSAGES
 export const isMessage = (key: string): key is MessageKey => Object.hasOwn(MESSAGES, key)
-export const detailsOf = (key: MessageKey): (keyof typeof DETAILS)[] => ['name', ...MESSAGES[key].details, 'journal', 'acronym']
+export const detailsOf = (key: MessageKey): (keyof typeof DETAILS)[] => ['name', ...MESSAGES[key].details, ...(MESSAGES[key].button ? ['link' as const] : []), 'journal', 'acronym', 'publisher', 'registration', 'contact']
 /** Example details for the preview and for test messages. */
-export const examples = (key: MessageKey) => Object.fromEntries(detailsOf(key).filter((d) => DETAILS[d][1]).map((d) => [d, d === 'answer' && key === 'reviewer_answer' ? 'accepted' : DETAILS[d][1]]))
+export const examples = (key: MessageKey) => Object.fromEntries(detailsOf(key).filter((d) => DETAILS[d][1]).map((d) => [d, d === 'answer' && key === 'reviewer_answer' ? 'accepted' : d === 'message' && key === 'desk_declined' ? 'The manuscript reports on soil chemistry, which falls outside what the journal publishes.' : d === 'message' && key === 'accepted' ? 'A copyeditor will write to you with questions about the text.' : DETAILS[d][1]]))
 
 export const PLACEHOLDER = /\{(\w+)\}/g
 /** Texts people wrote stand apart as quotations, marked as plain mail does it. */
-const QUOTED = new Set(['message', 'note', 'abstract'])
+const QUOTED = new Set(['message', 'note', 'abstract', 'reviews'])
 const put = (text: string, values: Record<string, string>) => text.replace(PLACEHOLDER, (_, key: string) => values[key] ?? '')
 export const subjectOf = (subject: string, values: Record<string, string>) => put(subject, values).replace(/\s+/g, ' ').trim().slice(0, 200)
 
@@ -139,27 +166,31 @@ function paragraphs(text: string) {
   }).join('')
 }
 
-export interface Sender { name?: string; acronym?: string; publisher?: string; address?: string; phone?: string; contact_email?: string; site_url?: string }
+export interface Sender { name?: string; acronym?: string; publisher?: string; address?: string; phone?: string; publisher_registration?: string; contact_email?: string; site_url?: string }
 /**
  * One message as plain text and as HTML in the Association's style. Mail programs ignore style sheets
  * in many places, so the look is written on each element, in tables, and the style block only adds dark mode.
  */
 export function compose(wording: Wording, values: Record<string, string>, sender: Sender, logo = 'cid:logo') {
   const { link = '', ...given } = values
-  const all: Record<string, string> = { ...given, journal: sender.name ?? '', acronym: sender.acronym || sender.name || '' }
-  const body = wording.body.replace(/\r/g, '').split(/\n{2,}/).filter((block) => {
+  const all: Record<string, string> = { ...given, journal: sender.name ?? '', acronym: sender.acronym || sender.name || '', publisher: sender.publisher ?? '', registration: sender.publisher_registration ?? '', contact: sender.contact_email ?? '' }
+  const written = wording.body.replace(/\r/g, '').split(/\n{2,}/).map((block) => block.trim())
+  const fillIn = (blocks: string[]) => blocks.filter((block) => {
     const used = [...block.matchAll(PLACEHOLDER)].map((m) => all[m[1]!] ?? '')
-    return block.trim() && (!used.length || used.some(Boolean))
+    return block && block !== '{link}' && (!used.length || used.some(Boolean))
   }).map((block) => block.split('\n').map((line) => {
     const only = /^\{(\w+)\}$/.exec(line.trim())?.[1] ?? ''
     return QUOTED.has(only) ? (all[only] ?? '').replace(/\r/g, '').trim().split('\n').map((l) => `> ${l}`.trimEnd()).join('\n') : put(line, all)
   }).join('\n').trim()).join('\n\n')
+  // The button stands where the wording puts it, or last
+  const at = written.includes('{link}') ? written.indexOf('{link}') : written.length
+  const [before, after] = [fillIn(written.slice(0, at)), fillIn(written.slice(at))]
   const subject = subjectOf(wording.subject, all)
   const button = link && wording.button ? wording.button : ''
   // The publisher's name often opens the postal address already
   const address = (sender.address ?? '').split('\n').map((l) => l.trim()).filter((l) => l && l !== sender.publisher).join(', ')
   const contact = [sender.contact_email, sender.phone].filter(Boolean).join(' · ')
-  const text = [body, ...(link ? [`${button || 'Open'}:\n${link}`] : []), ['--', sender.name, sender.publisher, address, contact, sender.site_url].filter(Boolean).join('\n')].join('\n\n')
+  const text = [before, link && `${button || 'Open'}:\n${link}`, after, ['--', sender.name, sender.publisher, address, contact, sender.site_url].filter(Boolean).join('\n')].filter(Boolean).join('\n\n')
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${escape(subject)}</title>
 <style>@media (prefers-color-scheme: dark) { .page { background: #000 !important } .card { background: #101517 !important; color: #f1f5f6 !important } .quote { background: #06303b !important } .link { color: #5fd9f8 !important } .soft { color: #a9b4b8 !important } } @media (max-width: 480px) { .pad { padding-left: 20px !important; padding-right: 20px !important } }</style></head>
@@ -168,7 +199,7 @@ export function compose(wording: Wording, values: Record<string, string>, sender
 <tr><td bgcolor="#000000" style="background:#000;border-bottom:5px solid #00c3f2;border-radius:12px 12px 0 0;padding:10px 12px"><img src="${escape(logo)}" width="260" alt="${escape(sender.publisher ?? '')}" style="display:block;width:260px;max-width:100%;height:auto;border:0;color:#fff;${FONT};font-size:18px;font-weight:700"></td></tr>
 <tr><td class="card pad" bgcolor="#ffffff" style="background:#fff;padding:32px 36px 20px;color:#0d0f10;${FONT};font-size:16px;line-height:1.6">
 <p class="link" style="margin:0 0 20px;font-size:13px;font-weight:700;color:#006c8a">${escape(sender.name ?? '')}</p>
-${paragraphs(body)}${button ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr><td bgcolor="#00c3f2" style="background:#00c3f2;border-radius:8px"><a href="${escape(link)}" style="display:inline-block;padding:13px 24px;color:#000;${FONT};font-size:16px;font-weight:700;text-decoration:none">${escape(button)}</a></td></tr></table><p class="soft" style="margin:0 0 16px;font-size:13px;color:#545b5e">If the button does not work, open this address:<br><a href="${escape(link)}" class="link" style="color:#006c8a;word-break:break-all">${escape(link)}</a></p>` : ''}</td></tr>
+${paragraphs(before)}${button ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr><td bgcolor="#00c3f2" style="background:#00c3f2;border-radius:8px"><a href="${escape(link)}" style="display:inline-block;padding:13px 24px;color:#000;${FONT};font-size:16px;font-weight:700;text-decoration:none">${escape(button)}</a></td></tr></table><p class="soft" style="margin:0 0 16px;font-size:13px;color:#545b5e">If the button does not work, open this address:<br><a href="${escape(link)}" class="link" style="color:#006c8a;word-break:break-all">${escape(link)}</a></p>` : ''}${after && paragraphs(after)}</td></tr>
 <tr><td class="pad" bgcolor="#000000" style="background:#000;border-radius:0 0 12px 12px;padding:20px 36px;color:#dfe5e7;${FONT};font-size:13px;line-height:1.6"><strong style="color:#fff">${escape(sender.publisher ?? '')}</strong>${address ? `<br>${escape(address)}` : ''}${sender.contact_email || sender.phone ? `<br>${[sender.contact_email ? `<a href="mailto:${escape(sender.contact_email)}" style="color:#5fd9f8">${escape(sender.contact_email)}</a>` : '', escape(sender.phone ?? '')].filter(Boolean).join(' &middot; ')}` : ''}${sender.site_url ? `<br><a href="${escape(sender.site_url)}" style="color:#5fd9f8">${escape(sender.site_url.replace(/^https?:\/\//, ''))}</a>` : ''}</td></tr>
 </table></td></tr></table></body></html>`
   return { subject, text, html }

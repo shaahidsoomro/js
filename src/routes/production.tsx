@@ -76,7 +76,7 @@ production.post('/production/:id/send', async (c) => {
   const [submitter] = await people(c, s)
   const file = await storeFile(c, f.file, s.id, proof ? 'galley' : 'copyedit', s.round)
   await commit(db, [moveStage(db, s.id, [s.stage], proof ? 'proof_author' : 'copyedit_author'), file, ...addNote(db, s, me(c).id, note), logEvent(db, s.id, me(c).id, proof ? 'Proof sent to the author' : 'Copyedited file sent to the author'),
-    mail(db, submitter!, 'check', { title: s.title, document: proof ? 'The proof' : 'The copyedited version', note }, `${origin(c)}/submissions/${s.id}`)])
+    mail(db, submitter!, proof ? 'proof' : 'check', { title: s.title, id: String(s.id), note }, `${origin(c)}/submissions/${s.id}`)])
   return c.redirect(`${isEditor(me(c)) ? '/editor/submissions' : '/production'}/${s.id}?ok=stagesent`, 303)
 })
 production.post('/production/:id/reply', async (c) => {

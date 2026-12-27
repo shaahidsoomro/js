@@ -77,7 +77,7 @@ describe('daily work', () => {
   it('lets an editor send a reminder once a day', async () => {
     const r = await review('reviewer@example.org')
     await chief.post(`/editor/submissions/${sub}/reviews/${r.id}/remind`)
-    expect((await lastMail('reviewer@example.org')).subject).toMatch(/^Review overdue/)
+    expect((await lastMail('reviewer@example.org')).subject).toMatch(/^Reminder: Peer Review Due/)
     expect(await chief.post(`/editor/submissions/${sub}/reviews/${r.id}/remind`, {}, 409)).toMatch(/24 hours/)
     await author.post(`/editor/submissions/${sub}/reviews/${r.id}/remind`, {}, 403)
   })

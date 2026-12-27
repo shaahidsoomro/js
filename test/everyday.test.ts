@@ -66,7 +66,7 @@ describe('everyday work', () => {
     })
     it('refuses once the email has left, or someone changed it again', async () => {
       const late = await ed.post(`/editor/submissions/${sub}/decide`, { decision: 'revisions', message: 'Please revise' })
-      await env.DB.prepare("UPDATE outbox SET sent_at = 'x' WHERE undo = ? AND template = 'decision'").bind(undoOf(late)).run()
+      await env.DB.prepare("UPDATE outbox SET sent_at = 'x' WHERE undo = ? AND template IN ('revisions', 'accepted', 'declined', 'desk_declined')").bind(undoOf(late)).run()
       expect(await ed.post(`/editor/undo/${undoOf(late)}`, {}, 409)).toMatch(/has been sent/)
       expect(await rowOf('submissions', sub)).toMatchObject({ status: 'revisions' })
       // What was not sent yet is released again
@@ -284,7 +284,7 @@ describe('everyday work', () => {
   })
 
   it('has help on every screen, in Urdu for authors, reviewers and copyeditors', async () => {
-    const screens = ['/editor', '/editor/stages', '/editor/issues', '/editor/issues/1', '/editor/content', '/editor/pages/about', '/editor/announcements/new', '/editor/letters', '/editor/letters/new', '/editor/indexing', '/editor/users', '/editor/users/2', '/editor/emails', '/editor/emails/decision', '/editor/plugins', '/editor/settings', '/editor/health', '/editor/health/guide', '/editor/trash', '/editor/search', '/editor/practice', `/editor/submissions/${sub}`, `/editor/submissions/${sub}/edit`, '/profile', '/profile/two-step', '/dashboard']
+    const screens = ['/editor', '/editor/stages', '/editor/issues', '/editor/issues/1', '/editor/content', '/editor/pages/about', '/editor/announcements/new', '/editor/letters', '/editor/letters/new', '/editor/indexing', '/editor/users', '/editor/users/2', '/editor/emails', '/editor/emails/revisions', '/editor/plugins', '/editor/settings', '/editor/health', '/editor/health/guide', '/editor/trash', '/editor/search', '/editor/practice', `/editor/submissions/${sub}`, `/editor/submissions/${sub}/edit`, '/profile', '/profile/two-step', '/dashboard']
     for (const path of screens) expect(await chief.get(path), path).toContain('Help with this page')
     expect(helpFor('/reviews/1') && helpFor('/production/1') && helpFor('/submit') && helpFor('/submissions/1')).toBeTruthy()
     const own = HELP.filter(([p]) => !/^\^\\\/(editor|guest|publisher)/.test(p.source)).flatMap(([, lines]) => lines)

@@ -8,11 +8,11 @@ import { storeFile } from '../lib/files'
 import { email, id, integer, readForm, text, webUrl } from '../lib/form'
 import { googleOn } from '../lib/google'
 import { connect, consentUrl, disconnect, type Mailbox, mailbox } from '../lib/gmail'
-import { mail, nameOf, wordings } from '../lib/mail'
+import { mail, nameOf, signed, wordings } from '../lib/mail'
 import { DAILY_ALERTS } from '../lib/alerts'
 import { compose, DETAILS, detailsOf, examples, isMessage, type MessageKey, MESSAGES, PLACEHOLDER, type Wording } from '../lib/messages'
 import { LOGO } from '../lib/logo'
-import { day, fill, list, mailDate, markup } from '../lib/text'
+import { day, fill, fromPakistan, inPakistan, list, mailDate, markup } from '../lib/text'
 import { Check, Field, names, NOTICE_KINDS, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
 import { Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
 import { documentsFor, stageOf } from '../lib/documents'
@@ -160,7 +160,7 @@ editor.get('/editor/submissions/:id', async (c) => {
       {inReview(s) && <form method="post" action={`/editor/submissions/${s.id}/decide`} class="panel fields" data-confirm="Send this decision to the author?" data-draft={`decision-${s.id}-${s.round}`} data-go={Object.hasOwn(DECISIONS, asked) ? '' : undefined}><h2>Decision</h2><DraftNote draft={draft} />
         {completed < 2 && <p class="warning">{completed === 1 ? 'Only one review is' : 'No reviews are'} complete. The peer review policy promises at least two before acceptance.</p>}
         <div data-letters hidden><div class="field"><label for="f-letter">Start from a letter</label><select id="f-letter" name="letter"><option value="">Choose…</option>{templates.map((l) => <option value={l.id} data-decision={l.decision} data-body={fill(c.get('settings'), l.body).replaceAll('{title}', s.title)}>{l.name}</option>)}</select><small><a href="/editor/letters">Change the letters</a></small></div></div>
-        <Field label="Decision" name="decision" value={Object.hasOwn(DECISIONS, asked) ? asked : drafted(draft, 'decision')} options={[['', 'Choose…'], ...Object.entries(DECISIONS)]} /><Field label="Message to the author" name="message" value={chosen?.message ?? drafted(draft, 'message')} rows={12} max={20000} hint="The email adds a greeting and the decision. The author also sees the reviewers' comments for this round, without their names. Open reviews are cancelled." /><div class="row"><button class="button">Record decision</button><button class="button quiet" formaction={`/editor/submissions/${s.id}/decide/preview`} formtarget="_blank">Preview the email</button></div></form>}
+        <Field label="Decision" name="decision" value={Object.hasOwn(DECISIONS, asked) ? asked : drafted(draft, 'decision')} options={[['', 'Choose…'], ...Object.entries(DECISIONS)]} /><Field label="Message to the author" name="message" value={chosen?.message ?? drafted(draft, 'message')} rows={12} max={20000} hint="The email adds a greeting, the decision, the reviewers' comments for this round without their names, and your signature. Open reviews are cancelled." /><Field label="Revision due" name="due_on" type="date" value={drafted(draft, 'due_on') || day(inDays(REVISION_DAYS))} optional hint="Only used when you ask for revisions." /><div class="row"><button class="button">Record decision</button><button class="button quiet" formaction={`/editor/submissions/${s.id}/decide/preview`} formtarget="_blank">Preview the email</button></div></form>}
       {s.status === 'accepted' && <section class="panel"><h2>Production</h2><Steps stage={s.stage} />
         <Rare c={c} label="Choose the copyeditor or change the step" open={!s.staff_id}><form method="post" action={`/editor/submissions/${s.id}/stage`} class="fields"><input type="hidden" name="from" value={s.stage} /><div class="pair"><Field label="Copyeditor" name="staff" value={s.staff_id ?? ''} optional options={[['', 'No one yet'], ...staff.map((u) => [u.id, `${u.given_name} ${u.family_name}`] as const)]} hint="Give people the Copyeditor role under People." /><Field label="Step" name="stage" value={s.stage} options={Object.entries(STAGES)} hint="Steps normally move on by themselves. Change this to repeat or skip one." /></div><div><button class="button quiet">Save</button></div></form></Rare>
         {s.stage !== 'ready' && <details><summary>Do this step yourself</summary><SendForm s={s} /></details>}</section>}
@@ -237,14 +237,32 @@ editor.post('/editor/submissions/:id/delete', adminOnly, async (c) => {
   return c.redirect(`/editor?ok=trashed&undo=${await discard(c, 'submission', s.id, s.title)}`, 303)
 })
 
+/** The email for a decision. A paper that no reviewer has finished with gets the letter for the first screening. */
+async function decisionMail(c: C, s: Submission, to: Status, message: string, due: string) {
+  const reviews = await all<{ round: number; comments_author: string }>(c.env.DB, "SELECT round, comments_author FROM reviews WHERE submission_id = ? AND status = 'completed' ORDER BY id", s.id)
+  const key: MessageKey = to === 'accepted' ? 'accepted' : to === 'revisions' ? 'revisions' : reviews.length ? 'declined' : 'desk_declined'
+  // Numbered as on the author's page
+  const comments = reviews.filter((r) => r.round === s.round && r.comments_author).map((r, i) => `Reviewer ${i + 1}:\n${r.comments_author}`).join('\n\n')
+  return [key, { title: s.title, id: String(s.id), message, reviews: comments, revise_by: due && mailDate(due), ...signed(me(c)) }] as const
+}
+/** The last day for a revision: the one the editor chose, or in 30 days. */
+const REVISION_DAYS = 30
+const revisionDue = (f: Parameters<typeof text>[0], to: Status) => {
+  if (to !== 'revisions') return ''
+  const due = text(f, 'due_on', 'Revision due', { optional: true }) || day(inDays(REVISION_DAYS))
+  if (!fromPakistan(due, '12:00') || due < inPakistan(new Date()).date) throw new UserError('Please choose a day from today for the revision.')
+  return due
+}
 /** The decision email as the author will get it. Nothing is saved or sent. */
 editor.post('/editor/submissions/:id/decide/preview', async (c) => {
   const s = await handled(c)
   const f = await readForm(c)
   const to = ({ accept: 'accepted', revisions: 'revisions', decline: 'declined' } as Record<string, Status>)[text(f, 'decision', 'Decision', { optional: true })]
   const u = (await one<User>(c.env.DB, 'SELECT * FROM users WHERE id = ?', s.submitter_id))!
+  if (!to) throw new UserError('Please choose a decision first. Each one has its own email.')
+  const [key, details] = await decisionMail(c, s, to, text(f, 'message', 'Message to the author', { max: 20000, optional: true }) || '(no message yet)', revisionDue(f, to))
   c.set('email', true)
-  return c.html(compose((await wordings(c.env.DB))('decision'), { name: nameOf(u), title: s.title, decision: to ? STATUS[to][0].toLowerCase() : '(no decision chosen yet)', message: text(f, 'message', 'Message to the author', { max: 20000, optional: true }) || '(no message yet)', link: `${origin(c)}/submissions/${s.id}` }, c.get('settings'), `data:image/png;base64,${LOGO}`).html)
+  return c.html(compose((await wordings(c.env.DB))(key), { name: nameOf(u), ...details, link: `${origin(c)}/submissions/${s.id}` }, c.get('settings'), `data:image/png;base64,${LOGO}`).html)
 })
 editor.post('/editor/submissions/:id/decide', async (c) => {
   const s = await handled(c)
@@ -255,6 +273,8 @@ editor.post('/editor/submissions/:id/decide', async (c) => {
   if (!to) throw new UserError('Please choose a decision.')
   const message = text(f, 'message', 'Message to the author', { max: 20000 })
   if (message.includes('[[')) throw new UserError('Please complete the parts of the letter that are in [[ ]], or delete them.')
+  const due = revisionDue(f, to)
+  const [key, details] = await decisionMail(c, s, to, message, due)
   const [submitter, open] = await Promise.all([one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id), all<User & { review: number; review_status: string }>(db, "SELECT u.*, r.id AS review, r.status AS review_status FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? AND r.status IN ('invited', 'accepted')", s.id)])
   const undo = newUndo()
   const time = now()
@@ -265,12 +285,12 @@ editor.post('/editor/submissions/:id/decide', async (c) => {
       { do: 'remove', table: 'decisions', where: { submission_id: s.id, editor_id: me(c).id, created_at: time } },
       ...open.map((r) => ({ do: 'set' as const, table: 'reviews' as const, where: { id: r.review, status: 'cancelled' }, values: { status: r.review_status } })),
       // The letter comes back as a draft, so nothing has to be written twice
-      { do: 'insert', table: 'drafts', rows: [{ user_id: me(c).id, key: `decision-${s.id}-${s.round}`, data: JSON.stringify({ decision, message }), updated_at: time }] },
+      { do: 'insert', table: 'drafts', rows: [{ user_id: me(c).id, key: `decision-${s.id}-${s.round}`, data: JSON.stringify({ decision, message, due_on: due }), updated_at: time }] },
       ...plugins.flatMap((p) => p.unaccepted?.(c, s) ?? []),
     ], s.id),
-    move(db, s.id, ['submitted', 'in_review'], to), ...(to === 'accepted' ? [db.prepare("UPDATE submissions SET stage = 'copyediting' WHERE id = ?").bind(s.id)] : []), db.prepare('INSERT INTO decisions (submission_id, round, editor_id, decision, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(s.id, s.round, me(c).id, decision, message, time),
+    move(db, s.id, ['submitted', 'in_review'], to), ...(to === 'accepted' ? [db.prepare("UPDATE submissions SET stage = 'copyediting' WHERE id = ?").bind(s.id)] : []), db.prepare('INSERT INTO decisions (submission_id, round, editor_id, decision, message, due_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(s.id, s.round, me(c).id, decision, message, due, time),
     db.prepare("UPDATE reviews SET status = 'cancelled' WHERE submission_id = ? AND status IN ('invited', 'accepted')").bind(s.id), dropDraft(c, `decision-${s.id}-${s.round}`), logEvent(db, s.id, me(c).id, `Decision: ${STATUS[to][0]}`),
-    mail(db, submitter!, 'decision', { title: s.title, decision: STATUS[to][0].toLowerCase(), message }, `${origin(c)}/submissions/${s.id}`, undo),
+    mail(db, submitter!, key, details, `${origin(c)}/submissions/${s.id}`, undo),
     ...open.map((r) => mail(db, r, 'review_closed', { title: s.title }, '', undo)),
     ...plugins.flatMap((p) => p.accepted?.(c, s, submitter!, undo) ?? []),
   ])

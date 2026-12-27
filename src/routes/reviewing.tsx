@@ -5,7 +5,7 @@ import { isAuthor, isGuest, origin } from '../lib/access'
 import { issueToken, me } from '../lib/auth'
 import { all, commit, inDays, logEvent, move, now, one, run } from '../lib/db'
 import { email, id, integer, readForm, text } from '../lib/form'
-import { mail, nameOf } from '../lib/mail'
+import { mail, nameOf, signed } from '../lib/mail'
 import { lateReview, reminder } from '../lib/reminders'
 import { mailDate } from '../lib/text'
 import { newUndo, undoable } from '../lib/undo'
@@ -73,7 +73,7 @@ export async function invite(c: C, s: Submission) {
   const undo = keeps(c)
   // The submission stays in review, because someone else may have been invited since
   await commit(db, [move(db, s.id, ['submitted', 'in_review'], 'in_review'), ...(undo ? [undoable(c, undo, `Invitation of ${nameOf(reviewer)}`, [{ do: 'remove', table: 'reviews', where: { id: review.id, status: 'invited' } }], s.id)] : []), logEvent(db, s.id, me(c).id, `Reviewer invited: ${nameOf(reviewer)}`),
-    mail(db, reviewer, 'invitation', { title: s.title, due: mailDate(inDays(days)), abstract: s.abstract, password_link: link }, `${origin(c)}/reviews/${review.id}`, undo)])
+    mail(db, reviewer, 'invitation', { title: s.title, id: String(s.id), ...signed(me(c)), respond_by: mailDate(inDays(Math.min(days, 7))), due: mailDate(inDays(days)), abstract: s.abstract, password_link: link }, `${origin(c)}/reviews/${review.id}`, undo)])
   return undo
 }
 

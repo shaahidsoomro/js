@@ -1,4 +1,4 @@
-import type { Env } from '../types'
+import type { Env, User } from '../types'
 import { all, now, run } from './db'
 import { accessToken, mailbox, MailboxError, send } from './gmail'
 import { holdUntil } from './undo'
@@ -8,6 +8,8 @@ const MAX_ATTEMPTS = 6
 
 type Person = { given_name: string; family_name: string }
 export const nameOf = (p: Person) => `${p.given_name} ${p.family_name}`.trim()
+/** Who signs a letter. */
+export const signed = (u: User) => ({ sender: nameOf(u), role: u.is_editor || u.is_admin ? 'Handling Editor' : 'Guest Editor' })
 /**
  * A statement that queues one message, with the details its wording mentions and the page its button opens.
  * Batch it with the change it announces. `undo` is the key of a change that can be taken back: the message waits until then.
@@ -37,7 +39,7 @@ export async function deliver(env: Env) {
     RETURNING id, recipient, template, subject, body`, MAX_ATTEMPTS, now())
   if (!due.length) return
   const [settings, wording] = await Promise.all([
-    all<{ key: string; value: string }>(env.DB, "SELECT key, value FROM settings WHERE key IN ('name', 'acronym', 'publisher', 'address', 'phone', 'contact_email', 'site_url')"), wordings(env.DB),
+    all<{ key: string; value: string }>(env.DB, "SELECT key, value FROM settings WHERE key IN ('name', 'acronym', 'publisher', 'address', 'phone', 'contact_email', 'site_url', 'publisher_registration')"), wordings(env.DB),
   ])
   const sender = Object.fromEntries(settings.map((n) => [n.key, n.value]))
   let token = ''

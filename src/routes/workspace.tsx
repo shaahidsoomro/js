@@ -8,7 +8,7 @@ import { ACCEPT, sendFile, storeFile } from '../lib/files'
 import { id, readForm, text } from '../lib/form'
 import { t } from '../lib/i18n'
 import { mail } from '../lib/mail'
-import { day } from '../lib/text'
+import { date, day } from '../lib/text'
 import { Check, Field, origin, Page, STAGES, StatusTag, When } from '../views/ui'
 import { DECLARATIONS, Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
 
@@ -88,7 +88,7 @@ workspace.post('/submit', async (c) => {
   try {
     const file = await storeFile(c, f.file, created.id, 'manuscript', 1)
     await db.batch([...saveAuthors(db, created.id, v.authors), saveDeclarations(db, created.id, v.declared), file, dropDraft(c, 'submit'), logEvent(db, created.id, u.id, 'Submitted'),
-      mail(db, u, 'received', { title: v.title }, `${origin(c)}/submissions/${created.id}`)])
+      mail(db, u, 'received', { title: v.title, id: String(created.id), email: u.email }, `${origin(c)}/submissions/${created.id}`)])
   } catch (e) {
     await run(db, 'DELETE FROM submissions WHERE id = ?', created.id)
     throw e
@@ -104,7 +104,7 @@ workspace.get('/submissions/:id', async (c) => {
   const db = c.env.DB
   const [files, decisions, reviews, issues, people, notes, panels] = await Promise.all([
     all<FileRow>(db, "SELECT * FROM files WHERE submission_id = ? AND kind <> 'review' ORDER BY id", s.id),
-    all<{ round: number; decision: string; message: string; created_at: string }>(db, 'SELECT * FROM decisions WHERE submission_id = ? ORDER BY id DESC', s.id),
+    all<{ round: number; decision: string; message: string; due_on: string; created_at: string }>(db, 'SELECT * FROM decisions WHERE submission_id = ? ORDER BY id DESC', s.id),
     // Reviews appear only once the editor has decided on that round
     all<Review>(db, "SELECT r.* FROM reviews r WHERE r.submission_id = ? AND r.status = 'completed' AND EXISTS (SELECT 1 FROM decisions d WHERE d.submission_id = r.submission_id AND d.round = r.round) ORDER BY r.id", s.id),
     publishedIssues(db), authorsOf(db, [s.id]), stageNotes(db, s.id), Promise.all(active(c.get('settings')).map((p) => p.authorPanel?.(c, s))),
@@ -117,7 +117,7 @@ workspace.get('/submissions/:id', async (c) => {
     {s.status === 'published' && <p><a class="button" href={`/article/${s.id}`}>{t('View the published article')}</a> {issue && issueName(issue)}</p>}
     {s.status === 'accepted' && <section class="panel"><h2>{t('Production')}</h2><Steps stage={s.stage} /><AuthorCheck s={s} /><Notes notes={notes} /></section>}
     {panels}
-    {s.status === 'revisions' && <form method="post" action={`/submissions/${s.id}/revision`} enctype="multipart/form-data" class="panel fields" data-draft={`revision-${s.id}-${s.round}`}><h2>{t('Send your revised manuscript')}</h2><DraftNote draft={draft} file />
+    {s.status === 'revisions' && <form method="post" action={`/submissions/${s.id}/revision`} enctype="multipart/form-data" class="panel fields" data-draft={`revision-${s.id}-${s.round}`}><h2>{t('Send your revised manuscript')}</h2>{decisions[0]?.due_on && <p>{t('Please send it by {date}.', { date: date(decisions[0].due_on) })}</p>}<DraftNote draft={draft} file />
       <Field label={t('Revised file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text. Names in the file’s properties, comments and tracked changes are removed for you.')} /><Field label={t('Response to the reviewers')} name="note" value={drafted(draft, 'note')} rows={6} max={20000} hint={t('Editors see this. Do not include author names, as editors may share it with reviewers.')} /><div><button class="button">{t('Send revision')}</button></div></form>}
     {decisions.map((d) => <section class="panel"><h2>{t({ accept: 'Accepted', revisions: 'Revisions requested', decline: 'Declined' }[d.decision]!)} · {t('round {n}', { n: d.round })}</h2><p class="muted"><When at={d.created_at} /></p><p class="keep prose" dir="auto">{d.message}</p>
       {reviews.filter((r) => r.round === d.round && r.comments_author).map((r, i) => <><h3>{t('Reviewer')}{' '}{i + 1}</h3><p class="keep prose" dir="auto">{r.comments_author}</p></>)}</section>)}
@@ -134,7 +134,7 @@ workspace.post('/submissions/:id/revision', async (c) => {
   const db = c.env.DB
   const file = await storeFile(c, f.file, s.id, 'manuscript', s.round + 1)
   await commit(db, [move(db, s.id, ['revisions'], 'in_review'), db.prepare('UPDATE submissions SET round = round + 1, note = ? WHERE id = ?').bind(note, s.id), file, dropDraft(c, `revision-${s.id}-${s.round}`), logEvent(db, s.id, me(c).id, `Revision sent, round ${s.round + 1}`),
-    ...await mailEditors(c, s, 'revision', { title: s.title })])
+    mail(db, me(c), 'revision_received', { title: s.title, id: String(s.id) }, `${origin(c)}/submissions/${s.id}`), ...await mailEditors(c, s, 'revision', { title: s.title })])
   return c.redirect(`/submissions/${s.id}?ok=revised`, 303)
 })
 workspace.post('/submissions/:id/withdraw', async (c) => {
@@ -186,7 +186,7 @@ workspace.post('/reviews/:id/complete', async (c) => {
   let file: number | null = null
   if (f.file instanceof File && f.file.size) file = (await (await storeFile(c, f.file, r.submission_id, 'review', r.round)).run()).meta.last_row_id
   if (!(await run(db, "UPDATE reviews SET status = 'completed', recommendation = ?, comments_author = ?, comments_editor = ?, file_id = ?, completed_at = ? WHERE id = ? AND status = 'accepted'", recommendation, ...comments, file, now(), r.id))) throw new UserError('This review has already been sent or is no longer needed.', 409)
-  await db.batch([dropDraft(c, `review-${r.id}`), logEvent(db, r.submission_id, me(c).id, 'Review completed'), ...await mailEditors(c, { id: r.submission_id }, 'review_received', { title: r.title })])
+  await db.batch([dropDraft(c, `review-${r.id}`), logEvent(db, r.submission_id, me(c).id, 'Review completed'), mail(db, me(c), 'review_thanks', { title: r.title, id: String(r.submission_id) }), ...await mailEditors(c, { id: r.submission_id }, 'review_received', { title: r.title })])
   return c.redirect(`/reviews/${r.id}?ok=reviewed`, 303)
 })
 

@@ -13,7 +13,7 @@ describe('messages', () => {
     expect(m.html.includes('href="https://journal.test/go"')).toBe(MESSAGES[key].button !== '')
   })
   it('leaves out a paragraph with no details, and quotes what people wrote', () => {
-    const values = { name: 'Sana', title: 'A {name} <b>', document: 'The proof', link: 'https://journal.test/x' }
+    const values = { name: 'Sana', title: 'A {name} <b>', link: 'https://journal.test/x' }
     const without = compose(MESSAGES.check, { ...values, note: '' }, sender)
     expect(without.text).not.toMatch(/^>/m)
     expect(without.html).not.toContain('class="quote"')
@@ -23,6 +23,20 @@ describe('messages', () => {
     expect(m.html).not.toContain('href="https://evil')
     // Details are put in once, so a title cannot pull in another detail
     expect(m.text).toContain('"A {name} <b>"')
+  })
+  it('puts the button where the wording says, and never where a person wrote it', () => {
+    const w = { subject: 's', body: 'One\n\n{note}\n\n{link}\n\nTwo', button: 'Go' }
+    const m = compose(w, { note: '{link}', link: 'https://journal.test/x' }, sender)
+    expect(m.text.indexOf('> {link}')).toBeLessThan(m.text.indexOf('Go:\nhttps://journal.test/x'))
+    expect(m.text.indexOf('https://journal.test/x')).toBeLessThan(m.text.indexOf('Two'))
+    expect(m.html.indexOf('https://journal.test/x')).toBeLessThan(m.html.indexOf('Two'))
+    expect(compose(w, { note: '', link: '' }, sender).text).toMatch(/^One\n\nTwo\n\n--/)
+    expect(compose({ ...w, body: 'One' }, { link: 'https://journal.test/x' }, sender).text).toContain('One\n\nGo:')
+  })
+  it('names the registration only when there is one', () => {
+    const v = { ...examples('accepted'), link: 'https://journal.test/x' }
+    expect(compose(MESSAGES.accepted, v, { ...sender, publisher_registration: 'Registered 1' }).text).toContain('Association (PAA)\nRegistered 1')
+    expect(compose(MESSAGES.accepted, { ...v, reviews: '' }, sender).text).not.toContain('Comments of the reviewers')
   })
 })
 
@@ -37,7 +51,7 @@ describe('emails page', () => {
     await editor.post('/editor/emails/account', form, 403)
   })
   it('shows each message in a frame that runs nothing', async () => {
-    const r = await chief.fetch('/editor/emails/decision/preview')
+    const r = await chief.fetch('/editor/emails/revisions/preview')
     expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'self'; form-action 'none'; base-uri 'none'; sandbox")
     expect(await r.text()).toContain('data:image/png')
     expect((await chief.fetch('/editor/emails')).headers.get('x-frame-options')).toBe('DENY')
@@ -45,7 +59,7 @@ describe('emails page', () => {
   })
   it('refuses wording that would break a message', async () => {
     expect(await chief.post('/editor/emails/account', { ...form, body: 'Hello {title}' }, 400)).toContain('{title}')
-    expect(await chief.post('/editor/emails/decision', { subject: 'x', body: '{decision}', button: 'x' }, 400)).toContain('{message}')
+    expect(await chief.post('/editor/emails/revisions', { subject: 'x', body: '{revise_by}', button: 'x' }, 400)).toContain('{message}')
   })
   it('previews without saving, saves, and restores', async () => {
     expect(await chief.post('/editor/emails/account/preview', form, 200)).toContain('Hello Amina Example')

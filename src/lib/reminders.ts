@@ -4,13 +4,13 @@ import { mail } from './mail'
 import type { MessageKey } from './messages'
 import { mailDate } from './text'
 
-interface Late { id: number; due_at: string; title: string; user: number; email: string; given_name: string; family_name: string; verified_at: string | null }
-const DETAILS = `r.id, r.due_at, s.title, u.id AS user, u.email, u.given_name, u.family_name, u.verified_at FROM reviews r JOIN submissions s ON s.id = r.submission_id JOIN users u ON u.id = r.reviewer_id`
+interface Late { id: number; submission_id: number; due_at: string; title: string; user: number; email: string; given_name: string; family_name: string; verified_at: string | null }
+const DETAILS = `r.id, r.submission_id, r.due_at, s.title, u.id AS user, u.email, u.given_name, u.family_name, u.verified_at FROM reviews r JOIN submissions s ON s.id = r.submission_id JOIN users u ON u.id = r.reviewer_id`
 
 /** One reminder. Someone who has never signed in also gets a new link, because the first one expires. */
 export async function reminder(db: D1Database, site: string, r: Late, key: Extract<MessageKey, 'review_due' | 'review_late' | 'review_unanswered'>) {
   const link = key === 'review_unanswered' && !r.verified_at && site ? `${site}/reset?token=${await issueToken(db, r.user, 'password', 14)}` : ''
-  return mail(db, r, key, { title: r.title, due: mailDate(r.due_at), ...(key === 'review_unanswered' && { password_link: link }) }, site && `${site}/reviews/${r.id}`)
+  return mail(db, r, key, { title: r.title, id: String(r.submission_id), due: mailDate(r.due_at), ...(key === 'review_unanswered' && { password_link: link }) }, site && `${site}/reviews/${r.id}`)
 }
 export const lateReview = async (db: D1Database, review: number, submission: number) =>
   (await all<Late & { status: string; reminded_at: string | null }>(db, `SELECT r.status, r.reminded_at, ${DETAILS} WHERE r.id = ? AND r.submission_id = ?`, review, submission))[0]

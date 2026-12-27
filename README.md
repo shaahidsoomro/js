@@ -178,6 +178,8 @@ The look follows the brand file of the Pakistan Anthropological Association. Col
 
 Every message is sent in the Association's design, with a plain-text copy. The logo travels inside the message, so nothing is loaded from a server and nobody is tracked. Under **Editorial office > Emails**, administrators can see each message, change its subject, text and button, send themselves an example, and restore the original. The original wording and the layout are in `src/lib/messages.ts`.
 
+Each decision has its own email: accepted, revisions required, declined after review, and declined at initial screening (when no reviewer has finished a review). The editor's message and the reviewers' comments for the author are put into it, and the editor's name signs it. A revision has a due date, 30 days unless the editor chooses another. The journal's name, contact address and the publisher's registration in the letters come from the settings, so they are changed in one place.
+
 ## Languages
 
 Readers, authors, reviewers and copyeditors can use the site in English or Urdu. Articles can be in either; Urdu articles also need an English title and abstract. Pages show their Urdu text when there is one, and otherwise the English with a note. The editorial office and all email are in English.
