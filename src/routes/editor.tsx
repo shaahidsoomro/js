@@ -15,6 +15,7 @@ import { LOGO } from '../lib/logo'
 import { day, fill, list, mailDate, markup } from '../lib/text'
 import { Check, Field, names, NOTICE_KINDS, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
 import { Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
+import { documentsFor, stageOf } from '../lib/documents'
 import { exportData } from '../lib/data'
 import { inspect } from '../lib/checks'
 import { drafted, draftOf, dropDraft } from '../lib/drafts'
@@ -46,13 +47,14 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const s = c.get('settings')
   const on = (id: string) => active(s).some((p) => p.id === id)
   const mine = '(s.submitter_id = ? OR EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?))'
-  const [paying, refused, setup, advised, dated, broken] = await Promise.all([
+  const [paying, refused, setup, advised, dated, broken, papers] = await Promise.all([
     on('fees') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM payments p JOIN submissions s ON s.id = p.submission_id WHERE p.status IN ('sent', 'waiver_requested') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id) : null,
     on('crossref') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM doi_deposits d JOIN submissions s ON s.id = d.submission_id WHERE d.status = 'failed' AND NOT ${mine}`, me(c).id, me(c).email) : null,
     me(c).is_admin && !c.get('practice') ? inspect(c.env, s, box) : null,
     one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(DISTINCT s.id) AS n FROM advice a JOIN submissions s ON s.id = a.submission_id AND s.round = a.round WHERE s.status IN ('submitted', 'in_review') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id),
     db.prepare("SELECT * FROM issues WHERE published_at IS NULL AND (publish_at IS NOT NULL OR publish_error <> '')").all<Issue>().then((r) => r.results),
     one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM doi_checks k JOIN submissions s ON s.id = k.submission_id AND s.doi = k.doi WHERE k.state IN ('missing', 'elsewhere') AND s.status = 'published'"),
+    me(c).is_admin ? documentsFor(db, true) : [],
   ])
   // The list shows the latest change first. What another editor handles is their work, but an administrator still sees when it is late
   const open = all.filter((x) => !x.mine).reverse()
@@ -64,6 +66,8 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const some = (one: string, many: string) => (n: number) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
   const review = rows.filter((x) => x.status === 'in_review')
   for (const i of dated.filter((x) => x.publish_error)) tasks.push({ title: `${issueName(i)} was not published on its date`, text: i.publish_error!, action: 'Put it right', link: `/editor/issues/${i.id}/publish?step=3`, urgent: true })
+  const ending = papers.filter((d) => d.current && stageOf(d))
+  if (ending.length) tasks.push({ title: some('document has to be renewed', 'documents have to be renewed')(ending.length), text: `First: ${ending[0]!.title}.`, action: 'See it', link: '/publisher/office/documents', urgent: ending.some((d) => stageOf(d) > 1) })
   if (broken?.n) tasks.push({ title: some('DOI does not lead to its article', 'DOIs do not lead to their articles')(broken.n), text: 'Readers who follow such a link do not find the article.', action: 'See which', link: '/editor/indexing/dois' })
   if (advised?.n) tasks.push({ title: some('manuscript has a guest editor’s recommendation', 'manuscripts have a guest editor’s recommendation')(advised.n), text: 'Read it with the reviews, then decide.', action: 'Decide', link: `/editor/submissions/${advised.id}`, urgent: true })
   add((me(c).is_admin ? open : rows).filter((x) => x.late), some('manuscript has an overdue review', 'manuscripts have overdue reviews'), 'Send a reminder, or invite someone else.', 'See the reviews', true)
@@ -402,18 +406,19 @@ editor.post('/editor/board', async (c) => {
 })
 
 // ---------- People (administrators) ----------
-const ROLES = [['is_admin', 'Administrator'], ['is_editor', 'Editor'], ['is_reviewer', 'Reviewer'], ['is_copyeditor', 'Copyeditor']] as const
+const ROLES = [['is_admin', 'Administrator'], ['is_editor', 'Editor'], ['is_reviewer', 'Reviewer'], ['is_copyeditor', 'Copyeditor'], ['is_publisher', 'Publisher: sees numbers and documents, never the names of authors and reviewers']] as const
+const roleName = (label: string) => label.split(':')[0]
 editor.get('/editor/users', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100)
   const users = await all<User>(c.env.DB, "SELECT * FROM users WHERE ? = '' OR instr(lower(email || ' ' || given_name || ' ' || family_name), lower(?)) ORDER BY is_admin DESC, is_editor DESC, family_name LIMIT 200", q, q)
   return c.html(<Office c={c} title="People"><div class="page-head"><h1>People</h1></div><form class="panel row" role="search"><label class="sr" for="uq">Search people</label><input id="uq" name="q" type="search" value={q} placeholder="Name or email" style="flex:1;width:auto" /><button class="button">Search</button></form>
-    <div class="panel scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th></tr></thead><tbody>{users.map((u) => <tr><th scope="row"><a href={`/editor/users/${u.id}`}>{u.family_name}, {u.given_name}</a></th><td>{u.email}{!u.verified_at && <> <span class="status act">Not confirmed</span></>}{!!u.totp_on && <> <span class="status good">Two-step</span></>}</td><td>{u.disabled ? <span class="status bad">Disabled</span> : ROLES.filter(([k]) => u[k]).map(([, l]) => l).join(', ') || 'Author'}</td></tr>)}</tbody></table></div>
+    <div class="panel scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th></tr></thead><tbody>{users.map((u) => <tr><th scope="row"><a href={`/editor/users/${u.id}`}>{u.family_name}, {u.given_name}</a></th><td>{u.email}{!u.verified_at && <> <span class="status act">Not confirmed</span></>}{!!u.totp_on && <> <span class="status good">Two-step</span></>}</td><td>{u.disabled ? <span class="status bad">Disabled</span> : ROLES.filter(([k]) => u[k]).map(([, l]) => roleName(l)).join(', ') || 'Author'}</td></tr>)}</tbody></table></div>
     <form method="post" class="panel fields"><h2>Add a person</h2><div class="pair"><Field label="Given name" name="given_name" max={100} /><Field label="Family name" name="family_name" max={100} /></div><Field label="Email" name="email" type="email" />{ROLES.map(([k, l]) => <Check name={k} label={l} />)}<div><button class="button">Add and send invitation</button></div></form></Office>)
 })
 editor.post('/editor/users', async (c) => {
   const f = await readForm(c)
   const address = email(text(f, 'email', 'Email'))
-  const u = await one<{ id: number }>(c.env.DB, 'INSERT INTO users (email, given_name, family_name, is_admin, is_editor, is_reviewer, is_copyeditor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING RETURNING id', address, text(f, 'given_name', 'Given name', { max: 100 }), text(f, 'family_name', 'Family name', { max: 100 }), ...ROLES.map(([k]) => (f[k] === '1' ? 1 : 0)), now())
+  const u = await one<{ id: number }>(c.env.DB, 'INSERT INTO users (email, given_name, family_name, is_admin, is_editor, is_reviewer, is_copyeditor, is_publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING RETURNING id', address, text(f, 'given_name', 'Given name', { max: 100 }), text(f, 'family_name', 'Family name', { max: 100 }), ...ROLES.map(([k]) => (f[k] === '1' ? 1 : 0)), now())
   if (!u) throw new UserError('Someone with this email already has an account.', 409)
   await mail(c.env.DB, { email: address, given_name: text(f, 'given_name', 'Given name'), family_name: text(f, 'family_name', 'Family name', { optional: true }) }, 'account', {}, `${origin(c)}/reset?token=${await issueToken(c.env.DB, u.id, 'password', 7)}`).run()
   return c.redirect(`/editor/users/${u.id}?ok=saved`, 303)
@@ -421,19 +426,19 @@ editor.post('/editor/users', async (c) => {
 const userOf = async (c: C) => { const u = await one<User>(c.env.DB, 'SELECT * FROM users WHERE id = ?', id(c)); if (!u) throw new UserError('This person was not found.', 404); return u }
 const UserPage: FC<{ c: C; u: User; link?: string }> = ({ c, u, link }) => <Office c={c} title={`${u.given_name} ${u.family_name}`}><div class="page-head"><div><h1>{u.given_name} {u.family_name}</h1><p class="muted">{u.email}{u.affiliation && ` · ${u.affiliation}`}</p></div></div>
   {link && <section class="panel"><h2>Password link</h2><p>Send this to {u.given_name} privately. It works once, for seven days, and is not shown again.</p><p id="pw-link" class="mono prose">{link}</p><button type="button" class="button" data-copy-from="pw-link">Copy</button></section>}
-  <form method="post" action={`/editor/users/${u.id}`} class="panel fields"><h2>Roles</h2>{ROLES.map(([k, l]) => <Check name={k} label={l} checked={!!u[k]} />)}<Check name="disabled" label="Disabled: cannot sign in" checked={!!u.disabled} /><div><button class="button">Save</button></div></form>
+  <form method="post" action={`/editor/users/${u.id}`} class="panel fields"><h2>Roles</h2>{ROLES.map(([k, l]) => <Check name={k} label={l} checked={!!u[k]} />)}{!!u.is_publisher && !!(u.is_editor || u.is_admin) && <p class="muted">This person is also {u.is_editor ? 'an editor' : 'an administrator'}, and sees names in that role.</p>}<Check name="disabled" label="Disabled: cannot sign in" checked={!!u.disabled} /><div><button class="button">Save</button></div></form>
   <form method="post" action={`/editor/users/${u.id}/link`} class="panel fields" data-plain><h2>Password link</h2><p>If email does not reach this person, create a link they can use to choose a password.</p><div><button class="button quiet">Create link</button></div></form>
   {!!u.totp_on && <form method="post" action={`/editor/users/${u.id}/two-step`} class="panel fields" data-confirm="Turn off two-step sign-in for this person?"><h2>Two-step sign-in</h2><p>This account needs a code from a phone. Turn it off only if {u.given_name} has lost both the phone and the recovery codes, and only after you have made sure that it is really them who asks.</p><div><button class="button danger">Turn off</button></div></form>}</Office>
 editor.get('/editor/users/:id', async (c) => c.html(<UserPage c={c} u={await userOf(c)} />))
 editor.post('/editor/users/:id', async (c) => {
   const u = await userOf(c)
   const f = await readForm(c)
-  const [admin, ed, reviewer, copyeditor] = ROLES.map(([k]) => (f[k] === '1' ? 1 : 0)) as [number, number, number, number]
+  const [admin, ed, reviewer, copyeditor, publisher] = ROLES.map(([k]) => (f[k] === '1' ? 1 : 0)) as [number, number, number, number, number]
   const disabled = f.disabled === '1' ? 1 : 0
   if (u.id === me(c).id && (!admin || disabled)) throw new UserError('You cannot remove your own administrator access. Ask another administrator.')
   const undo = newUndo()
-  const roles = { is_admin: admin, is_editor: ed, is_reviewer: reviewer, is_copyeditor: copyeditor, disabled }
-  await c.env.DB.batch([undoable(c, undo, `Roles of ${nameOf(u)}`, [{ do: 'set', table: 'users', where: { id: u.id, ...roles }, values: { is_admin: u.is_admin, is_editor: u.is_editor, is_reviewer: u.is_reviewer, is_copyeditor: u.is_copyeditor, disabled: u.disabled } }]), c.env.DB.prepare('UPDATE users SET is_admin = ?, is_editor = ?, is_reviewer = ?, is_copyeditor = ?, disabled = ? WHERE id = ?').bind(admin, ed, reviewer, copyeditor, disabled, u.id), c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND ? = 1').bind(u.id, disabled)])
+  const roles = { is_admin: admin, is_editor: ed, is_reviewer: reviewer, is_copyeditor: copyeditor, is_publisher: publisher, disabled }
+  await c.env.DB.batch([undoable(c, undo, `Roles of ${nameOf(u)}`, [{ do: 'set', table: 'users', where: { id: u.id, ...roles }, values: { is_admin: u.is_admin, is_editor: u.is_editor, is_reviewer: u.is_reviewer, is_copyeditor: u.is_copyeditor, is_publisher: u.is_publisher, disabled: u.disabled } }]), c.env.DB.prepare('UPDATE users SET is_admin = ?, is_editor = ?, is_reviewer = ?, is_copyeditor = ?, is_publisher = ?, disabled = ? WHERE id = ?').bind(admin, ed, reviewer, copyeditor, publisher, disabled, u.id), c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND ? = 1').bind(u.id, disabled)])
   return c.redirect(`/editor/users/${u.id}?ok=saved&undo=${undo}`, 303)
 })
 editor.post('/editor/users/:id/two-step', async (c) => {
@@ -550,7 +555,7 @@ editor.post('/editor/emails/:key', async (c) => {
 const mailReturn = (c: C) => `${origin(c)}/editor/settings/mail/return`
 editor.get('/editor/settings', async (c) => {
   const s: Settings = c.get('settings')
-  const [box, stored, sections, queue, editors] = await Promise.all([mailbox(c.env), one<{ bytes: number; n: number; copied: number }>(c.env.DB, "SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS n, COUNT(NULLIF(copy, '')) AS copied FROM (SELECT size, backup_id AS copy FROM files UNION ALL SELECT cover_size, cover_copy FROM issues WHERE cover_key <> '')"), all<{ id: number; title: string; description: string; position: number; open: number; editor_id: number | null }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, "SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL AND digest = '' ORDER BY id DESC LIMIT 20"), all<User>(c.env.DB, 'SELECT * FROM users WHERE is_editor = 1 AND disabled = 0 ORDER BY family_name, given_name')])
+  const [box, stored, sections, queue, editors] = await Promise.all([mailbox(c.env), one<{ bytes: number; n: number; copied: number }>(c.env.DB, "SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS n, COUNT(NULLIF(copy, '')) AS copied FROM (SELECT size, backup_id AS copy FROM files UNION ALL SELECT size, backup_id FROM documents UNION ALL SELECT cover_size, cover_copy FROM issues WHERE cover_key <> '')"), all<{ id: number; title: string; description: string; position: number; open: number; editor_id: number | null }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, "SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL AND digest = '' ORDER BY id DESC LIMIT 20"), all<User>(c.env.DB, 'SELECT * FROM users WHERE is_editor = 1 AND disabled = 0 ORDER BY family_name, given_name')])
   return c.html(<Office c={c} title="Settings"><div class="page-head"><h1>Settings</h1></div>
     <section class="panel"><h2>Email</h2>{box?.last_error && <p class="warning">Sending has stopped: {box.last_error}</p>}{!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET
       ? <p class="muted">To send email from Google Workspace, first add the secrets GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare. In Google, the redirect address is <span class="mono" style="overflow-wrap:anywhere">{mailReturn(c)}</span></p>
@@ -596,7 +601,7 @@ editor.get('/editor/settings/backup/connect', async (c) => {
 })
 editor.post('/editor/settings/backup/run', async (c) => {
   // The copying starts by itself once this answer is sent
-  await c.env.DB.batch([c.env.DB.prepare("UPDATE files SET backup_at = '' WHERE backup_id = ''"), c.env.DB.prepare("UPDATE issues SET cover_copy_at = '' WHERE cover_copy = ''"), c.env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'last_data'")])
+  await c.env.DB.batch([c.env.DB.prepare("UPDATE files SET backup_at = '' WHERE backup_id = ''"), c.env.DB.prepare("UPDATE issues SET cover_copy_at = '' WHERE cover_copy = ''"), c.env.DB.prepare("UPDATE documents SET backup_at = '' WHERE backup_id = ''"), c.env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'last_data'")])
   return c.redirect('/editor/settings?ok=backingup', 303)
 })
 editor.post('/editor/settings/backup/stop', async (c) => {

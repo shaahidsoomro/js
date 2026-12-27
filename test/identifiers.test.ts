@@ -84,12 +84,12 @@ describe('identifiers', () => {
 
   it('gathers what each index asks for, and shares the answers between packs', async () => {
     for (const p of ['issn', 'crossref', 'doaj', 'hec', 'scopus', 'wos']) expect(await chief.get(`/editor/indexing/packs/${p}`)).toContain('Missing')
-    await chief.post('/editor/indexing/packs/doaj', { country: 'Pakistan', contact: 'The editor\nin chief', billing: 'not asked here' })
+    await chief.post('/editor/indexing/packs/doaj', { subjects: 'Ritual', contact: 'The editor\nin chief', billing: 'not asked here' })
     expect(await chief.get('/editor/indexing/packs/wos')).toContain('The editor, in chief')
     expect(await chief.get('/editor/indexing/packs/crossref')).not.toContain('not asked here')
-    expect(await chief.get('/editor/indexing/packs/doaj/text')).toContain('  Pakistan\r\n')
-    await chief.post('/editor/indexing/packs/doaj', { country: '' })
-    expect(await chief.get('/editor/indexing/packs/hec')).not.toContain('>Pakistan<')
+    expect(await chief.get('/editor/indexing/packs/doaj/text')).toContain('  Ritual\r\n')
+    await chief.post('/editor/indexing/packs/doaj', { subjects: '' })
+    expect(await chief.get('/editor/indexing/packs/scopus')).not.toContain('>Ritual<')
     await chief.get('/editor/indexing/packs/other', 404)
     expect(await chief.get('/editor/indexing/tables/articles.csv')).toContain(`"'=Kinship & labour"`)
     for (const t of ['board', 'issues']) await chief.get(`/editor/indexing/tables/${t}.csv`)

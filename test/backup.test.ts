@@ -155,6 +155,19 @@ describe('backup', () => {
     await chief.post('/editor/issues/1/cover/remove')
     expect(copies.has(copy)).toBe(false)
   })
+  it('copies a document of the publisher, brings it back, and deletes the copy with it', async () => {
+    const vault = '/publisher/office/documents'
+    const row = () => env.DB.prepare('SELECT id, r2_key, backup_id FROM documents').first<{ id: number; r2_key: string; backup_id: string }>().then((x) => x!)
+    await chief.post(vault, { title: 'Certificate', kind: 'registration', remind_days: '60', file: new File([PDF], 'c.pdf') })
+    await vi.waitFor(async () => { await env.DB.prepare("UPDATE documents SET backup_at = '' WHERE backup_id = ''").run(); await backup(env); expect((await row()).backup_id).not.toBe('') })
+    const d = await row()
+    expect(copies.get(d.backup_id)).toMatchObject({ body: PDF, name: `document-${d.id} c.pdf` })
+    await env.FILES.delete(d.r2_key)
+    expect(await chief.get(`${vault}/${d.id}/file`)).toBe(PDF)
+    await chief.post(`${vault}/${d.id}/delete`)
+    await chief.post('/editor/trash/1/delete')
+    expect(copies.has(d.backup_id)).toBe(false)
+  })
   it('finds its copies again after a disconnection', async () => {
     const before = await env.DB.prepare('SELECT backup_folder FROM mailbox').first('backup_folder')
     const kept = (await file())!.backup_id

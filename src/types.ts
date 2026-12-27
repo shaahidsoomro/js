@@ -22,7 +22,7 @@ export interface Env {
 
 export interface User {
   id: number; email: string; given_name: string; family_name: string; affiliation: string; country: string
-  orcid: string; interests: string; is_admin: number; is_editor: number; is_reviewer: number; is_copyeditor: number
+  orcid: string; interests: string; is_admin: number; is_editor: number; is_reviewer: number; is_copyeditor: number; /** Sees the publisher's numbers and documents, and no names. */ is_publisher: number
   verified_at: string | null; disabled: number; totp_secret: string; totp_on: number; totp_step: number
   /** Shows every screen of the editorial office, not only the everyday ones. */ advanced: number; digest: '' | 'daily' | 'weekly'
 }

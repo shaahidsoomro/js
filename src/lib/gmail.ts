@@ -58,7 +58,7 @@ export async function connect(env: Env, code: string, back: string, wantsBackup:
       ON CONFLICT (id) DO UPDATE SET address = excluded.address, token = excluded.token, connected_at = excluded.connected_at, backup = excluded.backup, backup_folder = excluded.backup_folder, last_error = '', backup_error = '', data_error = ''`).bind(address, await seal(env, answer.refresh_token), now(), backup ? 1 : 0, same ? kept.backup_folder ?? '' : ''),
     env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'backup_account'").bind(address),
     // The site cannot reach copies in another account's Drive, so they are made again
-    ...(same ? [] : [env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'backup_folder'"), env.DB.prepare("UPDATE files SET backup_id = '', backup_at = ''")]),
+    ...(same ? [] : [env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'backup_folder'"), env.DB.prepare("UPDATE files SET backup_id = '', backup_at = ''"), env.DB.prepare("UPDATE documents SET backup_id = '', backup_at = ''")]),
     ...(backup ? [env.DB.prepare("UPDATE pages SET body = replace(body, 'Google Workspace delivers its email.', 'Google Workspace delivers its email and stores backup copies of uploaded files and of the journal’s records.') WHERE slug = 'privacy'")] : []),
   ])
 }

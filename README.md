@@ -130,6 +130,16 @@ An accepted article passes through copyediting, the author's check, typesetting,
 - **Guest editors** see the papers sent for their issue, invite and remind reviewers, and recommend a decision with a suggested letter. An editor of the journal decides. Guest editors cannot open the editorial office or their own papers
 - **New issues by email:** readers sign up at `/alerts`, confirm their address, and get one email for each new issue, with a link to leave the list. An article added to an issue that is already out sends no email. The number of readers is under **Editorial office > Emails**. See `src/lib/alerts.ts`
 
+## The publisher
+
+*Editorial office > Publisher* (`/publisher/office`, code in `src/routes/publisher.tsx` and `src/lib/documents.ts`) has three parts:
+
+- **Progress:** the journal in numbers, this year and last. It can be printed for a meeting
+- **Documents:** the publisher's registration, agreements and certificates. A document with a last valid day is announced by email to administrators and publishers in time, a week before, and after it has ended. *Renew* keeps the old version. A document can be for administrators only. Documents are part of the backup, and are never public
+- **Details:** legal name, registration, office holders, memberships and policies. The application packs use them. Tick the box at the end to open the page `/publisher` to readers
+
+Give office holders of the publisher the role **Publisher** under *People*. They read the three parts and nothing else: no page shows them who wrote or reviewed a paper, or the title of one that is not published. Only administrators change anything there.
+
 ## Indexing and checks
 
 - **Homepage panel:** *Settings > Indexed and archived in* lists services that have accepted the journal, with a logo where `public/indexes.svg` has one. *Indexing in preparation* lists the others by name only, as not yet indexed. DOAJ and others do not allow their logo before acceptance

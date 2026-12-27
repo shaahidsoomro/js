@@ -20,7 +20,7 @@ const NOTICES: Record<string, string> = {
   backup: 'The backup is on. Files are copied a few at a time.', backingup: 'The backup has started. Reload this page in a moment to see the result.',
   example: 'An example is on its way to your address.',
   trashed: 'It is in the trash, and can be restored for 30 days.', restored: 'It is back as it was.', purged: 'It is deleted for good.', undone: 'The change was undone.', moved: 'The submission has moved.', draft: 'Your draft is saved. You can go on whenever you like.',
-  saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
+  document: 'The document is stored.', saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
   accepted: 'Thank you for agreeing to review. The manuscript is available below.', declined: 'Thank you for letting us know.', reviewed: 'Thank you. Your review has been sent to the editor.',
   invited: 'The invitation leaves in ten minutes. Until then you can undo it.', reminded: 'The reminder is on its way.', lookedup: 'The title and references were looked up.', decided: 'The decision is recorded. The email to the author leaves in ten minutes, and until then you can undo it.', cancelled: 'The review has been cancelled. The email leaves in ten minutes.', scheduled: 'The article is scheduled.',
   published: 'The issue is published.', planned: 'The date is set. The issue goes online by itself.', unplanned: 'The date is taken back. The issue stays hidden until you publish it.',
@@ -88,12 +88,13 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               {s.issn_print && <span>p-ISSN: {s.issn_print}</span>}
             </div>
             <div class="row">
-              {!/^\/(editor|guest)\//.test(`${path}/`) && <LanguageLink c={c} />}
+              {!/^\/(editor|guest|publisher\/office)\//.test(`${path}/`) && <LanguageLink c={c} />}
               <Switches />
               {user ? (
                 <>
                   <a href="/dashboard">{t('Dashboard')}</a>
                   {!!(user.is_editor || user.is_admin) && <a href="/editor">{t('Editorial office')}</a>}
+                  {!!user.is_publisher && !user.is_admin && <a href="/publisher/office">{t('Publisher office')}</a>}
                   <a href="/profile">{t('Profile')}</a>
                   {!practice && <form method="post" action="/logout" data-plain><button class="link">{t('Sign out')}</button></form>}
                 </>
@@ -117,7 +118,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
           {s.launched !== '1' && !practice && <div class="preview-note" role="note">{t('This site is being prepared and is hidden from search engines.')}</div>}
         </header>
         <main id="main">
-          {notice && <div class="notice row"><p role="status">{t(notice)}</p>{UNDO_ID.test(undo) && path.startsWith('/editor') && <form method="post" action={`/editor/undo/${undo}`}><button class="button quiet small">Undo</button></form>}</div>}
+          {notice && <div class="notice row"><p role="status">{t(notice)}</p>{UNDO_ID.test(undo) && /^\/(editor|publisher\/office)/.test(path) && <form method="post" action={`/editor/undo/${undo}`}><button class="button quiet small">Undo</button></form>}</div>}
           {help && <details class="help"><summary>{t('Help with this page')}</summary><ul>{help.map((x) => <li>{t(x)}</li>)}</ul>{path.startsWith('/editor') && !practice && <p>To try something without risk, open the <a href="/editor/practice">practice journal</a>.</p>}</details>}
           {children}
         </main>
@@ -132,7 +133,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               {s.licence_name && <p>{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</p>}
             </div>
             <nav aria-label={t('Read')}><h2>{t('Read')}</h2><ul class="bare">
-              <li><a href="/current">{t('Current issue')}</a></li><li><a href="/issues">{t('Archive')}</a></li><li><a href="/search">{t('Search')}</a></li><li><a href="/alerts">{t('New issues by email')}</a></li><li><a href="/rss.xml">{t('RSS feed')}</a></li>
+              <li><a href="/current">{t('Current issue')}</a></li><li><a href="/issues">{t('Archive')}</a></li><li><a href="/search">{t('Search')}</a></li><li><a href="/alerts">{t('New issues by email')}</a></li><li><a href="/rss.xml">{t('RSS feed')}</a></li>{s.publisher_page === '1' && <li><a href="/publisher">{t('About the publisher')}</a></li>}
             </ul></nav>
             <nav aria-label={t('Publish')}><h2>{t('Publish')}</h2><ul class="bare">
               <li><a href="/submit">{t('Submit a manuscript')}</a></li><li><a href="/calls">{t('Calls for papers')}</a></li>
@@ -189,7 +190,7 @@ export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: bo
 
 type FieldProps = { label: string; name: string; value?: string | number | null; hint?: Child; type?: string; optional?: boolean; max?: number; rows?: number; options?: readonly (readonly [string | number, string])[]; autocomplete?: string; accept?: string; id?: string; min?: number | string }
 export const Field: FC<FieldProps> = ({ label, name, value, hint, type = 'text', optional, max, rows, options, autocomplete, accept, id = `f-${name}`, min }) => {
-  if (type === 'file') hint = <>{t(accept === '.pdf' ? 'PDF, up to 1 MB.' : accept?.includes('.webp') ? 'JPG, PNG or WebP, up to 1 MB.' : accept?.includes('.jpg') ? 'PDF, JPG or PNG, up to 1 MB.' : 'PDF, DOC or DOCX, up to 1 MB.')}{hint && ' '}{hint}</>
+  if (type === 'file') hint = <>{t(accept === '.pdf' ? 'PDF, up to 1 MB.' : accept?.includes('.webp') ? 'JPG, PNG or WebP, up to 1 MB.' : accept?.includes('.jpg') && accept.includes('.doc') ? 'PDF, DOC, DOCX, JPG or PNG, up to 1 MB.' : accept?.includes('.jpg') ? 'PDF, JPG or PNG, up to 1 MB.' : 'PDF, DOC or DOCX, up to 1 MB.')}{hint && ' '}{hint}</>
   const common = { id, name, required: !optional, 'aria-describedby': hint ? `${id}-hint` : undefined }
   return (
     <div class="field">

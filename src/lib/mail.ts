@@ -15,7 +15,7 @@ export const nameOf = (p: Person) => `${p.given_name} ${p.family_name}`.trim()
  */
 export const mail = (db: D1Database, to: { email: string } & Person, key: MessageKey, details: Record<string, string>, link = '', undo = '') => {
   const values = { name: nameOf(to), ...details, link }
-  const news = MESSAGES[key].group === 'Editors and copyeditors' && !['digest', 'planned', 'guest'].includes(key)
+  const news = MESSAGES[key].group === 'Editors and copyeditors' && !['digest', 'planned', 'guest', 'document_due'].includes(key)
   return db.prepare(`INSERT INTO outbox (recipient, template, subject, body, created_at, next_at, undo, digest) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CASE WHEN ?8 THEN COALESCE((SELECT digest FROM users WHERE email = ?1), '') ELSE '' END)`)
     .bind(to.email, key, subjectOf(MESSAGES[key].subject, values), JSON.stringify(values), now(), undo ? holdUntil() : now(), undo, news ? 1 : 0)
 }

@@ -32,6 +32,8 @@ export const DETAILS = {
   reference: ['Payment reference the author entered', 'HBL-204518'],
   articles: ['The articles of the issue, each with its authors and link', 'Listening to elders: oral history as method and obligation\nAmina Example, Daniel Sample\nhttps://journal.pakanthro.org/article/12\n\nMarkets after dark\nSana Example\nhttps://journal.pakanthro.org/article/9'],
   stop_link: ['Link that takes the reader off the list', 'https://journal.pakanthro.org/alerts/stop?token=example'],
+  paper: ['The document in the publisher’s vault', 'Membership agreement'],
+  expiry: ['When the document ends', 'ends on 24 January 2027'],
   recommendation: ['What the guest editor recommends', 'accept'],
 } as const
 
@@ -104,6 +106,8 @@ export const MESSAGES = define({
     body: 'Dear {name},\n\nYou are now a guest editor of {issue} in {journal}.\n\nOn the journal website you can read the papers sent for this issue, invite reviewers and recommend decisions. An editor of the journal makes the final decision on each paper. Papers that you wrote yourself are handled by others.\n\nYou are new to our website, so please first choose a password here:\n{password_link}' },
   advice: { group: 'Editors and copyeditors', name: 'Recommendation from a guest editor', details: ['title', 'recommendation'], needs: ['recommendation'], subject: 'Recommendation for: {title}', button: 'Open the submission',
     body: 'Dear {name},\n\nA guest editor has sent a recommendation for "{title}": {recommendation}.\n\nPlease read it with the reviews, and then make the decision.' },
+  document_due: { group: 'Editors and copyeditors', name: 'Document to renew', details: ['paper', 'expiry'], needs: ['paper', 'expiry'], subject: 'Document to renew: {paper}', button: 'Open the documents',
+    body: 'Dear {name},\n\nThe document "{paper}" {expiry}.\n\nPlease arrange for a new one. An administrator can add it with the button "Renew", and the old one is kept with it.' },
   alert_confirm: { group: 'Readers', name: 'Confirm new issues by email', details: [], subject: 'Please confirm: new issues of {acronym} by email', button: 'Confirm my address',
     body: 'Dear reader,\n\nSomeone, probably you, asked to get an email from {journal} when a new issue is published.\n\nPlease confirm that you want this. If you did not ask for it, do nothing: you will hear no more from us, and the address is deleted after seven days.' },
   alert: { group: 'Readers', name: 'New issue', details: ['issue', 'articles', 'stop_link'], needs: ['stop_link'], subject: 'New issue: {issue}', button: 'Read the issue',

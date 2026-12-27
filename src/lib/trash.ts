@@ -7,7 +7,7 @@ import { insertRows, newUndo, undoable } from './undo'
 
 export const TRASH_DAYS = 30
 type Row = Record<string, string | number | null>
-const TABLES = { announcement: 'announcements', letter: 'letters', issue: 'issues', submission: 'submissions' } as const
+const TABLES = { announcement: 'announcements', letter: 'letters', issue: 'issues', submission: 'submissions', document: 'documents' } as const
 export type TrashKind = keyof typeof TABLES
 export interface TrashItem { id: number; kind: TrashKind; item: number; name: string; data: string; deleted_at: string; by: string | null }
 /** What belongs to a submission. A table comes after those it points to. */
@@ -70,8 +70,8 @@ export async function restoreItem(db: D1Database, id: number) {
 export async function purge(env: Env, id?: number) {
   const items = await all<TrashItem>(env.DB, `SELECT * FROM trash WHERE ${id ? 'id = ?' : 'deleted_at < ?'} LIMIT 5`, id ?? inDays(-TRASH_DAYS))
   for (const x of items) {
-    const { row, parts } = JSON.parse(x.data) as { row?: Partial<Issue>; parts?: { files?: FileRow[] } }
-    const files = parts?.files ?? []
+    const { row, parts } = JSON.parse(x.data) as { row?: Partial<Issue> & Partial<Pick<FileRow, 'r2_key' | 'backup_id'>>; parts?: { files?: FileRow[] } }
+    const files: Pick<FileRow, 'r2_key' | 'backup_id'>[] = x.kind === 'document' && row?.r2_key ? [{ r2_key: row.r2_key, backup_id: row.backup_id ?? '' }] : parts?.files ?? []
     if (x.kind === 'issue' && row) await dropCover(env, row)
     await Promise.all(files.map((f) => env.FILES.delete(f.r2_key)))
     await dropCopies(env, files.map((f) => f.backup_id).filter(Boolean))

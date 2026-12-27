@@ -105,6 +105,8 @@ const requires = (allowed: (u: User) => boolean): MiddlewareHandler<App> => asyn
 }
 export const signedIn = requires(() => true)
 export const editorOnly = requires((u) => !!(u.is_editor || u.is_admin))
+/** For the publisher's pages: they never show who wrote or reviewed a paper. */
+export const publisherOnly = requires((u) => !!(u.is_publisher || u.is_admin))
 export const adminOnly = requires((u) => !!u.is_admin)
 
 export const limited: MiddlewareHandler<App> = async (c, next) => {

@@ -3,6 +3,12 @@
  * To change a wording, edit the right-hand side. test/language.test.ts reports missing phrases.
  */
 export const UR: Record<string, string> = {
+  // The publisher
+  'Publisher office': 'دفترِ ناشر', 'Open the publisher office': 'دفترِ ناشر کھولیں', 'About the publisher': 'ناشر کے بارے میں',
+  'The progress of the journal in numbers, and the publisher’s documents.': 'اعداد میں جریدے کی پیش رفت، اور ناشر کی دستاویزات۔',
+  'Address': 'پتہ', 'Telephone': 'ٹیلی فون', 'Website': 'ویب سائٹ',
+  'Legal name': 'قانونی نام', 'Type of organization': 'ادارے کی نوعیت', 'Founded': 'قیام', 'Registration': 'رجسٹریشن', 'Country of the publisher': 'ملک', 'Office holders': 'عہدیداران', 'Memberships': 'رکنیتیں', 'Policies of the publisher': 'ناشر کی پالیسیاں', 'Policies of the journal': 'جریدے کی پالیسیاں',
+  'Only administrators see this page until it is opened to readers.': 'قارئین کے لیے کھولے جانے تک یہ صفحہ صرف منتظمین کو نظر آتا ہے۔',
   // Covers, special issues and email about new issues
   'New issues by email': 'نئے شمارے ای میل پر',
   'One email for each new issue, and nothing else.': 'ہر نئے شمارے پر ایک ای میل، اور کچھ نہیں۔',

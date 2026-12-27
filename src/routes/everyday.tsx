@@ -39,6 +39,7 @@ const places = (c: C): Place[] => [
   { name: 'Issue covers', where: 'Screen', link: '/editor/issues', words: 'picture image' }, { name: 'Publish on a date', where: 'Screen', link: '/editor/issues', words: 'schedule scheduled planned time' }, { name: 'Special issues, guest editors and calls for papers', where: 'Screen', link: '/editor/issues' },
   { name: 'Practice journal', where: 'Screen', link: '/editor/practice', words: 'sample demo training' }, { name: 'Your profile and summary emails', where: 'Screen', link: '/profile', words: 'digest daily weekly password' }, { name: 'Two-step sign-in', where: 'Screen', link: '/profile/two-step', words: 'security code phone' },
   ...(me(c).is_admin ? [
+    { name: 'Publisher details', where: 'Screen', link: '/publisher/office/details', words: 'legal name registration membership officers' }, { name: 'Publisher documents', where: 'Screen', link: '/publisher/office/documents', words: 'vault legal agreement certificate expiry renew' }, { name: 'Numbers for the publisher', where: 'Screen', link: '/publisher/office', words: 'report statistics board meeting' },
     { name: 'Setup guide', where: 'Screen', link: '/editor/health/guide', words: 'start launch checklist' },
     ...SETTINGS.map((x) => ({ name: x.label, where: 'Setting', link: `/editor/settings#f-${x.key}`, words: x.hint })),
     ...['Email mailbox', 'Backup', 'File storage', 'Export', 'Sections', 'Accept new submissions', 'Launch the journal', 'Sign in with Google', 'Waiting email'].map((name) => ({ name, where: 'Setting', link: '/editor/settings' })),
@@ -75,7 +76,7 @@ everyday.get('/editor/search', async (c) => {
 })
 
 // ---------- Undo and trash ----------
-const KINDS: Record<TrashKind, [string, (id: number) => string]> = { announcement: ['Announcement', (n) => `/editor/announcements/${n}`], letter: ['Letter', (n) => `/editor/letters/${n}`], issue: ['Issue', (n) => `/editor/issues/${n}`], submission: ['Submission', (n) => `/editor/submissions/${n}`] }
+const KINDS: Record<TrashKind, [string, (id: number) => string]> = { announcement: ['Announcement', (n) => `/editor/announcements/${n}`], letter: ['Letter', (n) => `/editor/letters/${n}`], issue: ['Issue', (n) => `/editor/issues/${n}`], document: ['Document', () => '/publisher/office/documents'], submission: ['Submission', (n) => `/editor/submissions/${n}`] }
 everyday.post('/editor/undo/:id', async (c) => {
   const u = await takeBack(c, c.req.param('id'), (item) => restoreItem(c.env.DB, item))
   const to = u.submission_id ? `/editor/submissions/${u.submission_id}` : cameFrom(c)
@@ -83,7 +84,7 @@ everyday.post('/editor/undo/:id', async (c) => {
 })
 everyday.get('/editor/trash', async (c) => {
   const admin = !!me(c).is_admin
-  const [undo, items] = await Promise.all([undoList(c), all<TrashItem>(c.env.DB, "SELECT t.id, t.kind, t.item, t.name, t.deleted_at, u.given_name || ' ' || u.family_name AS by FROM trash t LEFT JOIN users u ON u.id = t.user_id WHERE t.kind <> 'submission' OR ? = 1 ORDER BY t.deleted_at DESC LIMIT 200", admin ? 1 : 0)])
+  const [undo, items] = await Promise.all([undoList(c), all<TrashItem>(c.env.DB, "SELECT t.id, t.kind, t.item, t.name, t.deleted_at, u.given_name || ' ' || u.family_name AS by FROM trash t LEFT JOIN users u ON u.id = t.user_id WHERE t.kind NOT IN ('submission', 'document') OR ? = 1 ORDER BY t.deleted_at DESC LIMIT 200", admin ? 1 : 0)])
   return c.html(<Office c={c} title="Undo and trash"><div class="page-head"><h1>Undo and trash</h1></div>
     <section class="panel"><h2>Your latest changes</h2>{undo.length ? <ul class="lights bare">{undo.map((u) => <li><span class="mono muted">{u.created_at.slice(11, 16)} UTC</span><div><h3>{u.label}</h3></div><form method="post" action={`/editor/undo/${u.id}`}><button class="button quiet small">Undo<span class="sr">: {u.label}</span></button></form></li>)}</ul> : <p class="muted">Nothing to undo.</p>}
       <p class="muted">Changes can be undone for a day. A change that sends an email can be undone until the email leaves, ten minutes later. Publishing cannot be undone.</p></section>
@@ -93,7 +94,7 @@ everyday.get('/editor/trash', async (c) => {
 })
 const itemOf = async (c: C) => {
   const x = await one<TrashItem>(c.env.DB, 'SELECT * FROM trash WHERE id = ?', id(c))
-  if (!x || (x.kind === 'submission' && !me(c).is_admin)) throw new UserError('This is no longer in the trash.', 404)
+  if (!x || ((x.kind === 'submission' || x.kind === 'document') && !me(c).is_admin)) throw new UserError('This is no longer in the trash.', 404)
   return x
 }
 everyday.post('/editor/trash/:id/restore', async (c) => {
