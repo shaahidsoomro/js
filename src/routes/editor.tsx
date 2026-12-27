@@ -20,6 +20,7 @@ import { lateReview, reminder } from '../lib/reminders'
 import { Office, type Task, Tasks } from '../views/office'
 import { DraftNote } from './drafts'
 import { Checks, checksOf } from './indexing'
+import { type Row, rowsOf, Views } from './stages'
 import { DECISIONS, letters } from './office'
 import { turnOff } from './twostep'
 import { active, PLUGINS } from '../plugins'
@@ -32,7 +33,6 @@ editor.use('/editor/*', editorOnly)
 for (const p of ['/editor/emails', '/editor/emails/*', '/editor/settings', '/editor/settings/*', '/editor/plugins', '/editor/plugins/*', '/editor/users', '/editor/users/*']) editor.use(p, adminOnly)
 
 // ---------- Submissions ----------
-type Row = Submission & { done: number; waiting: number; late: number; mine: number }
 /** What waits for an editor or administrator, most urgent first. Each card opens the one that has waited longest. */
 async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const db = c.env.DB
@@ -78,12 +78,7 @@ editor.get('/editor', async (c) => {
   const status = Object.hasOwn(STATUS, c.req.query('status') ?? '') ? (c.req.query('status') as Status) : null
   const [counts, rows, queue, box] = await Promise.all([
     all<{ status: Status; n: number }>(db, 'SELECT status, COUNT(*) AS n FROM submissions GROUP BY status'),
-    all<Submission & { done: number; waiting: number; late: number; mine: number }>(db, `SELECT s.*,
-      (SELECT COUNT(*) FROM reviews r WHERE r.submission_id = s.id AND r.round = s.round AND r.status = 'completed') AS done,
-      (SELECT COUNT(*) FROM reviews r WHERE r.submission_id = s.id AND r.round = s.round AND r.status IN ('invited', 'accepted')) AS waiting,
-      (SELECT COUNT(*) FROM reviews r WHERE r.submission_id = s.id AND r.round = s.round AND r.status IN ('invited', 'accepted') AND r.due_at < ?) AS late,
-      (s.submitter_id = ? OR EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?)) AS mine
-      FROM submissions s WHERE ${status ? 's.status = ?' : "s.status NOT IN ('published', 'declined', 'withdrawn') AND ? IS NULL"} ORDER BY s.updated_at DESC LIMIT 200`, now(), me(c).id, me(c).email, status),
+    rowsOf(c, status),
     one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM outbox WHERE sent_at IS NULL'),
     mailbox(c.env),
   ])
@@ -96,6 +91,7 @@ editor.get('/editor', async (c) => {
     {!!box?.backup && !!box.data_error && <p class="warning">The daily backup of the database has a problem: {box.data_error}</p>}
     {!!box?.backup_error && <p class="warning">The backup of uploaded files has a problem: {box.backup_error}</p>}
     {!status && <Tasks tasks={tasks} />}
+    <Views board={false} />
     <nav class="tabs" aria-label="Status"><a href="/editor" aria-current={status ? undefined : 'page'}>Active</a>{(Object.keys(STATUS) as Status[]).filter(n).map((s) => <a href={`/editor?status=${s}`} aria-current={status === s ? 'page' : undefined}>{STATUS[s][0]} ({n(s)})</a>)}</nav>
     <div class="panel">{rows.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Reviews</th><th scope="col">Updated</th></tr></thead><tbody>
       {rows.map((s) => <tr><td class="mono">{s.id}</td><th scope="row">{s.mine ? <>{s.title}<br /><small class="muted">You are an author, so another editor handles this.</small></> : <a href={`/editor/submissions/${s.id}`}>{s.title}</a>}</th><td><StatusTag status={s.status} />{s.status === 'accepted' && s.stage && <><br /><small class="muted">{STAGES[s.stage]}</small></>}</td>

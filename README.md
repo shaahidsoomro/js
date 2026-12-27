@@ -84,6 +84,7 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 ## Daily work
 
 - **Needs your attention:** the first page of the editorial office shows what waits for a person, most urgent first. Editors never see cards about their own papers
+- **Board:** *Submissions > Board* shows every open submission by stage, whom it waits for, and for how long nothing has happened
 - **Reminders to reviewers:** three days before the deadline; once after a week without an answer to the invitation; and after the deadline up to three times, at least five days apart. Editors can also send one with *Remind*, at most once a day
 - **Letters:** decisions can start from a shared letter under **Letters**. Parts in `[[ ]]` must be completed before the decision can be sent
 - **Drafts:** submissions, revisions, reviews and decisions save themselves while people type. Chosen files are not saved. Only the writer can see a draft; it is deleted when the form is sent, or after 180 days, and is not part of the backup

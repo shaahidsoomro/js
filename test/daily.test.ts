@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { daily } from '../src/daily'
-import { admin, Client, idIn, lastMail, manuscript, person, prepare } from './helpers'
+import { admin, Client, idIn, lastMail, manuscript, PASSWORD, person, prepare } from './helpers'
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
 
@@ -89,6 +89,29 @@ describe('daily work', () => {
     expect(page).toContain('Nothing is waiting for you.')
     expect(page).not.toContain('setup step')
     await env.DB.prepare('UPDATE submissions SET submitter_id = ?').bind(await userId('author@example.org')).run()
+  })
+  it('shows open submissions by stage, without details of the editor\'s own', async () => {
+    const column = (page: string, name: string) => page.split(`<h2>${name} `)[1]!.split('</section>')[0]!
+    let page = await chief.get('/editor/stages')
+    expect(column(page, 'In review')).toContain('1 review overdue')
+    expect(column(page, 'New')).toContain('Second paper')
+    expect(column(page, 'Ready')).toContain('None')
+    await env.DB.prepare("UPDATE events SET created_at = ? WHERE submission_id = (SELECT id FROM submissions WHERE title = 'Second paper')").bind(ago(9)).run()
+    expect(column(await chief.get('/editor/stages'), 'New')).toContain('no change for 9 days')
+    await env.DB.prepare("UPDATE submissions SET status = 'accepted', stage = 'copyediting' WHERE title = 'Second paper'").run()
+    page = await chief.get('/editor/stages')
+    expect(column(page, 'Copyediting')).toContain('Editor: assign a copyeditor')
+    await env.DB.prepare("UPDATE submissions SET status = 'declined', stage = '' WHERE title = 'Second paper'").run()
+    expect(await chief.get('/editor/stages')).not.toContain('Second paper')
+    const own = new Client()
+    await own.post('/login', { email: 'both@example.org', password: PASSWORD })
+    await env.DB.prepare('UPDATE submissions SET submitter_id = ? WHERE id = ?').bind(await userId('both@example.org'), sub).run()
+    page = await own.get('/editor/stages')
+    expect(page).toContain('You are an author')
+    expect(page).not.toContain(`/editor/submissions/${sub}"`)
+    expect(page).not.toContain('overdue')
+    await env.DB.prepare('UPDATE submissions SET submitter_id = ? WHERE id = ?').bind(await userId('author@example.org'), sub).run()
+    await author.get('/editor/stages', 403)
   })
   it('starts decisions from shared letters and refuses unfinished ones', async () => {
     await chief.post('/editor/letters/new', { name: 'House letter', decision: 'decline', body: 'About "{title}" in {journal}: [[why]]' })

@@ -17,6 +17,7 @@ import { drafts } from './routes/drafts'
 import { feeds } from './routes/feeds'
 import { indexing } from './routes/indexing'
 import { office } from './routes/office'
+import { stages } from './routes/stages'
 import { production } from './routes/production'
 import { twostep } from './routes/twostep'
 import { publicRoutes } from './routes/public'
@@ -79,6 +80,7 @@ app.route('/', workspace)
 app.route('/', production)
 app.route('/', editor)
 app.route('/', office)
+app.route('/', stages)
 app.route('/', indexing)
 // A plugin's pages exist only while it is on
 for (const p of PLUGINS) for (const r of p.routes?.routes ?? []) app.on(r.method, r.path, (c, next) => (active(c.get('settings')).includes(p) ? r.handler(c, next) : next()))
