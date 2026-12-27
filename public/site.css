@@ -96,6 +96,7 @@ ul.bare, ol.bare { margin: 0; padding: 0; list-style: none; }
 .block a { color: var(--ink); font-weight: 500; }
 .facts { margin: 0; }
 .facts div { display: flex; justify-content: space-between; gap: 1rem; }
+.facts dd.left { margin-bottom: .75rem; text-align: start; font-weight: 400; }
 .facts dt { color: var(--muted); } .facts dd { margin: 0; text-align: end; font-weight: 600; overflow-wrap: anywhere; }
 .ranked { counter-reset: rank; }
 .ranked li { position: relative; padding-left: 2.2rem !important; counter-increment: rank; }

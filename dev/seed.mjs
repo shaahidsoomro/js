@@ -34,8 +34,8 @@ const papers = [
 let id = 0
 const add = async (title, section, issue, who, status, days) => {
   id++
-  await run('INSERT INTO submissions (id, submitter_id, section_id, issue_id, title, abstract, keywords, refs, status, pages, doi, submitted_at, published_at, updated_at) VALUES (?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, section, issue, title,
-    'This is demonstration text standing in for an abstract. It describes a fictional study, its setting, the methods used and what was found, at about the length a reader would expect from a published article in the social sciences.', 'demonstration; fieldwork; method', 'Example, A. (2020). A fictional reference. Imaginary Press.\nSample, D. (2021). Another fictional reference. Journal of Examples, 4(2), 10-20.',
+  await run('INSERT INTO submissions (id, submitter_id, section_id, issue_id, title, abstract, keywords, refs, declarations, status, pages, doi, submitted_at, published_at, updated_at) VALUES (?, 2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, section, issue, title,
+    'This is demonstration text standing in for an abstract. It describes a fictional study, its setting, the methods used and what was found, at about the length a reader would expect from a published article in the social sciences.', 'demonstration; fieldwork; method', 'Example, A. (2020). A fictional reference. Imaginary Press.\nSample, D. (2021). Another fictional reference. Journal of Examples, 4(2), 10-20.', 'Demonstration declaration: no funding and no conflicts of interest.',
     status, issue && status === 'published' ? `${id * 18 - 17}-${id * 18}` : '', status === 'published' ? `10.5555/demo.${id}` : '', at(days + 120), status === 'published' ? at(days) : null, at(days))
   for (const [k, w] of who.entries()) await run('INSERT INTO authors (submission_id, position, given_name, family_name, email, affiliation, country) VALUES (?, ?, ?, ?, ?, ?, ?)', id, k, people[w][0], people[w][1], `person${w}@example.org`, 'Example University', people[w][2])
   for (const kind of status === 'published' ? ['manuscript', 'galley'] : ['manuscript']) {

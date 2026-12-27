@@ -56,7 +56,7 @@ export async function person(by: Client, email: string, roles: Fields = {}) {
 }
 export const pdf = (name = 'paper.pdf') => new File([PDF], name, { type: 'application/pdf' })
 export const manuscript = (over: Fields = {}): Fields => ({
-  section: '1', title: 'Kinship and labour in Skardu', abstract: 'An abstract about households.', keywords: 'kinship; labour', refs: 'Ref one\nRef two', note: 'Secret cover note',
+  section: '1', title: 'Kinship and labour in Skardu', abstract: 'An abstract about households.', keywords: 'kinship; labour', refs: 'Ref one\nRef two', note: 'Secret cover note', declarations: 'Funded by the Hidden Grant.',
   author_given: ['Sana', 'Omar'], author_family: ['Author', 'Coauthor'], author_email: ['author@example.org', 'coauthor@example.org'], author_orcid: ['', ''], author_affiliation: ['Example University', ''], author_country: ['PK', 'GB'],
   file: pdf('Sana Author draft.pdf'), original: '1', agreed: '1', ...over,
 })

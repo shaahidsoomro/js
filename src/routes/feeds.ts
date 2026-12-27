@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { App, Article, C } from '../types'
 import { all, articles, issueName, one } from '../lib/db'
-import { list, xml } from '../lib/text'
+import { fill, list, xml } from '../lib/text'
 import { names, origin } from '../views/ui'
 
 export const feeds = new Hono<App>()
@@ -25,7 +25,7 @@ feeds.get('/rss.xml', async (c) => {
   const base = origin(c)
   const s = c.get('settings')
   const items = await articles(c.env.DB, '1', [], 'ORDER BY s.published_at DESC, s.id DESC LIMIT 30')
-  return send(c, `<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>${tag('title', s.name ?? '')}${tag('link', base)}${tag('description', s.introduction || s.name || '')}${items.map((a) =>
+  return send(c, `<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>${tag('title', s.name ?? '')}${tag('link', base)}${tag('description', fill(s, s.introduction || '{journal}'))}${items.map((a) =>
     `<item>${tag('title', a.title)}${tag('link', `${base}/article/${a.id}`)}<guid>${xml(base)}/article/${a.id}</guid>${tag('dc:creator', names(a.authors))}${tag('pubDate', new Date(a.published_at!).toUTCString())}${tag('description', a.abstract)}</item>`).join('')}</channel></rss>`, 'application/rss+xml')
 })
 

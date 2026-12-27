@@ -71,6 +71,7 @@ editor.get('/editor/submissions/:id', async (c) => {
     all<Issue>(db, 'SELECT * FROM issues ORDER BY volume DESC, number DESC'), one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id),
   ])
   const authors = people.get(s.id) ?? []
+  const completed = new Set(reviews.filter((r) => r.status === 'completed').map((r) => r.reviewer_id)).size
   const production = ['accepted', 'scheduled', 'published'].includes(s.status)
   return c.html(<Office c={c} title={s.title}>
     <div class="page-head"><div><h1>{s.title}</h1><p class="muted">Submission {s.id} · {section?.title} · round {s.round} · received <When at={s.submitted_at} /></p></div><StatusTag status={s.status} /></div>
@@ -86,13 +87,14 @@ editor.get('/editor/submissions/:id', async (c) => {
         <div class="pair"><Field label="Given name" name="given_name" optional max={100} /><Field label="Family name" name="family_name" optional max={100} /><Field label="Email" name="email" type="email" optional /></div>
         <Field label="Days to complete" name="days" type="number" value={c.get('settings').review_days || 28} min={3} /><div><button class="button">Send invitation</button></div></form>}
       {inReview(s) && <form method="post" action={`/editor/submissions/${s.id}/decide`} class="panel fields" data-confirm="Send this decision to the author?"><h2>Decision</h2>
+        {completed < 2 && <p class="warning">{completed === 1 ? 'Only one review is' : 'No reviews are'} complete. The peer review policy promises at least two before acceptance.</p>}
         <Field label="Decision" name="decision" options={[['', 'Choose…'], ['accept', 'Accept'], ['revisions', 'Request revisions'], ['decline', 'Decline']]} /><Field label="Message to the author" name="message" rows={7} max={20000} hint="The author also sees the reviewers' comments for this round, without their names. Open reviews are cancelled." /><div><button class="button">Record decision</button></div></form>}
       {production && <form method="post" action={`/editor/submissions/${s.id}/production`} enctype="multipart/form-data" class="panel fields"><h2>Publication</h2>
         <Field label="Issue" name="issue" value={s.issue_id ?? ''} options={[...(s.status === 'published' ? [] : [['', 'Not scheduled'] as const]), ...issues.filter((i) => s.status !== 'published' || i.id === s.issue_id).map((i) => [i.id, `${issueName(i)}${i.published_at ? ', published' : ''}`] as const)]} optional hint={s.status === 'published' ? undefined : 'Choosing a published issue publishes the article immediately.'} />
         <div class="pair"><Field label="Pages" name="pages" value={s.pages} optional max={20} hint="For example 12-34" /><Field label="DOI" name="doi" value={s.doi} optional max={200} hint="Register it with your DOI agency first." /></div>
         <Field label={files.some((f) => f.kind === 'galley') ? 'Replace the final PDF' : 'Final PDF'} name="file" type="file" accept=".pdf" optional hint="Needed before scheduling." /><div><button class="button">Save</button></div></form>}
       {decisions.length > 0 && <section class="panel"><h2>Decisions</h2><ul class="entries bare">{decisions.map((d) => <li><strong>{{ accept: 'Accept', revisions: 'Revisions', decline: 'Decline' }[d.decision]}</strong> <span class="muted">round {d.round} · <When at={d.created_at} /></span><p class="keep">{d.message}</p></li>)}</ul></section>}
-      <section class="panel prose"><h2>Abstract</h2><p class="keep">{s.abstract}</p><p class="muted">{s.keywords}</p>{s.note && <><h2>{s.round > 1 ? 'Response to the reviewers' : 'Note to the editor'}</h2><p class="keep">{s.note}</p></>}</section>
+      <section class="panel prose"><h2>Abstract</h2><p class="keep">{s.abstract}</p><p class="muted">{s.keywords}</p><h2>Declarations</h2><p class="keep">{s.declarations || 'None given.'}</p>{s.note && <><h2>{s.round > 1 ? 'Response to the reviewers' : 'Note to the editor'}</h2><p class="keep">{s.note}</p></>}</section>
     </div>
     <aside class="side" aria-label="Submission details">
       <section class="block"><h2>Files</h2><div><Files files={files} /></div></section>
@@ -105,14 +107,14 @@ editor.get('/editor/submissions/:id', async (c) => {
 
 editor.get('/editor/submissions/:id/edit', async (c) => {
   const s = await handled(c)
-  const [people, sections] = await Promise.all([authorsOf(c.env.DB, [s.id]), all<{ id: number; title: string }>(c.env.DB, 'SELECT id, title FROM sections ORDER BY position')])
+  const [people, sections] = await Promise.all([authorsOf(c.env.DB, [s.id]), all<{ id: number; title: string; description: string }>(c.env.DB, 'SELECT id, title, description FROM sections ORDER BY position')])
   return c.html(<Office c={c} title="Edit details"><div class="page-head"><h1>Edit details</h1></div><form method="post" class="panel fields"><SubmissionFields s={s} authors={people.get(s.id) ?? [{}]} sections={sections} /><div class="row"><button class="button">Save</button><a class="button quiet" href={`/editor/submissions/${s.id}`}>Cancel</a></div></form></Office>)
 })
 editor.post('/editor/submissions/:id/edit', async (c) => {
   const s = await handled(c)
   const db = c.env.DB
   const v = readSubmission(await readForm(c), await all<{ id: number }>(db, 'SELECT id FROM sections'))
-  await db.batch([db.prepare('UPDATE submissions SET section_id = ?, title = ?, abstract = ?, keywords = ?, refs = ?, updated_at = ? WHERE id = ?').bind(v.section, v.title, v.abstract, v.keywords, v.refs, now(), s.id), ...saveAuthors(db, s.id, v.authors), logEvent(db, s.id, me(c).id, 'Details edited')])
+  await db.batch([db.prepare('UPDATE submissions SET section_id = ?, title = ?, abstract = ?, keywords = ?, refs = ?, declarations = ?, updated_at = ? WHERE id = ?').bind(v.section, v.title, v.abstract, v.keywords, v.refs, v.declarations, now(), s.id), ...saveAuthors(db, s.id, v.authors), logEvent(db, s.id, me(c).id, 'Details edited')])
   await db.batch(await reindex(db, [s.id]))
   return back(c, s, 'saved')
 })
@@ -252,7 +254,7 @@ editor.post('/editor/issues/:id/publish', async (c) => {
 })
 
 // ---------- Content ----------
-const MARKUP = 'Leave a blank line between paragraphs. Use ## for headings, - for lists, **bold** and [link text](https://address).'
+const MARKUP = 'Write {journal} or {acronym} to insert the current name. Leave a blank line between paragraphs. Use ## for headings, - for lists, **bold** and [link text](https://address).'
 editor.get('/editor/content', async (c) => {
   const [pages, news, board] = await Promise.all([all<{ slug: string; title: string; published: number }>(c.env.DB, 'SELECT * FROM pages ORDER BY position'), all<{ id: number; title: string; published_at: string }>(c.env.DB, 'SELECT * FROM announcements ORDER BY published_at DESC'), all<{ name: string; role: string; affiliation: string }>(c.env.DB, 'SELECT * FROM board ORDER BY position')])
   return c.html(<Office c={c} title="Content"><div class="page-head"><h1>Content</h1></div>
@@ -345,17 +347,17 @@ const SETTINGS: { key: string; label: string; hint?: string; rows?: number; requ
   { key: 'name', label: 'Journal name', required: true }, { key: 'acronym', label: 'Abbreviation' }, { key: 'publisher', label: 'Publisher', required: true }, { key: 'publisher_url', label: 'Publisher website', check: webUrl },
   { key: 'introduction', label: 'Introduction', rows: 3, hint: 'Shown on the homepage and in search results.' }, { key: 'labels', label: 'Homepage labels', hint: 'Separate with semicolons. State only what is true today.' },
   { key: 'issn_online', label: 'Online ISSN', check: issn, hint: 'Leave empty until the ISSN is assigned.' }, { key: 'issn_print', label: 'Print ISSN', check: issn }, { key: 'frequency', label: 'Frequency', hint: 'For example: Two issues per year' },
-  { key: 'licence_name', label: 'Licence', hint: 'For example: CC BY 4.0' }, { key: 'licence_url', label: 'Licence web address', check: webUrl }, { key: 'contact_email', label: 'Contact email', check: (v) => (v ? email(v) : ''), hint: 'Shown publicly. Replies to journal mail go here.' }, { key: 'address', label: 'Postal address', rows: 3 },
+  { key: 'licence_name', label: 'Licence', hint: 'For example: CC BY 4.0' }, { key: 'licence_url', label: 'Licence web address', check: webUrl }, { key: 'contact_email', label: 'Contact email', check: (v) => (v ? email(v) : ''), hint: 'Shown publicly. Replies to journal mail go here.' }, { key: 'phone', label: 'Telephone' }, { key: 'address', label: 'Postal address', rows: 3 },
   { key: 'indexing', label: 'Indexed and archived in', rows: 3, hint: 'One per line: Name | https://address. List a service only once it has accepted the journal.' }, { key: 'author_links', label: 'Extra links for authors', rows: 3, hint: 'One per line: Name | https://address' },
   { key: 'review_days', label: 'Days to complete a review', required: true, check: (v) => String(integer(v, 'Days to complete a review', 3, 180)) }, { key: 'site_url', label: 'Public address of this site', check: (v) => webUrl(v).replace(/\/+$/, ''), hint: 'For example https://journal.example.org. Used in links, citations and email.' },
 ]
 editor.get('/editor/settings', async (c) => {
   const s: Settings = c.get('settings')
-  const [sections, queue] = await Promise.all([all<{ id: number; title: string; position: number; open: number }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, 'SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL ORDER BY id DESC LIMIT 20')])
+  const [sections, queue] = await Promise.all([all<{ id: number; title: string; description: string; position: number; open: number }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, 'SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL ORDER BY id DESC LIMIT 20')])
   return c.html(<Office c={c} title="Settings"><div class="page-head"><h1>Settings</h1></div>
     <form method="post" class="panel fields">{SETTINGS.map((x) => <Field label={x.label} name={x.key} value={s[x.key]} rows={x.rows} max={2000} hint={x.hint} optional={!x.required} />)}
       <Check name="accepting" checked={s.accepting === '1'} label="Accept new submissions" /><Check name="launched" checked={s.launched === '1'} label="The journal is launched: let search engines list this site" /><div><button class="button">Save settings</button></div></form>
-    <section class="panel"><h2>Sections</h2><div class="stack">{[...sections, { id: 0, title: '', position: sections.length + 1, open: 1 }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
+    <section class="panel"><h2>Sections</h2><div class="stack">{[...sections, { id: 0, title: '', description: '', position: sections.length + 1, open: 1 }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
     <section class="panel"><h2>Waiting email</h2>{queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Subject</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{m.subject}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}</td><td>{m.last_error}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
 })
 editor.post('/editor/settings', async (c) => {
@@ -366,8 +368,8 @@ editor.post('/editor/settings', async (c) => {
 })
 editor.post('/editor/settings/sections/:id', async (c) => {
   const f = await readForm(c)
-  const v = [text(f, 'title', 'Title', { max: 100 }), integer(text(f, 'position', 'Order'), 'Order', 0, 999), f.open === '1' ? 1 : 0] as const
-  if (c.req.param('id') === 'new') await run(c.env.DB, 'INSERT INTO sections (title, position, open) VALUES (?, ?, ?)', ...v)
-  else await run(c.env.DB, 'UPDATE sections SET title = ?, position = ?, open = ? WHERE id = ?', ...v, id(c))
+  const v = [text(f, 'title', 'Title', { max: 100 }), integer(text(f, 'position', 'Order'), 'Order', 0, 999), f.open === '1' ? 1 : 0, text(f, 'description', 'Description', { optional: true })] as const
+  if (c.req.param('id') === 'new') await run(c.env.DB, 'INSERT INTO sections (title, position, open, description) VALUES (?, ?, ?, ?)', ...v)
+  else await run(c.env.DB, 'UPDATE sections SET title = ?, position = ?, open = ?, description = ? WHERE id = ?', ...v, id(c))
   return c.redirect('/editor/settings?ok=saved', 303)
 })

@@ -10,7 +10,7 @@ for (const [name, fallback] of [['mode', 'light'], ['text', 'normal']]) {
     const value = b.getAttribute(`data-set-${name}`)
     root.dataset[name] = value
     show(value)
-    try { localStorage.setItem(`pjss-${name}`, value) } catch { /* applies to this page only */ }
+    try { localStorage.setItem(`journal-${name}`, value) } catch { /* applies to this page only */ }
   }))
 }
 

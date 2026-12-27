@@ -8,6 +8,8 @@ export const date = (iso: string) => new Date(iso).toLocaleDateString('en-GB', {
 export const day = (iso: string) => iso.slice(0, 10)
 export const number = (n: number) => n.toLocaleString('en-GB')
 export const list = (s: string, separator: RegExp = /[;,\n]/) => s.split(separator).map((x) => x.trim()).filter(Boolean)
+/** Put the journal's current name where a text says {journal} or {acronym}. */
+export const fill = (s: Record<string, string>, text: string) => text.replaceAll('{journal}', s.name ?? '').replaceAll('{acronym}', s.acronym || s.name || '')
 export const plain = (s: string) => s.replace(/^#+\s*|\*\*|\[([^\]]+)\]\([^)]+\)/gm, '$1').replace(/\s+/g, ' ').trim()
 
 /** Only web, mail and same-site addresses may become links. */

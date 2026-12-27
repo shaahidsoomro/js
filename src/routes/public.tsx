@@ -6,7 +6,7 @@ import { all, articles, issueName, matchQuery, one, publishedIssues } from '../l
 import { sendFile } from '../lib/files'
 import { countryName, id } from '../lib/form'
 import { countUse, homeMetrics, niceMaximum } from '../lib/metrics'
-import { date, links, list, markup, number, plain } from '../lib/text'
+import { fill, links, list, markup, number, plain } from '../lib/text'
 import { ArticleCard, Field, Page, When, names, origin } from '../views/ui'
 
 interface Announcement { id: number; title: string; body: string; published_at: string }
@@ -29,17 +29,18 @@ publicRoutes.get('/', async (c) => {
   const contents = issue ? await articles(c.env.DB, 's.issue_id = ?', [issue.id]) : []
   const sections = [...new Set(contents.map((a) => a.section))]
   const { totals } = metrics
+  const introduction = fill(s, s.introduction ?? '')
   const hasTotals = totals.articles > 0
   const indexing = links(s.indexing ?? '')
   const authorLinks = links(s.author_links ?? '')
   const facts: [string, string, string?][] = [['Publisher', s.publisher ?? '', s.publisher_url], ['Frequency', s.frequency ?? ''], ['Licence', s.licence_name ?? '', s.licence_url], ['Metadata', 'OAI-PMH', '/oai?verb=Identify']]
   return c.html(
-    <Page c={c} description={s.introduction} citing>
+    <Page c={c} description={introduction} citing>
       <section class={`hero${hasTotals ? ' has-totals' : ''}`}>
         <div class="hero-main">
           <ul class="labels bare">{list(s.labels ?? '').map((l) => <li>{l}</li>)}</ul>
           <h1>{s.name}</h1>
-          <p>{s.introduction}</p>
+          <p>{introduction}</p>
           <form class="hero-search" action="/search" role="search">
             <label class="sr" for="hero-q">Search articles</label>
             <input id="hero-q" type="search" name="q" placeholder="Title, author, keyword or DOI" />
@@ -281,5 +282,6 @@ publicRoutes.get('/p/:slug', async (c) => {
   const user = c.get('user')
   const p = await one<{ title: string; body: string; published: number }>(c.env.DB, 'SELECT * FROM pages WHERE slug = ?', c.req.param('slug'))
   if (!p || (!p.published && !user?.is_editor && !user?.is_admin)) throw new UserError('This page was not found.', 404)
-  return c.html(<Page c={c} title={p.title} description={plain(p.body)}><article class="panel"><h1>{p.title}</h1>{!p.published && <p class="warning">This page is a draft. Only editors can see it.</p>}<div class="prose">{markup(p.body)}</div></article></Page>)
+  const body = fill(c.get('settings'), p.body)
+  return c.html(<Page c={c} title={p.title} description={plain(body)}><article class="panel"><h1>{p.title}</h1>{!p.published && <p class="warning">This page is a draft. Only editors can see it.</p>}<div class="prose">{markup(body)}</div></article></Page>)
 })

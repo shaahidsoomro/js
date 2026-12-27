@@ -1,14 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "pjss-journal",
+  "name": "jihss-journal",
   "main": "src/index.tsx",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "assets": { "directory": "public" },
-  // Replace the ID with the one printed by: npx wrangler d1 create pjss
-  "d1_databases": [{ "binding": "DB", "database_name": "pjss", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "pjss-files" }],
+  // Replace the ID with the one printed by: npx wrangler d1 create jihss
+  "d1_databases": [{ "binding": "DB", "database_name": "jihss", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "jihss-files" }],
   "send_email": [{ "name": "EMAIL" }],
   "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   // Mail retries every five minutes; reminders and clean-up daily

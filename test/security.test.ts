@@ -86,16 +86,19 @@ describe('content', () => {
   })
   it('hides drafts, checks settings and stays out of search engines until launch', async () => {
     const v = new Client()
-    await v.get('/p/ethics', 404)
-    await chief.get('/p/ethics')
+    await v.get('/p/archiving', 404)
+    await chief.get('/p/archiving')
+    expect(await v.get('/p/about')).toContain('The Journal of Integrative Humanities and Social Sciences (JIHSS) provides')
     await v.get('/p/about')
     expect(await v.get('/robots.txt')).toContain('Disallow: /\n')
-    const good = { name: 'PJSS', publisher: 'PAA', review_days: '21', issn_online: '20496303', launched: '1', accepting: '1' }
+    const good = { name: 'New Name', acronym: 'NN', publisher: 'PAA', review_days: '21', issn_online: '20496303', launched: '1', accepting: '1' }
     expect(await chief.post('/editor/settings', { ...good, issn_online: '2049-6304' }, 400)).toMatch(/ISSN/)
     expect(await chief.post('/editor/settings', { ...good, licence_url: 'javascript:alert(1)' }, 400)).toMatch(/web address/)
     await chief.post('/editor/settings', good)
     expect(await v.get('/')).toContain('e-ISSN: 2049-6303')
     expect(await v.get('/robots.txt')).toContain('Sitemap:')
+    expect(await v.get('/p/about')).toContain('The New Name (NN) provides')
+    for (const p of ['/', '/p/about', '/p/peer-review', '/p/open-access', '/p/ethics']) expect(await v.get(p), p).not.toMatch(/\{(journal|acronym)\}|\[e\.g\.|Pakistan Journal/)
   })
   it('sends security headers and hides nothing from odd paths', async () => {
     const r = await new Client().fetch('/')

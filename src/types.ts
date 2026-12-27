@@ -23,7 +23,7 @@ export type Status = 'submitted' | 'in_review' | 'revisions' | 'accepted' | 'sch
 
 export interface Submission {
   id: number; submitter_id: number; section_id: number; issue_id: number | null; title: string; abstract: string
-  keywords: string; refs: string; note: string; status: Status; round: number; pages: string; doi: string
+  keywords: string; refs: string; note: string; declarations: string; status: Status; round: number; pages: string; doi: string
   submitted_at: string; published_at: string | null; updated_at: string
 }
 export interface Author { id: number; submission_id: number; given_name: string; family_name: string; email: string; affiliation: string; country: string; orcid: string }

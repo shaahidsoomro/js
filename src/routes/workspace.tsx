@@ -44,7 +44,7 @@ workspace.get('/dashboard', async (c) => {
   </Page>)
 })
 
-const openSections = (db: D1Database) => all<{ id: number; title: string }>(db, 'SELECT id, title FROM sections WHERE open = 1 ORDER BY position')
+const openSections = (db: D1Database) => all<{ id: number; title: string; description: string }>(db, 'SELECT id, title, description FROM sections WHERE open = 1 ORDER BY position')
 const mustAccept = (c: C) => { if (c.get('settings').accepting !== '1') throw new UserError('The journal is not accepting submissions at the moment.', 403) }
 
 workspace.get('/submit', async (c) => {
@@ -67,7 +67,7 @@ workspace.post('/submit', async (c) => {
   if (f.original !== '1' || f.agreed !== '1') throw new UserError('Please confirm both statements at the end of the form.')
   const u = me(c)
   const db = c.env.DB
-  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (submitter_id, section_id, title, abstract, keywords, refs, note, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.title, v.abstract, v.keywords, v.refs, note, now(), now()))!
+  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (submitter_id, section_id, title, abstract, keywords, refs, note, declarations, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.title, v.abstract, v.keywords, v.refs, note, v.declarations, now(), now()))!
   try {
     const file = await storeFile(c, f.file, created.id, 'manuscript', 1)
     await db.batch([...saveAuthors(db, created.id, v.authors), file, logEvent(db, created.id, u.id, 'Submitted'),
@@ -107,7 +107,7 @@ workspace.get('/submissions/:id', async (c) => {
     {decisions.map((d) => <section class="panel"><h2>{{ accept: 'Accepted', revisions: 'Revisions requested', decline: 'Declined' }[d.decision]}, round {d.round}</h2><p class="muted"><When at={d.created_at} /></p><p class="keep prose">{d.message}</p>
       {reviews.filter((r) => r.round === d.round && r.comments_author).map((r, i) => <><h3>Reviewer {i + 1}</h3><p class="keep prose">{r.comments_author}</p></>)}</section>)}
     <section class="panel"><h2>Files</h2><Files files={files} /></section>
-    <section class="panel prose"><h2>Details</h2><p>{(people.get(s.id) ?? []).map((a) => `${a.given_name} ${a.family_name}`).join(', ')}</p><p class="keep">{s.abstract}</p><p class="muted">{s.keywords}</p></section>
+    <section class="panel prose"><h2>Details</h2><p>{(people.get(s.id) ?? []).map((a) => `${a.given_name} ${a.family_name}`).join(', ')}</p><p class="keep">{s.abstract}</p><p class="muted">{s.keywords}</p><h3>Declarations</h3><p class="keep">{s.declarations}</p></section>
     {(OPEN as readonly string[]).includes(s.status) && <form method="post" action={`/submissions/${s.id}/withdraw`} class="panel" data-confirm="Withdraw this submission? This cannot be undone."><button class="button danger">Withdraw this submission</button></form>}
   </Page>)
 })

@@ -1,4 +1,4 @@
-# Pakistan Journal of Social Sciences
+# Journal of Integrative Humanities and Social Sciences
 
 A complete journal website that runs on Cloudflare: public site, submissions, double-anonymous peer review, editorial decisions, issues and publication.
 
@@ -17,8 +17,8 @@ A complete journal website that runs on Cloudflare: public site, submissions, do
 You need Node.js 22 or later and a Cloudflare account with R2 switched on.
 
 1. `npm install`, then `npx wrangler login`
-2. `npx wrangler d1 create pjss`, and copy the ID it prints into `database_id` in `wrangler.jsonc`
-3. `npx wrangler r2 bucket create pjss-files`
+2. `npx wrangler d1 create jihss`, and copy the ID it prints into `database_id` in `wrangler.jsonc`
+3. `npx wrangler r2 bucket create jihss-files`
 4. `npm run deploy`
 5. `npx wrangler secret put SETUP_TOKEN`, and enter a long random value
 6. Open `/setup` on the site, enter that value and create the first administrator. The page stops working once an administrator exists; then run `npx wrangler secret delete SETUP_TOKEN`
@@ -29,9 +29,9 @@ For email, set up a sending domain in Cloudflare Email Service, put the sender a
 
 ## Before launch
 
-- Confirm that no other journal uses the title, then apply for an ISSN
-- Complete the draft pages under **Content**: author guidelines, peer review, ethics, open access, privacy
-- Add the editorial board, licence, frequency and contact email
+- Apply for an ISSN
+- Complete the draft pages under **Content**: author guidelines, privacy, archiving. In any page, `{journal}` and `{acronym}` become the names in Settings
+- Add the editorial board and frequency, and check the contact email
 - Tick *The journal is launched* in Settings. Until then search engines are asked not to list the site
 
 ## Work on it
@@ -51,4 +51,4 @@ For email, set up a sending domain in Cloudflare Email Service, put the sender a
 
 ## Not included
 
-Compared with Open Journal Systems, this site has no DOI registration with Crossref (enter DOIs you have registered), payments, subscriptions, copyediting stages, plugins, import from OJS, or languages other than English.
+Compared with Open Journal Systems, this site has no DOI registration with Crossref (enter DOIs you have registered), payments, subscriptions, copyediting stages, plugins, import from OJS, PKP Preservation Network archiving (it accepts only OJS journals), or languages other than English.

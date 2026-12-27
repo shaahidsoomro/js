@@ -100,6 +100,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
             </ul></nav>
             <div><h2>Editorial office</h2>
               {s.address && <p class="keep">{s.address}</p>}
+              {s.phone && <p><a href={`tel:${s.phone.replace(/[^+\d]/g, '')}`}>{s.phone}</a></p>}
               {s.contact_email ? <p><a href={`mailto:${s.contact_email}`}>{s.contact_email}</a></p> : <p><a href="/board">Editorial board</a></p>}
             </div>
           </div>

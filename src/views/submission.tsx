@@ -18,9 +18,10 @@ const AuthorRow: FC<{ a?: Partial<NewAuthor>; n: number }> = ({ a, n }) => (
   </fieldset>
 )
 
-export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<NewAuthor>[]; sections: { id: number; title: string }[] }> = ({ s, authors, sections }) => (
+export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<NewAuthor>[]; sections: { id: number; title: string; description: string }[] }> = ({ s, authors, sections }) => (
   <>
     <Field label="Section" name="section" value={s?.section_id} options={sections.map((x) => [x.id, x.title] as const)} />
+    {sections.some((x) => x.description) && <details><summary>About the sections</summary><dl class="facts prose">{sections.filter((x) => x.description).map((x) => <><dt><strong>{x.title}</strong></dt><dd class="left">{x.description}</dd></>)}</dl></details>}
     <Field label="Title" name="title" value={s?.title} max={400} />
     <Field label="Abstract" name="abstract" value={s?.abstract} rows={9} max={6000} />
     <Field label="Keywords" name="keywords" value={s?.keywords} max={500} hint="Separate with semicolons." />
@@ -31,6 +32,7 @@ export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<Ne
       <button type="button" class="button quiet" data-add hidden>Add an author</button>
     </div>
     <Field label="References" name="refs" value={s?.refs} rows={6} max={60000} optional hint="One reference per line." />
+    <Field label="Declarations" name="declarations" value={s?.declarations} rows={5} max={5000} hint="State funding sources and any conflicts of interest, or that there are none. For research with people, also state informed consent, how confidentiality is protected, and any ethical approval. Editors see this; reviewers do not." />
   </>
 )
 
@@ -56,7 +58,7 @@ export function readSubmission(f: Form, sections: { id: number }[]) {
     return { given_name: g, family_name: family[i]!, email: email(mails[i]!), orcid: orcid(ids[i] ?? ''), affiliation: places[i] ?? '', country: country(nations[i] ?? '') }
   })
   if (new Set(authors.map((a) => a.email)).size !== authors.length) throw new UserError('Each author needs a different email address.')
-  return { section, title: text(f, 'title', 'Title', { max: 400 }).replace(/\s+/g, ' '), abstract: text(f, 'abstract', 'Abstract', { max: 6000 }), keywords: text(f, 'keywords', 'Keywords', { max: 500 }), refs: text(f, 'refs', 'References', { max: 60000, optional: true }), authors }
+  return { section, title: text(f, 'title', 'Title', { max: 400 }).replace(/\s+/g, ' '), abstract: text(f, 'abstract', 'Abstract', { max: 6000 }), keywords: text(f, 'keywords', 'Keywords', { max: 500 }), refs: text(f, 'refs', 'References', { max: 60000, optional: true }), declarations: text(f, 'declarations', 'Declarations', { max: 5000 }), authors }
 }
 
 export const saveAuthors = (db: D1Database, submission: number, authors: NewAuthor[]) => [
