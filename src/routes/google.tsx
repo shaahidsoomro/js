@@ -44,18 +44,24 @@ google.get('/login/google/return', async (c) => {
   if (holder.disabled) throw closed()
   // An address outside Google may have changed hands since Google checked it, so it opens no existing account
   if (!person.sure || holder.google_sub) throw new UserError('There is already an account with this email address. Please sign in with your email and password.', 409)
-  await c.env.DB.batch([
-    // Whoever made an unconfirmed account may not own the address: their password and sessions must not stay
-    ...(holder.verified_at ? [] : [c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(holder.id), c.env.DB.prepare('DELETE FROM tokens WHERE user_id = ?').bind(holder.id)]),
-    c.env.DB.prepare('UPDATE users SET google_sub = ?, password_hash = CASE WHEN verified_at IS NULL THEN NULL ELSE password_hash END, verified_at = COALESCE(verified_at, ?) WHERE id = ? AND google_sub IS NULL').bind(person.sub, now(), holder.id),
-  ])
+  if (!holder.verified_at) {
+    // Whoever made an unconfirmed account may not own the address: their password, sessions and links must not stay.
+    // The Google account is joined at the first sign-in after the address is confirmed.
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(holder.id), c.env.DB.prepare('DELETE FROM tokens WHERE user_id = ?').bind(holder.id),
+      c.env.DB.prepare('UPDATE users SET password_hash = NULL WHERE id = ? AND verified_at IS NULL').bind(holder.id),
+    ])
+    return confirm(c, holder)
+  }
+  await run(c.env.DB, 'UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL', person.sub, holder.id)
   return enter(c, holder, next)
 })
 
+/** No account opens before its owner uses the link we email, whatever Google says about the address. */
 const confirm = async (c: C, user: Pick<User, 'id' | 'email' | 'given_name' | 'family_name'>) => {
   const token = await issueToken(c.env.DB, user.id, 'verify', 2)
   await mail(c.env.DB, user, 'verify', {}, `${origin(c)}/verify?token=${token}`).run()
-  return c.redirect('/check-email', 303)
+  return c.redirect('/check-email?for=account', 303)
 }
 
 google.get('/register/google', async (c) => {
@@ -69,12 +75,10 @@ google.post('/register/google', async (c) => {
   if (!note) throw new UserError('This sign-in has expired. Please start again.', 403)
   const form = await readForm(c)
   await mustBeHuman(c, form)
-  const { person, next } = note
-  const created = await one<User>(c.env.DB, `INSERT INTO users (email, google_sub, verified_at, given_name, family_name, affiliation, country, interests, is_reviewer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT DO NOTHING RETURNING *`, person.email, person.sub, person.sure ? now() : null, ...newAccount(form), now())
+  const { person } = note
+  const created = await one<User>(c.env.DB, `INSERT INTO users (email, google_sub, given_name, family_name, affiliation, country, interests, is_reviewer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT DO NOTHING RETURNING *`, person.email, person.sub, ...newAccount(form), now())
   if (!created) throw new UserError('There is already an account with this email address. Please sign in with your email and password.', 409)
   dropNote(c)
-  if (!person.sure) return confirm(c, created)
-  await mail(c.env.DB, created, 'welcome', {}, `${origin(c)}/dashboard`).run()
-  return enter(c, created, next)
+  return confirm(c, created)
 })

@@ -54,9 +54,9 @@ account.post('/register', async (c) => {
     const holder = await one<User>(c.env.DB, 'SELECT * FROM users WHERE email = ?', address)
     if (holder) await mail(c.env.DB, holder, 'exists', {}, `${origin(c)}/login`).run()
   }
-  return c.redirect('/check-email', 303)
+  return c.redirect('/check-email?for=account', 303)
 })
-account.get('/check-email', (c) => c.html(<Page c={c} title={t('Check your email')}><div class="panel narrow"><h1>{t('Check your email')}</h1><p>{t('We are sending a message with the next step to the address you gave. If it does not arrive, look in the spam folder or contact the editorial office.')}</p></div></Page>))
+account.get('/check-email', (c) => c.html(<Page c={c} title={t('Check your email')}><div class="panel narrow"><h1>{t('Check your email')}</h1><p>{t('We are sending a message with the next step to the address you gave. If it does not arrive, look in the spam folder or contact the editorial office.')}</p>{c.req.query('for') === 'account' && <p><strong>{t('Your account is not active until you open the link in that message. The link works for two days.')}</strong></p>}</div></Page>))
 
 // A button rather than a visit confirms, because mail scanners open links
 account.get('/verify', (c) => c.html(<Page c={c} title={t('Confirm your email')}><div class="panel narrow"><h1>{t('Confirm your email')}</h1><form method="post" class="fields"><input type="hidden" name="token" value={c.req.query('token') ?? ''} /><button class="button">{t('Confirm my address')}</button></form></div></Page>))
