@@ -1,0 +1,88 @@
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import type { MiddlewareHandler } from 'hono'
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { type App, type C, type User, UserError } from '../types'
+import { inDays, now, one, run } from './db'
+
+const SESSION_DAYS = 14
+const COST = { N: 2 ** 14, r: 8, p: 5, maxmem: 32 * 1024 * 1024 }
+
+const derive = (password: string, salt: Buffer) =>
+  new Promise<Buffer>((resolve, reject) => scrypt(password.normalize('NFKC'), salt, 32, COST, (e, key) => (e ? reject(e) : resolve(key))))
+
+export async function hashPassword(password: string) {
+  const salt = randomBytes(16)
+  return `scrypt:${salt.toString('base64')}:${(await derive(password, salt)).toString('base64')}`
+}
+
+export async function checkPassword(password: string, stored: string | null) {
+  // Without an account, do the same work so timing does not reveal who has one
+  const [, salt = '', key = ''] = (stored ?? `scrypt:${'A'.repeat(22)}==:${'A'.repeat(43)}=`).split(':')
+  const derived = await derive(password, Buffer.from(salt, 'base64'))
+  const same = timingSafeEqual(derived, Buffer.from(key, 'base64'))
+  return stored !== null && same
+}
+
+const newToken = () => randomBytes(32).toString('base64url')
+async function digest(token: string) {
+  return Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))).toString('hex')
+}
+
+/** Constant-time comparison of two secrets of any length. */
+export const sameSecret = async (a: string, b: string) => timingSafeEqual(Buffer.from(await digest(a)), Buffer.from(await digest(b)))
+
+const cookieName = (c: C) => (new URL(c.req.url).protocol === 'https:' ? '__Host-session' : 'session')
+
+export async function signIn(c: C, userId: number) {
+  const token = newToken()
+  await run(c.env.DB, 'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', await digest(token), userId, inDays(SESSION_DAYS))
+  setCookie(c, cookieName(c), token, { httpOnly: true, secure: new URL(c.req.url).protocol === 'https:', sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86_400 })
+}
+
+export async function signOut(c: C) {
+  const token = getCookie(c, cookieName(c))
+  if (token) await run(c.env.DB, 'DELETE FROM sessions WHERE token_hash = ?', await digest(token))
+  deleteCookie(c, cookieName(c), { path: '/', secure: new URL(c.req.url).protocol === 'https:' })
+}
+
+export async function currentUser(c: C): Promise<User | null> {
+  const token = getCookie(c, cookieName(c))
+  if (!token) return null
+  return one<User>(c.env.DB, 'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0', await digest(token), now())
+}
+
+/** Create a single-use emailed token. Earlier ones of the same kind stop working. */
+export async function issueToken(db: D1Database, userId: number, kind: 'verify' | 'password', days: number) {
+  const token = newToken()
+  await db.batch([
+    db.prepare('DELETE FROM tokens WHERE user_id = ? AND kind = ?').bind(userId, kind),
+    db.prepare('INSERT INTO tokens (token_hash, user_id, kind, expires_at) VALUES (?, ?, ?, ?)').bind(await digest(token), userId, kind, inDays(days)),
+  ])
+  return token
+}
+
+export async function useToken(db: D1Database, token: string, kind: 'verify' | 'password') {
+  const row = await one<{ user_id: number }>(db, 'DELETE FROM tokens WHERE token_hash = ? AND kind = ? AND expires_at > ? RETURNING user_id', await digest(token), kind, now())
+  if (!row) throw new UserError('This link has expired or was already used. Please request a new one.')
+  return row.user_id
+}
+
+export const me = (c: C) => c.get('user')!
+
+const requires = (allowed: (u: User) => boolean): MiddlewareHandler<App> => async (c, next) => {
+  const user = c.get('user')
+  if (!user) return c.redirect(`/login?next=${encodeURIComponent(c.req.method === 'GET' ? c.req.path : '/dashboard')}`)
+  if (!allowed(user)) throw new UserError('Your account does not have access to this page.', 403)
+  await next()
+}
+export const signedIn = requires(() => true)
+export const editorOnly = requires((u) => !!(u.is_editor || u.is_admin))
+export const adminOnly = requires((u) => !!u.is_admin)
+
+export const limited: MiddlewareHandler<App> = async (c, next) => {
+  if (c.req.method === 'POST') {
+    const { success } = await c.env.AUTH_LIMIT.limit({ key: c.req.header('cf-connecting-ip') ?? 'local' })
+    if (!success) throw new UserError('Too many attempts. Please wait a minute and try again.', 429)
+  }
+  await next()
+}
