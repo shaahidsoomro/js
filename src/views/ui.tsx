@@ -42,7 +42,7 @@ const LanguageLink: FC<{ c: C }> = ({ c }) => {
   return <a class="language" href={`${c.req.method === 'GET' ? c.req.path : '/'}?${query}`} hreflang={other} lang={other}>{LANGS[other]}</a>
 }
 /** Phrases the browser script shows. */
-const PHRASES = ['Copied', 'Copy failed', 'Please wait…', 'Author', 'Showing {shown} of {total}', 'The citation could not be loaded. Please try again.', 'The connection failed. Nothing you typed was lost; please try again.']
+const PHRASES = ['The file is larger than 1 MB.', 'Copied', 'Copy failed', 'Please wait…', 'Author', 'Showing {shown} of {total}', 'The citation could not be loaded. Please try again.', 'The connection failed. Nothing you typed was lost; please try again.']
 
 export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: string; head?: Child; citing?: boolean }>> = ({ c, title, description, head, citing, children }) => {
   const s = c.get('settings')
@@ -173,6 +173,7 @@ export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: bo
 
 type FieldProps = { label: string; name: string; value?: string | number | null; hint?: Child; type?: string; optional?: boolean; max?: number; rows?: number; options?: readonly (readonly [string | number, string])[]; autocomplete?: string; accept?: string; id?: string; min?: number | string }
 export const Field: FC<FieldProps> = ({ label, name, value, hint, type = 'text', optional, max, rows, options, autocomplete, accept, id = `f-${name}`, min }) => {
+  if (type === 'file') hint = <>{t(accept === '.pdf' ? 'PDF, up to 1 MB.' : accept?.includes('.jpg') ? 'PDF, JPG or PNG, up to 1 MB.' : 'PDF, DOC or DOCX, up to 1 MB.')}{hint && ' '}{hint}</>
   const common = { id, name, required: !optional, 'aria-describedby': hint ? `${id}-hint` : undefined }
   return (
     <div class="field">

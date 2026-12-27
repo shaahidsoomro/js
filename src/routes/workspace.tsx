@@ -49,7 +49,7 @@ workspace.get('/submit', async (c) => {
   return c.html(<Page c={c} title={t('Submit a manuscript')}><div class="page-head"><h1>{t('Submit a manuscript')}</h1></div>
     <form method="post" enctype="multipart/form-data" class="panel fields">
       <SubmissionFields authors={[me(c)]} sections={await openSections(c.env.DB)} />
-      <Field label={t('Manuscript file')} name="file" type="file" accept={ACCEPT} hint={t('Word, OpenDocument, RTF, LaTeX, ZIP or PDF, up to 20 MB. Remove author names from the file, because reviewers will read it.')} />
+      <Field label={t('Manuscript file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the file, because reviewers will read it.')} />
       <Field label={t('Note to the editor')} name="note" rows={4} max={5000} optional hint={t('Reviewers do not see this.')} />
       <Check name="original" required label={t('This work is original and is not under review elsewhere.')} />
       <Check name="agreed" required label={t('Every author has approved this submission, and the file does not show author names.')} />

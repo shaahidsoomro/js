@@ -3,10 +3,9 @@ import { restore } from './backup'
 import { now } from './db'
 import { t } from './i18n'
 
-const MAX_BYTES = 20 * 1024 * 1024
+const MAX_BYTES = 1024 * 1024
 const TYPES: Record<string, string> = {
   pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  odt: 'application/vnd.oasis.opendocument.text', rtf: 'application/rtf', tex: 'application/x-tex', zip: 'application/zip',
 }
 const IMAGES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' }
 export const ACCEPT = Object.keys(TYPES).map((t) => `.${t}`).join(',')
@@ -14,7 +13,7 @@ export const ACCEPT = Object.keys(TYPES).map((t) => `.${t}`).join(',')
 /** Store an upload in Workers KV and return the statement that records it. */
 export async function storeFile(c: C, value: unknown, submission: number, kind: FileRow['kind'], round: number) {
   if (!(value instanceof File) || value.size === 0) throw new UserError('Please choose a file.')
-  if (value.size > MAX_BYTES) throw new UserError('The file is larger than 20 MB.', 413)
+  if (value.size > MAX_BYTES) throw new UserError('The file is larger than 1 MB.', 413)
   const extension = value.name.split('.').pop()?.toLowerCase() ?? ''
   const types = kind === 'receipt' ? { pdf: TYPES.pdf!, ...IMAGES } : TYPES
   const mime = Object.hasOwn(types, extension) ? types[extension] : undefined

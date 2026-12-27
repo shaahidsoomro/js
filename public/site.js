@@ -113,9 +113,12 @@ document.addEventListener('submit', async (e) => {
   const label = button?.textContent
   // Read the fields before disabling the button, which may carry a value itself
   const data = new FormData(form, button)
+  // Known at once, without sending the file
+  const large = [...data.values()].some((v) => v instanceof File && v.size > 1024 * 1024)
   if (button) { button.disabled = true; button.textContent = say('Please wait…') }
   let message = say('The connection failed. Nothing you typed was lost; please try again.')
-  try {
+  if (large) message = say('The file is larger than 1 MB.')
+  else try {
     const plain = ![...data.values()].some((v) => v instanceof File)
     const response = await fetch(form.action, { method: 'POST', body: plain ? new URLSearchParams(data) : data, headers: { 'x-form': '1' } })
     if (response.ok) { location.assign(response.url); return }

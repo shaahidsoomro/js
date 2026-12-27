@@ -64,7 +64,7 @@ app.use(async (c, next) => {
 // OAI-PMH harvesters post from other sites and change nothing
 const guard = csrf()
 app.use((c, next) => (c.req.path === '/oai' ? next() : guard(c, next)))
-app.use(bodyLimit({ maxSize: 22 * 1024 * 1024, onError: () => { throw new UserError('The upload is too large. Files can be up to 20 MB.', 413) } }))
+app.use(bodyLimit({ maxSize: 4 * 1024 * 1024, onError: () => { throw new UserError('The upload is too large. Files can be up to 1 MB.', 413) } }))
 
 app.route('/', publicRoutes)
 app.route('/', feeds)
