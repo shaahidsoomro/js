@@ -1,2 +1,2 @@
 /** The newest file in migrations. test/everyday.test.ts checks that it is. */
-export const LATEST = '0030_app.sql'
+export const LATEST = '0031_urdu_news.sql'

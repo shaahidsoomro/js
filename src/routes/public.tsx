@@ -340,5 +340,5 @@ publicRoutes.get('/p/:slug', async (c) => {
   const urdu = lang() === 'ur'
   const body = fill(c.get('settings'), (urdu && p.body_ur) || p.body)
   const title = pageTitle(p)
-  return c.html(<Page c={c} title={title} description={plain(body)}><article class="panel"><h1>{title}</h1>{urdu && !p.body_ur && <p class="muted">{t('This page is available in English only.')}</p>}{!p.published && <p class="warning">{t('This page is a draft. Only editors can see it.')}</p>}<div class="prose" lang={urdu && !p.body_ur ? 'en' : undefined} dir="auto">{markup(body)}</div></article></Page>)
+  return c.html(<Page c={c} title={title} description={plain(body)}><article class="panel"><h1>{title}</h1>{urdu && !p.body_ur && <p class="muted" data-english-only>{t('This page is available in English only.')}</p>}{!p.published && <p class="warning">{t('This page is a draft. Only editors can see it.')}</p>}<div class="prose" lang={urdu && !p.body_ur ? 'en' : undefined} dir="auto">{markup(body)}</div></article></Page>)
 })

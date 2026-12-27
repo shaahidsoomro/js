@@ -1,6 +1,8 @@
 // Translates a public page inside the reader's browser, with the open-source engine of Firefox Translations.
 // Nothing on the page is sent anywhere. The language file is fetched once from this site and kept in the browser.
-const RTL = ['ar', 'fa']
+const RTL = ['ar', 'fa', 'ur']
+const phrases = JSON.parse(document.body.dataset.phrases ?? '{}')
+const say = (text) => phrases[text] ?? text
 /** Words that the engine gets wrong when they stand alone, such as "issue". */
 const TERMS = ['Current', 'Current issue', 'Archive', 'Announcements', 'Editorial board', 'About', 'Search', 'Read', 'Publish', 'Contact', 'Abstract', 'Keywords', 'References', 'Calls for papers', 'Issue', 'Cite', 'Cite this article', 'How to cite', 'First issue', 'In this issue', 'View all issues', 'New issues by email', 'Published issues', 'Abstract views', 'Views', 'Downloads', 'views', 'downloads']
 const WORDS = {
@@ -59,12 +61,27 @@ async function start(code, progress) {
 
 // ---------- The page ----------
 const SKIP = 'time, script, style, svg, template, iframe, textarea, input, select, code, .mono, [translate="no"], [lang]:not([lang="en"])'
+/** Inside something to leave alone. The language of the whole page does not count. */
+const isSkipped = (el) => ![null, document.documentElement].includes(el.closest(SKIP))
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 /** Text that is English, and not an address, a number or an abbreviation. */
 const words = (s) => /[a-z]{2}/.test(s) && !/^\s*Vol\. \d+ No\. \d+( \(\d+\))?\s*$/.test(s) && !/^\s*\S*[@/]\S*\s*$/.test(s) && (s.match(/[A-Za-z]/g)?.length ?? 0) > (s.match(/[^\x00-\u024f\u2000-\u20ff]/g)?.length ?? 0)
 const isInline = (el) => el.localName === 'br' || (getComputedStyle(el).display.startsWith('inline') && [...el.children].every(isInline))
 
+/** Words in another script than English inside an English text, such as a country in Urdu, are set apart so that the engine never sees them. */
+function setApart(root) {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const mixed = []
+  while (walk.nextNode()) if (words(walk.currentNode.data) && /[^\x00-\u02ff\u1e00-\u20ff]/.test(walk.currentNode.data) && !isSkipped(walk.currentNode.parentElement)) mixed.push(walk.currentNode)
+  for (const node of mixed) node.replaceWith(...node.data.split(/([^\x00-\u02ff\u1e00-\u20ff]+(?:\s+[^\x00-\u02ff\u1e00-\u20ff]+)*)/).filter(Boolean).map((part) => {
+    if (!/[^\x00-\u02ff\u1e00-\u20ff]/.test(part)) return part
+    const span = document.createElement('span')
+    span.textContent = part
+    return span
+  }))
+}
 function collect(root) {
+  setApart(root)
   const units = []
   const visit = (el) => {
     if (!el.closest('[translate="no"]')) for (const name of ['aria-label', 'placeholder', 'title']) if (words(el.getAttribute(name) ?? '')) units.push({ el, name })
@@ -90,6 +107,8 @@ function write(unit) {
   }).join('')
   return { text: inside(unit.el).trim(), html: true }
 }
+/** The text is no longer English, so it is not announced or styled as English. */
+const relabel = (unit, code) => { const el = (unit.el ?? unit.node.parentElement)?.closest('[lang="en"]'); if (el && el !== document.documentElement) el.lang = code }
 /** Puts a translation in. Answers false when a link or button would lose its text. The page's own elements are kept, and only text comes from the engine. */
 function place(unit, text) {
   if (unit.name) unit.el.setAttribute(unit.name, text)
@@ -112,29 +131,32 @@ function place(unit, text) {
   }
   return true
 }
-const pieces = (el) => { const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const found = []; while (walk.nextNode()) if (words(walk.currentNode.data) && !walk.currentNode.parentElement.closest(SKIP)) found.push({ node: walk.currentNode }); return found }
+const pieces = (el) => { const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const found = []; while (walk.nextNode()) if (words(walk.currentNode.data) && !isSkipped(walk.currentNode.parentElement)) found.push({ node: walk.currentNode }); return found }
 
 function remember(code) { try { code ? localStorage.setItem('journal-language', code) : localStorage.removeItem('journal-language') } catch { /* this page only */ } }
 
 export async function translate(code) {
+  // The journal writes its menus in Urdu itself. Only the texts that exist in English alone are left for the engine
+  const urdu = code === 'ur'
   const chosen = document.querySelector(`[data-language="${code}"]`)
-  if (!chosen || document.querySelector('.translated')) return
-  const name = chosen.textContent
+  const main = document.getElementById('main')
+  const around = () => [...document.body.children].filter((el) => el !== main && el.localName !== 'dialog' && !el.matches('.translated')).flatMap(collect)
+  if ((!urdu && !chosen) || document.querySelector('.translated') || (urdu && !collect(main).length && !around().length)) return
   const bar = document.createElement('div')
   bar.className = 'translated'
-  bar.innerHTML = '<p role="status"></p><progress max="1" value="0"></progress><button type="button" class="button quiet small">Show the English page</button>'
+  bar.innerHTML = '<p role="status"></p><progress max="1" value="0"></progress><button type="button" class="button quiet small"></button>'
   const [text, meter, back] = bar.children
-  text.textContent = `Preparing ${name}. The first time takes longer, because a language file is downloaded.`
-  back.addEventListener('click', () => { remember(''); location.reload() })
-  const main = document.getElementById('main')
+  back.textContent = urdu ? say('Show the original texts') : 'Show the English page'
+  text.textContent = urdu ? say('Translating the texts that are only in English. The first time takes longer, because a language file is downloaded.') : `Preparing ${chosen.textContent}. The first time takes longer, because a language file is downloaded.`
+  back.addEventListener('click', () => { remember(urdu ? 'original' : ''); location.reload() })
   main.before(bar)
   let engine
   try {
     engine = await start(code, (part) => { meter.value = part })
-    text.textContent = 'This is a machine translation and can contain mistakes. If the two differ, the English page is correct.'
+    text.textContent = urdu ? say('Some texts on this page are translated by machine and can contain mistakes. If they differ, the English page is correct.') : 'This is a machine translation and can contain mistakes. If the two differ, the English page is correct.'
     const glossary = Object.fromEntries(TERMS.map((term, i) => [term, WORDS[code]?.[i]]))
     // The page itself first, then what surrounds it
-    let units = [...collect(bar), ...collect(main), ...[...document.body.children].filter((el) => el !== main && el !== bar && el.localName !== 'dialog').flatMap(collect)]
+    let units = [...collect(bar), ...collect(main), ...around()]
     document.documentElement.lang = code
     document.documentElement.dir = RTL.includes(code) ? 'rtl' : 'ltr'
     for (const time of document.querySelectorAll('time')) if (words(time.textContent)) time.textContent = new Date(time.dateTime).toLocaleDateString(`${code}-u-ca-gregory-nu-latn`, { dateStyle: 'long', timeZone: 'UTC' })
@@ -146,18 +168,20 @@ export async function translate(code) {
         return !own
       })
       const answers = await engine.run(some.map(write))
-      some.forEach((unit, i) => { if (!place(unit, answers[i])) units.push(...pieces(unit.el)) })
+      some.forEach((unit, i) => { if (place(unit, answers[i])) relabel(unit, code); else units.push(...pieces(unit.el)) })
       meter.value = Math.min(1, done / total)
     }
-    const [title] = await engine.run([{ text: document.title, html: false }])
-    document.title = title
-    remember(code)
+    if (words(document.title)) document.title = (await engine.run([{ text: document.title, html: false }]))[0]
+    document.querySelectorAll('[data-english-only]').forEach((el) => el.remove())
+    if (!urdu) remember(code)
   } catch (e) {
     console.error(e)
-    remember('')
-    document.documentElement.lang = 'en'
-    document.documentElement.dir = 'ltr'
-    text.textContent = 'The translation did not work in this browser. Please reload the page and try again, or use a newer browser.'
+    if (!urdu) {
+      remember('')
+      document.documentElement.lang = 'en'
+      document.documentElement.dir = 'ltr'
+    }
+    text.textContent = urdu ? say('The remaining English texts could not be translated. Please reload the page and try again, or use a newer browser.') : 'The translation did not work in this browser. Please reload the page and try again, or use a newer browser.'
   }
   meter.remove()
   engine?.stop()

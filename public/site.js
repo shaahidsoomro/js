@@ -75,7 +75,9 @@ if (languages) {
     else location.reload()
   })
   all('a.language, [data-own]').forEach((a) => a.addEventListener('click', () => kept.set('')))
-  if (root.lang === 'en' && kept.get()) go(kept.get())
+  if (root.lang === 'en' && kept.get() && kept.get() !== 'original') go(kept.get())
+  // The Urdu pages hold some texts in English only, unless the reader asked to see them as they are
+  if (root.lang === 'ur' && kept.get() !== 'original') go('ur')
 }
 
 // Mobile menu

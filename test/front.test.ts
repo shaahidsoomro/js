@@ -57,6 +57,10 @@ describe('announcement bar, languages and visits', () => {
       expect(script).toMatch(new RegExp(`\\n  ${code}: \\[(?:'[^']+'(?:, )?){28}\\],`))
       for (const file of Object.values(pinned.languages[code as keyof typeof pinned.languages])) expect(file.sha256).toMatch(/^[0-9a-f]{64}$/)
     }
-    expect(Object.keys(pinned.languages).sort()).toEqual(Object.keys(LANGUAGES).sort())
+    // Urdu has menus of its own, and the engine for the rest
+    expect(Object.keys(pinned.languages).sort()).toEqual([...Object.keys(LANGUAGES), 'ur'].sort())
+    const urdu = await new Client().get('/p/privacy?lang=ur')
+    expect(urdu).toContain('data-english-only')
+    expect(urdu).toContain('اصل متن دکھائیں')
   })
 })
