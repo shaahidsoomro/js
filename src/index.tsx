@@ -6,6 +6,7 @@ import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
 import { type App, type C, type Env, type PageLink, type Settings, UserError } from './types'
 import { currentUser } from './lib/auth'
+import { now, run } from './lib/db'
 import { type Lang, LANGS, t, withLang } from './lib/i18n'
 import { deliver } from './lib/mail'
 import { active, PLUGINS } from './plugins'
@@ -51,7 +52,7 @@ app.use(async (c, next) => {
   // Pages differ by who is signed in; files and feeds set their own rule
   if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')
   if (c.get('settings').launched !== '1') c.header('x-robots-tag', 'noindex')
-  if (c.req.method === 'POST' && c.res.status < 400) c.executionCtx.waitUntil(background(c.env, c.get('settings')))
+  c.executionCtx.waitUntil(background(c.env, c.get('settings'), c.req.method === 'POST' && c.res.status < 400))
 })
 // OAI-PMH harvesters post from other sites and change nothing
 const guard = csrf()
@@ -67,7 +68,7 @@ app.route('/', editor)
 // A plugin's pages exist only while it is on
 for (const p of PLUGINS) for (const r of p.routes?.routes ?? []) app.on(r.method, r.path, (c, next) => (active(c.get('settings')).includes(p) ? r.handler(c, next) : next()))
 
-const problem = (c: C, message: string, status: 400 | 403 | 404 | 409 | 413 | 429 | 500) => {
+const problem = (c: C, message: string, status: 400 | 403 | 404 | 409 | 413 | 429 | 500 | 503) => {
   if (c.req.header('x-form')) return c.json({ error: t(message) }, status)
   // Settings are missing when the database itself failed
   if (!c.get('settings')) return c.text(message, status)
@@ -81,18 +82,21 @@ app.onError((e, c) => {
   return problem(c, 'The site had a problem. Please try again in a few minutes.', 500)
 })
 
-/** Work that should not keep a reader waiting: email and plugin queues. */
-const background = async (env: Env, settings: Settings) => {
+/**
+ * Email, plugin queues and daily work, done after the answer is sent. There is no scheduler:
+ * any visit starts what is due. Changing the saved time claims the work, so two visits cannot both do it.
+ */
+const background = async (env: Env, settings: Settings, urgent: boolean) => {
+  const claim = async (key: string, before: string, value: string) =>
+    (settings[key] ?? '') < before && (await run(env.DB, 'UPDATE settings SET value = ? WHERE key = ? AND value < ?', value, key, before)) === 1
+  const time = now()
+  try {
+    if (await claim('last_daily', time.slice(0, 10), time.slice(0, 10))) await daily(env)
+    if (!(await claim('last_queue', new Date(Date.now() - 5 * 60_000).toISOString(), time)) && !urgent) return
+  } catch (e) { return console.error(e) }
   for (const work of [() => deliver(env), ...active(settings).map((p) => () => p.tick?.(env, settings))]) {
     try { await work() } catch (e) { console.error(e) }
   }
 }
 
-export default {
-  fetch: app.fetch,
-  async scheduled(event, env) {
-    if (event.cron === '17 3 * * *') await daily(env)
-    const rows = await env.DB.prepare('SELECT key, value FROM settings').all<{ key: string; value: string }>()
-    await background(env, Object.fromEntries(rows.results.map((r) => [r.key, r.value])))
-  },
-} satisfies ExportedHandler<Env>
+export default { fetch: app.fetch } satisfies ExportedHandler<Env>

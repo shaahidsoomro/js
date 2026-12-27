@@ -10,7 +10,7 @@ const TYPES: Record<string, string> = {
 const IMAGES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' }
 export const ACCEPT = Object.keys(TYPES).map((t) => `.${t}`).join(',')
 
-/** Store an upload in R2 and return the statement that records it. */
+/** Store an upload in Workers KV and return the statement that records it. */
 export async function storeFile(c: C, value: unknown, submission: number, kind: FileRow['kind'], round: number) {
   if (!(value instanceof File) || value.size === 0) throw new UserError('Please choose a file.')
   if (value.size > MAX_BYTES) throw new UserError('The file is larger than 20 MB.', 413)
@@ -20,30 +20,40 @@ export async function storeFile(c: C, value: unknown, submission: number, kind: 
   if (!mime || (kind === 'galley' && extension !== 'pdf')) throw new UserError(kind === 'galley' ? 'Please choose a PDF file.' : t('Accepted file types: {types}.', { types: Object.keys(types).join(', ') }))
   if (extension === 'pdf' && (await value.slice(0, 5).text()) !== '%PDF-') throw new UserError('This file is not a valid PDF.')
   const key = `submissions/${submission}/${crypto.randomUUID()}.${extension}`
-  await c.env.FILES.put(key, value.stream(), { httpMetadata: { contentType: mime } })
+  try {
+    await c.env.FILES.put(key, value.stream())
+  } catch (e) {
+    console.error(e)
+    throw new UserError(t('The file could not be stored. Please try again later, or write to the editorial office.'), 503)
+  }
   return c.env.DB.prepare('INSERT INTO files (submission_id, kind, round, r2_key, name, mime, size, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(submission, kind, round, key, value.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120), mime, value.size, c.get('user')?.id ?? null, now())
 }
 
 /** Send a stored file. `anonymous` replaces the uploaded name, which can identify its author. */
 export async function sendFile(c: C, file: FileRow, options: { anonymous?: boolean; inline?: string } = {}) {
-  const object = await c.env.FILES.get(file.r2_key, options.inline ? { range: c.req.raw.headers, onlyIf: c.req.raw.headers } : {})
-  if (!object) throw new UserError('This file is missing.', 404)
+  // A key is never written twice, so it also identifies the content
+  const etag = `"${file.r2_key.split('/').pop()}"`
+  const fresh = options.inline !== undefined && (c.req.header('if-none-match') ?? '').split(',').some((x) => x.trim().replace(/^W\//, '') === etag)
+  const body = fresh ? null : await c.env.FILES.get(file.r2_key, 'arrayBuffer')
+  if (!fresh && !body) throw new UserError('This file is missing.', 404)
   const extension = file.name.split('.').pop()
   const name = options.inline ?? (options.anonymous ? `manuscript-${file.submission_id}-round-${file.round}.${extension}` : file.name)
   const headers = new Headers({
-    'content-type': file.mime, etag: object.httpEtag, 'accept-ranges': 'bytes',
+    'content-type': file.mime, etag, 'accept-ranges': 'bytes',
     'content-disposition': `${options.inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
     'cache-control': options.inline ? 'public, max-age=0, must-revalidate' : 'private, no-store',
   })
-  if (!('body' in object)) return new Response(null, { status: 304, headers })
-  if (options.inline && c.req.header('range') && object.range && 'offset' in object.range) {
-    const start = object.range.offset ?? 0
-    const length = object.range.length ?? object.size - start
-    headers.set('content-range', `bytes ${start}-${start + length - 1}/${object.size}`)
-    headers.set('content-length', String(length))
-    return new Response(object.body, { status: 206, headers })
+  if (!body) return new Response(null, { status: 304, headers })
+  // PDF viewers ask for one part of a file at a time
+  const range = options.inline ? /^bytes=(\d*)-(\d*)$/.exec(c.req.header('range') ?? '') : null
+  if (range && (range[1] || range[2])) {
+    const size = body.byteLength
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1
+    if (start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } })
+    headers.set('content-range', `bytes ${start}-${end}/${size}`)
+    return new Response(body.slice(start, end + 1), { status: 206, headers })
   }
-  headers.set('content-length', String(object.size))
-  return new Response(object.body, { headers })
+  return new Response(body, { headers })
 }

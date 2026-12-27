@@ -66,6 +66,7 @@ export const UR: Record<string, string> = {
   // Form problems
   '{field} is required.': '«{field}» لازمی ہے۔', '{field} is too long (limit {max} characters).': '«{field}» بہت طویل ہے (حد {max} حروف)۔', '"{value}" is not a valid email address.': '"{value}" درست ای میل پتہ نہیں ہے۔', '"{value}" is not a valid ORCID iD.': '"{value}" درست ORCID iD نہیں ہے۔',
   'The upload is too large. Files can be up to 20 MB.': 'فائل بہت بڑی ہے۔ حد 20 MB ہے۔', 'The file is larger than 20 MB.': 'فائل 20 MB سے بڑی ہے۔', 'Accepted file types: {types}.': 'قابلِ قبول فائلیں: {types}۔', 'Please choose a file.': 'فائل منتخب کیجیے۔', 'Please choose a PDF file.': 'PDF فائل منتخب کیجیے۔', 'This file is not a valid PDF.': 'یہ درست PDF فائل نہیں ہے۔',
+  'The file could not be stored. Please try again later, or write to the editorial office.': 'فائل محفوظ نہیں ہو سکی۔ کچھ دیر بعد دوبارہ کوشش کیجیے یا ادارتی دفتر کو لکھیے۔',
   'This file is missing.': 'یہ فائل موجود نہیں ہے۔', 'This file was not found.': 'یہ فائل نہیں ملی۔', 'This request was refused. Please reload the page and try again.': 'یہ درخواست مسترد ہو گئی۔ صفحہ دوبارہ کھول کر کوشش کیجیے۔', 'The site had a problem. Please try again in a few minutes.': 'ویب سائٹ میں خرابی پیش آ گئی۔ چند منٹ بعد دوبارہ کوشش کیجیے۔',
 
   // Submitting

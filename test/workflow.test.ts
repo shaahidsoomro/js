@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test'
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeAll, describe, expect, it } from 'vitest'
 import worker from '../src/index'
 import { admin, Client, idIn, lastMail, manuscript, PDF, pdf, person, prepare, produce } from './helpers'
@@ -122,6 +122,9 @@ describe('from submission to publication', () => {
     expect([whole.status, whole.headers.get('content-type'), await whole.text()]).toEqual([200, 'application/pdf', PDF])
     const part = await ask({ range: 'bytes=5-7' })
     expect([part.status, part.headers.get('content-range'), await part.text()]).toEqual([206, `bytes 5-7/${PDF.length}`, '1.4'])
+    const end = await ask({ range: 'bytes=-5' })
+    expect([end.status, await end.text()]).toEqual([206, PDF.slice(-5)])
+    expect((await ask({ range: `bytes=${PDF.length}-` })).status).toBe(416)
     const cached = await ask({ 'if-none-match': whole.headers.get('etag')! })
     expect(cached.status).toBe(304)
     await cached.text()
@@ -149,7 +152,12 @@ describe('from submission to publication', () => {
   it('reminds a reviewer once', async () => {
     const s = idIn(await author.post('/submit', manuscript({ title: 'Reminder' })))
     await chief.post(`/editor/submissions/${s}/invite`, { reviewer: await userId('other@example.org'), days: '3' })
-    for (let i = 0; i < 2; i++) { const ctx = createExecutionContext(); await worker.scheduled(createScheduledController({ scheduledTime: new Date(), cron: '17 3 * * *' }), env); await waitOnExecutionContext(ctx) }
+    // The first visit of the day starts the daily work; later and simultaneous visits do not repeat it
+    await env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'last_daily'").run()
+    const visit = async () => { const ctx = createExecutionContext(); await worker.fetch(new Request('https://journal.test/'), env, ctx); await waitOnExecutionContext(ctx) }
+    await Promise.all([visit(), visit()])
+    await visit()
+    expect(await env.DB.prepare("SELECT value FROM settings WHERE key = 'last_daily'").first('value')).toBe(new Date().toISOString().slice(0, 10))
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM outbox WHERE subject = 'Review due: Reminder'").first('n')).toBe(1)
   })
 })

@@ -2,10 +2,10 @@ import type { Context } from 'hono'
 
 export interface Env {
   DB: D1Database
-  FILES: R2Bucket
-  EMAIL?: SendEmail
+  FILES: KVNamespace
   AUTH_LIMIT: RateLimit
   MAIL_FROM: string
+  RESEND_API_KEY?: string
   SETUP_TOKEN?: string
   CROSSREF_USER?: string
   CROSSREF_PASSWORD?: string
@@ -46,5 +46,5 @@ export interface Article extends Submission { section: string; issue: Issue; aut
 
 /** A problem the person can fix. Shown to them as written. */
 export class UserError extends Error {
-  constructor(message: string, readonly status: 400 | 403 | 404 | 409 | 413 | 429 = 400) { super(message) }
+  constructor(message: string, readonly status: 400 | 403 | 404 | 409 | 413 | 429 | 503 = 400) { super(message) }
 }

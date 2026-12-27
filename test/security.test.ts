@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { admin, Client, lastMail, PASSWORD, person, prepare, token } from './helpers'
 import { deliver } from '../src/lib/mail'
 
@@ -113,16 +113,24 @@ describe('mail', () => {
   it('sends once, forgets the text, and retries failures later', async () => {
     await env.DB.prepare('DELETE FROM outbox').run()
     await new Client().post('/forgot', { email: 'admin@example.org' })
-    const sent: { to: string }[] = []
-    const failing = { ...env, MAIL_FROM: 'journal@example.org', EMAIL: { send: async () => { throw new Error('E_DOWN') } } as unknown as SendEmail }
-    await deliver(failing)
-    expect(await env.DB.prepare('SELECT attempts, last_error, next_at > created_at AS later FROM outbox').first()).toEqual({ attempts: 1, last_error: 'Error: E_DOWN', later: 1 })
-    const working = { ...failing, EMAIL: { send: async (m: { to: string }) => { sent.push(m); return { messageId: '1' } } } as unknown as SendEmail }
-    await deliver(working)
+    const sent: { to: string[]; from: string }[] = []
+    const ready = { ...env, MAIL_FROM: 'journal@example.org', RESEND_API_KEY: 'test' }
+    const answer = (reply: (m: { to: string[]; from: string }) => Response) => vi.stubGlobal('fetch', async (url: string, init: { body: string }) => { expect(url).toBe('https://api.resend.com/emails'); return reply(JSON.parse(init.body)) })
+    answer(() => new Response('limit', { status: 429 }))
+    await deliver(ready)
+    expect(await env.DB.prepare('SELECT attempts, next_at > created_at AS later FROM outbox').first()).toEqual({ attempts: 0, later: 1 })
+    await env.DB.prepare("UPDATE outbox SET next_at = '2000'").run()
+    answer(() => new Response('E_DOWN', { status: 500 }))
+    await deliver(ready)
+    expect(await env.DB.prepare('SELECT attempts, last_error, next_at > created_at AS later FROM outbox').first()).toEqual({ attempts: 1, last_error: 'Error: 500 E_DOWN', later: 1 })
+    answer((m) => { sent.push(m); return Response.json({ id: '1' }) })
+    await deliver(ready)
     expect(sent).toHaveLength(0)
     await env.DB.prepare("UPDATE outbox SET next_at = '2000'").run()
-    await Promise.all([deliver(working), deliver(working)])
-    expect(sent.map((m) => m.to)).toEqual(['admin@example.org'])
+    await Promise.all([deliver(ready), deliver(ready)])
+    vi.unstubAllGlobals()
+    expect(sent.map((m) => m.to)).toEqual([['admin@example.org']])
+    expect(sent[0]!.from).toMatch(/^"[^"]+" <journal@example\.org>$/)
     expect(await env.DB.prepare('SELECT body FROM outbox').first('body')).toBe('')
   })
 })

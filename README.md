@@ -2,30 +2,35 @@
 
 A complete journal website that runs on Cloudflare: public site, submissions, double-anonymous peer review, editorial decisions, copyediting, proofs, issues and publication, in English and Urdu.
 
-| Need | Cloudflare service |
+| Need | Service |
 |---|---|
-| Application, pages and scheduled jobs | Workers (TypeScript, Hono) |
+| Application and pages | Workers (TypeScript, Hono) |
 | Database and article search | D1 (SQLite with FTS5) |
-| Manuscripts and published PDFs | R2 (private bucket) |
-| Email | Email Service |
+| Manuscripts and published PDFs | Workers KV (private) |
+| Email | Resend |
 | Sign-in limits | Rate limiting binding |
 
-**Use the Workers Paid plan.** Checking a password takes more processor time than the free plan allows for one request, and the free plan sends email only to addresses you have verified in your account.
+It runs on the free plans of Cloudflare and Resend. Know their limits:
+
+- **Files:** 1 GB in total for the whole Cloudflare account. *Settings* shows how much the journal uses
+- **Email:** 100 a day and 3,000 a month. Messages over the limit wait and are sent later
+- **Daily work and retries** (reminders, waiting email, DOI registration) start when someone visits the site, not at a fixed time
+- **Sign-in:** checking a password takes more processor time than the free plan allows for regular use. If people see Cloudflare error 1102 when signing in, move to Workers Paid and deploy again
 
 ## Put it online
 
-You need Node.js 22 or later and a Cloudflare account with R2 switched on.
+You need Node.js 22 or later, a Cloudflare account and a Resend account.
 
 1. `npm install`, then `npx wrangler login`
 2. `npx wrangler d1 create jihss`, and copy the ID it prints into `database_id` in `wrangler.jsonc`
-3. `npx wrangler r2 bucket create jihss-files`
+3. `npx wrangler kv namespace create jihss-files`, and copy the ID it prints into `kv_namespaces` in `wrangler.jsonc`
 4. `npm run deploy`
 5. `npx wrangler secret put SETUP_TOKEN`, and enter a long random value
 6. Open `/setup` on the site, enter that value and create the first administrator. The page stops working once an administrator exists; then run `npx wrangler secret delete SETUP_TOKEN`
 7. The site opens at `journal.pakanthro.org`, set under `routes` in `wrangler.jsonc`. `pakanthro.org` must be in the same Cloudflare account; if it is not, remove that line before step 4 and deploy to a `workers.dev` address
 8. Under **Editorial office > Settings**, enter that address as *Public address of this site*
 
-For email, set up a sending domain in Cloudflare Email Service, put the sender address in `MAIL_FROM` in `wrangler.jsonc`, and deploy again. Until then messages wait in the queue, and administrators can give people password links under **People**.
+For email, verify the domain in Resend, create an API key that can only send, and run `npx wrangler secret put RESEND_API_KEY`. The sender is `MAIL_FROM` in `wrangler.jsonc`. Until the key is set, messages wait in the queue, and administrators can give people password links under **People**.
 
 ## Before launch
 

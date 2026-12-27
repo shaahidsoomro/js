@@ -41,7 +41,7 @@ const add = async (title, section, issue, who, status, days) => {
   for (const kind of status === 'published' ? ['manuscript', 'galley'] : ['manuscript']) {
     const key = `demo/${id}-${kind}.pdf`
     const body = pdf(title)
-    await env.FILES.put(key, body, { httpMetadata: { contentType: 'application/pdf' } })
+    await env.FILES.put(key, body)
     await run("INSERT INTO files (submission_id, kind, r2_key, name, mime, size, uploaded_by, created_at) VALUES (?, ?, ?, ?, 'application/pdf', ?, 2, ?)", id, kind, key, `${kind}.pdf`, body.length, at(days))
   }
   if (status === 'published') await run(`INSERT INTO article_search (rowid, title, authors, keywords, abstract, doi) SELECT id, title, ?, keywords, abstract, doi FROM submissions WHERE id = ?`, who.map((w) => `${people[w][0]} ${people[w][1]}`).join(', '), id)

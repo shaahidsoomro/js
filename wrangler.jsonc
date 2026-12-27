@@ -10,15 +10,14 @@
   "routes": [{ "pattern": "journal.pakanthro.org", "custom_domain": true }],
   // For another account, use the ID printed by: npx wrangler d1 create jihss
   "d1_databases": [{ "binding": "DB", "database_name": "jihss", "database_id": "25ec8d59-4524-4fd5-be7c-976871034203", "migrations_dir": "migrations" }],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "jihss-files" }],
-  "send_email": [{ "name": "EMAIL" }],
+  // For another account, use the ID printed by: npx wrangler kv namespace create jihss-files
+  "kv_namespaces": [{ "binding": "FILES", "id": "3dfa28f429de4d79b0399f6d19fea500" }],
   "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
-  // Mail retries every five minutes; reminders and clean-up daily
-  "triggers": { "crons": ["*/5 * * * *", "17 3 * * *"] },
   "vars": {
-    // Sender on a domain set up in Cloudflare Email Service. While empty, mail waits in the queue.
-    "MAIL_FROM": ""
+    // Sender on a domain verified in Resend
+    "MAIL_FROM": "journal@pakanthro.org"
   }
+  // Secret for email: RESEND_API_KEY. While it is missing, mail waits in the queue.
   // Secrets for the Crossref plugin: CROSSREF_USER and CROSSREF_PASSWORD
   // Secret, needed once to create the first administrator: npx wrangler secret put SETUP_TOKEN
 }
