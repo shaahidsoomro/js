@@ -17,6 +17,7 @@
     // Sender: the connected Google mailbox, or an address it may send as
     "MAIL_FROM": "journal@pakanthro.org"
   }
+  // Secrets for the button "Sign in with Google": GOOGLE_SIGNIN_CLIENT_ID and GOOGLE_SIGNIN_CLIENT_SECRET. See the README.
   // Secrets for email: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Then connect the mailbox in Settings.
   // Secrets for the Crossref plugin: CROSSREF_USER and CROSSREF_PASSWORD
   // Secret, needed once to create the first administrator: npx wrangler secret put SETUP_TOKEN

@@ -40,6 +40,17 @@ You need Node.js 22 or later, a Cloudflare account and a Google Workspace mailbo
 
 The site can only send, and only from that mailbox. The permission is stored encrypted. `MAIL_FROM` in `wrangler.jsonc` is the sender; if it is an alias, the mailbox must have it under Gmail's *Send mail as*. Changing the mailbox's password cancels the connection, so connect again afterwards. Until a mailbox is connected, messages wait in the queue, and administrators can give people password links under **People**.
 
+### Sign in with Google
+
+The buttons *Sign up with Google* and *Sign in with Google* appear once this is set up. It needs a Google client of its own: the one for email is open to the Workspace only.
+
+1. In [Google Cloud](https://console.cloud.google.com), create a **second project**, for example "JIHSS sign-in"
+2. Under **Google Auth Platform**, enter the journal's name and contact address, set the audience to **External**, and choose *Publish app*. Until it is published, only listed test users can sign in. Add no scopes: name and email address need no review by Google
+3. Create an OAuth client of type **Web application** with the redirect address `https://journal.pakanthro.org/login/google/return`
+4. `npx wrangler secret put GOOGLE_SIGNIN_CLIENT_ID`, then the same for `GOOGLE_SIGNIN_CLIENT_SECRET`
+
+New people check their details and accept the privacy statement before an account is made. Someone who already has an account under the same Gmail or Workspace address gets into that account. Two-step sign-in still asks for its code. To turn the buttons off, delete either secret.
+
 ### Backup
 
 1. In the same Google Cloud project, enable the **Google Drive API**, and add the `drive.file` scope

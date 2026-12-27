@@ -24,7 +24,7 @@ export async function checkPassword(password: string, stored: string | null) {
   return stored !== null && same
 }
 
-const newToken = () => randomBytes(32).toString('base64url')
+export const newToken = () => randomBytes(32).toString('base64url')
 export async function digest(token: string) {
   return Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))).toString('hex')
 }

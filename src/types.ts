@@ -7,6 +7,9 @@ export interface Env {
   MAIL_FROM: string
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string
+  /** Another client, open to everyone, for the button "Sign in with Google". */
+  GOOGLE_SIGNIN_CLIENT_ID?: string
+  GOOGLE_SIGNIN_CLIENT_SECRET?: string
   SETUP_TOKEN?: string
   CROSSREF_USER?: string
   CROSSREF_PASSWORD?: string

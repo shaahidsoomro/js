@@ -15,6 +15,7 @@ import { account } from './routes/account'
 import { editor } from './routes/editor'
 import { drafts } from './routes/drafts'
 import { feeds } from './routes/feeds'
+import { google } from './routes/google'
 import { indexing } from './routes/indexing'
 import { office } from './routes/office'
 import { stages } from './routes/stages'
@@ -74,6 +75,7 @@ app.use(bodyLimit({ maxSize: 4 * 1024 * 1024, onError: () => { throw new UserErr
 app.route('/', publicRoutes)
 app.route('/', feeds)
 app.route('/', account)
+app.route('/', google)
 app.route('/', twostep)
 app.route('/', drafts)
 app.route('/', workspace)

@@ -6,6 +6,7 @@ import { adminOnly, editorOnly, issueToken, me, sameSecret, sessionProof } from 
 import { all, authorsOf, commit, inDays, issueName, logEvent, move, now, one, reindex, run } from '../lib/db'
 import { storeFile } from '../lib/files'
 import { email, id, integer, readForm, text, webUrl } from '../lib/form'
+import { googleOn } from '../lib/google'
 import { connect, consentUrl, disconnect, type Mailbox, mailbox } from '../lib/gmail'
 import { mail, nameOf, wordings } from '../lib/mail'
 import { compose, DETAILS, detailsOf, examples, isMessage, type MessageKey, MESSAGES, PLACEHOLDER, type Wording } from '../lib/messages'
@@ -560,6 +561,8 @@ editor.get('/editor/settings', async (c) => {
       ? <p class="muted">To send email from Google Workspace, first add the secrets GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare. In Google, the redirect address is <span class="mono" style="overflow-wrap:anywhere">{mailReturn(c)}</span></p>
       : box ? <><p>Sending as {c.env.MAIL_FROM} through the Google mailbox {box.address}, connected on {day(box.connected_at)}.</p><div class="card-actions"><form method="post" action="/editor/settings/mail/test"><button class="button">Send me a test email</button></form><a class="button quiet" href="/editor/settings/mail/connect">Connect again</a><form method="post" action="/editor/settings/mail/disconnect"><button class="button quiet">Disconnect</button></form></div></>
         : <><p>Sign in with the Workspace mailbox that should send the journal's email. The site gets permission to send, and cannot read any mail.</p><p><a class="button" href="/editor/settings/mail/connect">Connect Google mailbox</a></p></>}</section>
+    <section class="panel"><h2>Sign in with Google</h2>{googleOn(c.env) ? <p>On. People can sign up and sign in with a Google account, or with an email address and password.</p>
+      : <p class="muted">Off. The README explains how to turn it on. It needs its own Google client, open to every Google account, and the secrets GOOGLE_SIGNIN_CLIENT_ID and GOOGLE_SIGNIN_CLIENT_SECRET in Cloudflare. In Google, the redirect address is <span class="mono" style="overflow-wrap:anywhere">{origin(c)}/login/google/return</span></p>}</section>
     <section class="panel"><h2>File storage</h2><p>{Math.ceil(stored!.bytes / 1_000_000)} MB used of 1,000 MB on Cloudflare's free plan. Other sites in the same Cloudflare account share this limit.</p>{stored!.bytes > 800_000_000 && <p class="warning">Storage is almost full. When it is full, uploads fail. Move to Workers Paid, or to R2 storage, before then.</p>}
       <h3 class="space">Backup</h3>{box?.backup ? <>{box.backup_error && <p class="warning">{box.backup_error}</p>}<p>{stored!.copied} of {stored!.n} {stored!.n === 1 ? 'file is' : 'files are'} copied to the Google Drive of {box.address}. New files follow within minutes, and a file lost from this site is put back from its copy when someone opens it.</p>
         {box.data_error && <p class="warning">{box.data_error}</p>}<p>{box.data_at ? <>The database was last copied on {day(box.data_at)}.</> : 'The database has not been copied yet.'} This happens once on every day that the site is visited, and copies are kept for 30 days.</p>

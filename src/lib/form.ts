@@ -28,6 +28,12 @@ export function orcid(value: string) {
   if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(id) || digits[15] !== (check === 10 ? 'X' : String(check))) throw new UserError(t('"{value}" is not a valid ORCID iD.', { value }))
   return id
 }
+/** Name, affiliation, country, interests and willingness to review, in the order the database takes them. */
+export function newAccount(form: Body) {
+  const values = [text(form, 'given_name', 'Given name', { max: 100 }), text(form, 'family_name', 'Family name', { max: 100 }), text(form, 'affiliation', 'Affiliation', { optional: true }), country(text(form, 'country', 'Country', { optional: true })), text(form, 'interests', 'Research interests', { max: 500, optional: true }), form.reviewer === '1' ? 1 : 0] as const
+  if (form.consent !== '1') throw new UserError('Please confirm that the journal may store your details.')
+  return values
+}
 export const webUrl = (v: string) => { if (v && (!safeUrl(v) || !/^https?:/i.test(v))) throw new UserError(`"${v}" is not a valid web address.`); return v }
 export function password(value: string) {
   if (value.length < 12) throw new UserError('Please choose a password of at least 12 characters.')

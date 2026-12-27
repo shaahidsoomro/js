@@ -10,7 +10,8 @@ let ip = 0
 type Fields = Record<string, string | string[] | File>
 /** A browser: keeps cookies and sends what a same-origin form sends. */
 export class Client {
-  cookie = ''
+  private jar = new Map<string, string>()
+  get cookie() { return [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ') }
   // Its own address, so tests do not share one sign-in limit
   readonly ip = `10.0.${ip >> 8}.${ip++ & 255}`
   async fetch(path: string, init: RequestInit = {}) {
@@ -18,8 +19,11 @@ export class Client {
     if (this.cookie) headers.set('cookie', this.cookie)
     if (!headers.has('cf-connecting-ip')) headers.set('cf-connecting-ip', this.ip)
     const r = await exports.default.fetch(new Request(`https://journal.test${path}`, { redirect: 'manual', ...init, headers }))
-    const set = r.headers.get('set-cookie')
-    if (set) this.cookie = set.split(';')[0]!
+    for (const set of r.headers.getSetCookie()) {
+      const [, name, value] = set.match(/^([^=]+)=([^;]*)/)!
+      if (/max-age=0\b/i.test(set)) this.jar.delete(name!)
+      else this.jar.set(name!, value!)
+    }
     return r
   }
   async get(path: string, status = 200) {

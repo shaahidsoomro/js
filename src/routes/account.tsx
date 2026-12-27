@@ -2,15 +2,16 @@ import { Hono } from 'hono'
 import { type App, type User, UserError } from '../types'
 import { checkPassword, hashPassword, issueToken, limited, me, safeNext, sameSecret, signedIn, signIn, signOut, useToken } from '../lib/auth'
 import { now, one, run } from '../lib/db'
-import { countries, country, email, orcid, password, readForm, text } from '../lib/form'
+import { countries, country, email, newAccount, orcid, password, readForm, text } from '../lib/form'
 import { mail } from '../lib/mail'
 import { t } from '../lib/i18n'
+import { Names, NewAccount, WithGoogle } from '../views/account'
 import { Check, Field, origin, Page } from '../views/ui'
 
 export const account = new Hono<App>()
 for (const path of ['/login', '/register', '/forgot', '/reset', '/verify', '/setup', '/profile/password']) account.use(path, limited)
 
-account.get('/login', (c) => (c.get('user') ? c.redirect('/dashboard') : c.html(<Page c={c} title={t('Sign in')}><div class="panel narrow"><h1>{t('Sign in')}</h1>
+account.get('/login', (c) => (c.get('user') ? c.redirect('/dashboard') : c.html(<Page c={c} title={t('Sign in')}><div class="panel narrow"><h1>{t('Sign in')}</h1><WithGoogle c={c} label={t('Sign in with Google')} next={c.req.query('next')} />
   <form method="post" class="fields"><input type="hidden" name="next" value={c.req.query('next') ?? ''} />
     <Field label={t('Email')} name="email" type="email" autocomplete="username" /><Field label={t('Password')} name="password" type="password" autocomplete="current-password" />
     <button class="button">{t('Sign in')}</button><p><a href="/forgot">{t('Forgot your password?')}</a> · <a href="/register">{t('Create an account')}</a></p></form></div></Page>)))
@@ -30,23 +31,19 @@ account.post('/login', async (c) => {
 })
 account.post('/logout', async (c) => { await signOut(c); return c.redirect('/', 303) })
 
-account.get('/register', (c) => c.html(<Page c={c} title={t('Create an account')}><div class="panel narrow"><h1>{t('Create an account')}</h1>
+account.get('/register', (c) => c.html(<Page c={c} title={t('Create an account')}><div class="panel narrow"><h1>{t('Create an account')}</h1><WithGoogle c={c} label={t('Sign up with Google')} />
   <form method="post" class="fields">
-    <div class="pair"><Field label={t('Given name')} name="given_name" max={100} autocomplete="given-name" /><Field label={t('Family name')} name="family_name" max={100} autocomplete="family-name" /></div>
+    <Names />
     <Field label={t('Email')} name="email" type="email" max={254} autocomplete="email" />
     <Field label={t('Password')} name="password" type="password" max={200} autocomplete="new-password" hint={t('At least 12 characters.')} />
-    <Field label={t('Affiliation')} name="affiliation" max={300} optional autocomplete="organization" /><Field label={t('Country')} name="country" options={countries()} optional autocomplete="country" />
-    <Check name="reviewer" label={t('I am willing to review submissions')} /><Field label={t('Research interests')} name="interests" max={500} optional />
-    <Check name="consent" required label={<>{t('I agree that the journal may store these details to manage submissions and reviews.')}{c.get('pages').some((p) => p.slug === 'privacy') && <>{' '}<a href="/p/privacy">{t('Privacy statement')}</a></>}</>} />
-    <button class="button">{t('Create account')}</button></form></div></Page>))
+    <NewAccount c={c} /></form></div></Page>))
 account.post('/register', async (c) => {
   const form = await readForm(c)
   const address = email(text(form, 'email', 'Email'))
-  const values = [text(form, 'given_name', 'Given name', { max: 100 }), text(form, 'family_name', 'Family name', { max: 100 }), text(form, 'affiliation', 'Affiliation', { optional: true }), country(text(form, 'country', 'Country', { optional: true })), text(form, 'interests', 'Research interests', { max: 500, optional: true })] as const
-  if (form.consent !== '1') throw new UserError('Please confirm that the journal may store your details.')
+  const values = newAccount(form)
   const hash = await hashPassword(password(text(form, 'password', 'Password')))
   const created = await one<{ id: number }>(c.env.DB, `INSERT INTO users (email, password_hash, given_name, family_name, affiliation, country, interests, is_reviewer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (email) DO NOTHING RETURNING id`, address, hash, ...values, form.reviewer === '1' ? 1 : 0, now())
+    ON CONFLICT (email) DO NOTHING RETURNING id`, address, hash, ...values, now())
   // The same answer either way, so the form does not reveal who has an account
   if (created) {
     const token = await issueToken(c.env.DB, created.id, 'verify', 2)
@@ -82,23 +79,25 @@ account.post('/reset', async (c) => {
   const form = await readForm(c)
   const hash = await hashPassword(password(text(form, 'password', 'Password')))
   const user = await useToken(c.env.DB, text(form, 'token', 'The link'), 'password')
-  // The link arrived by email, so it also confirms the address. Every open session ends.
+  // The link arrived by email, so it also confirms the address. A Google account joined before that may be someone else's. Every open session ends.
   await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE users SET password_hash = ?, verified_at = COALESCE(verified_at, ?) WHERE id = ?').bind(hash, now(), user),
+    c.env.DB.prepare('UPDATE users SET password_hash = ?, google_sub = CASE WHEN verified_at IS NULL THEN NULL ELSE google_sub END, verified_at = COALESCE(verified_at, ?) WHERE id = ?').bind(hash, now(), user),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user),
   ])
   return c.redirect('/login?ok=password', 303)
 })
 
-account.get('/profile', signedIn, (c) => {
+account.get('/profile', signedIn, async (c) => {
   const u = me(c)
+  const has = (await one<{ password: number; google: number }>(c.env.DB, 'SELECT password_hash IS NOT NULL AS password, google_sub IS NOT NULL AS google FROM users WHERE id = ?', u.id))!
   return c.html(<Page c={c} title={t('Profile')}><div class="narrow"><h1>{t('Profile')}</h1><form method="post" class="panel fields">
-    <p class="muted">{t('Signed in as')}{' '}{u.email}</p>
+    <p class="muted">{t('Signed in as')}{' '}{u.email}{!!has.google && <>. {t('You can sign in with Google.')}</>}</p>
     <div class="pair"><Field label={t('Given name')} name="given_name" value={u.given_name} max={100} /><Field label={t('Family name')} name="family_name" value={u.family_name} max={100} /></div>
     <Field label={t('Affiliation')} name="affiliation" value={u.affiliation} optional /><Field label={t('Country')} name="country" value={u.country} options={countries()} optional /><Field label={t('ORCID iD')} name="orcid" value={u.orcid} optional hint={t('For example 0000-0002-1825-0097')} />
     <Check name="reviewer" checked={!!u.is_reviewer} label={t('I am willing to review submissions')} /><Field label={t('Research interests')} name="interests" value={u.interests} max={500} optional /><button class="button">{t('Save')}</button></form>
-    <form method="post" action="/profile/password" class="panel fields"><h2>{t('Change password')}</h2><Field label={t('Current password')} name="current" type="password" autocomplete="current-password" /><Field label={t('New password')} name="password" type="password" max={200} autocomplete="new-password" hint={t('At least 12 characters. This signs you out everywhere.')} /><button class="button quiet">{t('Change password')}</button></form>
-    <section class="panel"><h2>{t('Two-step sign-in')}</h2><p><span class={`status ${u.totp_on ? 'good' : ''}`}>{u.totp_on ? t('On') : t('Off')}</span></p><p>{t('With this on, signing in needs your password and a code from your phone. Someone who learns your password still cannot get in.')}</p><p><a class="button quiet" href="/profile/two-step">{u.totp_on ? t('Change') : t('Set up')}</a></p></section></div></Page>)
+    {has.password ? <form method="post" action="/profile/password" class="panel fields"><h2>{t('Change password')}</h2><Field label={t('Current password')} name="current" type="password" autocomplete="current-password" /><Field label={t('New password')} name="password" type="password" max={200} autocomplete="new-password" hint={t('At least 12 characters. This signs you out everywhere.')} /><button class="button quiet">{t('Change password')}</button></form>
+      : <section class="panel"><h2>{t('Password')}</h2><p>{t('This account has no password. To sign in without Google as well, choose one through a link we email to you.')}</p><p><a class="button quiet" href="/forgot">{t('Choose a password')}</a></p></section>}
+    <section class="panel"><h2>{t('Two-step sign-in')}</h2><p><span class={`status ${u.totp_on ? 'good' : ''}`}>{u.totp_on ? t('On') : t('Off')}</span></p><p>{t('With this on, signing in needs your password and a code from your phone. Someone who learns your password still cannot get in.')}{!!has.google && <> {t('Signing in with Google needs the code too.')}</>}</p><p><a class="button quiet" href="/profile/two-step">{u.totp_on ? t('Change') : t('Set up')}</a></p></section></div></Page>)
 })
 account.post('/profile', signedIn, async (c) => {
   const f = await readForm(c)
@@ -108,7 +107,7 @@ account.post('/profile', signedIn, async (c) => {
 })
 account.post('/profile/password', signedIn, async (c) => {
   const f = await readForm(c)
-  const row = await one<{ password_hash: string }>(c.env.DB, 'SELECT password_hash FROM users WHERE id = ?', me(c).id)
+  const row = await one<{ password_hash: string | null }>(c.env.DB, 'SELECT password_hash FROM users WHERE id = ?', me(c).id)
   if (!(await checkPassword(text(f, 'current', 'Current password'), row!.password_hash))) throw new UserError('The current password is not correct.')
   const hash = await hashPassword(password(text(f, 'password', 'New password')))
   await c.env.DB.batch([c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, me(c).id), c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(me(c).id)])
