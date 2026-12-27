@@ -33,6 +33,9 @@ export const sameSecret = async (a: string, b: string) => timingSafeEqual(Buffer
 
 const cookieName = (c: C) => (new URL(c.req.url).protocol === 'https:' ? '__Host-session' : 'session')
 
+/** Proof that a request returning from another site began in this session. */
+export const sessionProof = async (c: C, purpose: string) => Buffer.from(await digest(`${purpose}:${getCookie(c, cookieName(c)) ?? ''}`)).toString('hex')
+
 export async function signIn(c: C, userId: number) {
   const token = newToken()
   await run(c.env.DB, 'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', await digest(token), userId, inDays(SESSION_DAYS))

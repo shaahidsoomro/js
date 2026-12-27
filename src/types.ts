@@ -5,7 +5,8 @@ export interface Env {
   FILES: KVNamespace
   AUTH_LIMIT: RateLimit
   MAIL_FROM: string
-  RESEND_API_KEY?: string
+  GOOGLE_CLIENT_ID?: string
+  GOOGLE_CLIENT_SECRET?: string
   SETUP_TOKEN?: string
   CROSSREF_USER?: string
   CROSSREF_PASSWORD?: string

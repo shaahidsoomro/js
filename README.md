@@ -7,19 +7,19 @@ A complete journal website that runs on Cloudflare: public site, submissions, do
 | Application and pages | Workers (TypeScript, Hono) |
 | Database and article search | D1 (SQLite with FTS5) |
 | Manuscripts and published PDFs | Workers KV (private) |
-| Email | Resend |
+| Email | Gmail API, from a Google Workspace mailbox |
 | Sign-in limits | Rate limiting binding |
 
-It runs on the free plans of Cloudflare and Resend. Know their limits:
+It runs on Cloudflare's free plan and your Google Workspace. Know their limits:
 
 - **Files:** 1 GB in total for the whole Cloudflare account. *Settings* shows how much the journal uses
-- **Email:** 100 a day and 3,000 a month. Messages over the limit wait and are sent later
+- **Email:** 2,000 a day for each Workspace mailbox (500 on a trial). Messages over the limit wait and are sent later
 - **Daily work and retries** (reminders, waiting email, DOI registration) start when someone visits the site, not at a fixed time
 - **Sign-in:** checking a password takes more processor time than the free plan allows for regular use. If people see Cloudflare error 1102 when signing in, move to Workers Paid and deploy again
 
 ## Put it online
 
-You need Node.js 22 or later, a Cloudflare account and a Resend account.
+You need Node.js 22 or later, a Cloudflare account and a Google Workspace mailbox.
 
 1. `npm install`, then `npx wrangler login`
 2. `npx wrangler d1 create jihss`, and copy the ID it prints into `database_id` in `wrangler.jsonc`
@@ -30,7 +30,15 @@ You need Node.js 22 or later, a Cloudflare account and a Resend account.
 7. The site opens at `journal.pakanthro.org`, set under `routes` in `wrangler.jsonc`. `pakanthro.org` must be in the same Cloudflare account; if it is not, remove that line before step 4 and deploy to a `workers.dev` address
 8. Under **Editorial office > Settings**, enter that address as *Public address of this site*
 
-For email, verify the domain in Resend, create an API key that can only send, and run `npx wrangler secret put RESEND_API_KEY`. The sender is `MAIL_FROM` in `wrangler.jsonc`. Until the key is set, messages wait in the queue, and administrators can give people password links under **People**.
+### Email
+
+1. In [Google Cloud](https://console.cloud.google.com), signed in to your Workspace, create a project and enable the **Gmail API**
+2. Under **Google Auth Platform**, set the audience to **Internal**, and add the `gmail.send` scope
+3. Create an OAuth client of type **Web application** with the redirect address `https://journal.pakanthro.org/editor/settings/mail/return`
+4. `npx wrangler secret put GOOGLE_CLIENT_ID`, then the same for `GOOGLE_CLIENT_SECRET`
+5. In **Editorial office > Settings > Email**, choose *Connect Google mailbox* and sign in as the mailbox that should send
+
+The site can only send, and only from that mailbox. The permission is stored encrypted. `MAIL_FROM` in `wrangler.jsonc` is the sender; if it is an alias, the mailbox must have it under Gmail's *Send mail as*. Changing the mailbox's password cancels the connection, so connect again afterwards. Until a mailbox is connected, messages wait in the queue, and administrators can give people password links under **People**.
 
 ## Before launch
 

@@ -2,10 +2,11 @@ import { Hono } from 'hono'
 import type { FC, PropsWithChildren } from 'hono/jsx'
 import { type App, type C, type FileRow, type Issue, type Review, type Settings, type Status, type Submission, type User, UserError } from '../types'
 import { handled, isAuthor } from '../lib/access'
-import { adminOnly, editorOnly, issueToken, me } from '../lib/auth'
+import { adminOnly, editorOnly, issueToken, me, sameSecret, sessionProof } from '../lib/auth'
 import { all, authorsOf, commit, inDays, issueName, logEvent, move, now, one, reindex, run } from '../lib/db'
 import { storeFile } from '../lib/files'
 import { email, id, integer, readForm, text, webUrl } from '../lib/form'
+import { connect, consentUrl, disconnect, mailbox } from '../lib/gmail'
 import { mail } from '../lib/mail'
 import { day, list } from '../lib/text'
 import { Check, Field, names, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
@@ -29,7 +30,7 @@ const Office: FC<PropsWithChildren<{ c: C; title: string }>> = ({ c, title, chil
 editor.get('/editor', async (c) => {
   const db = c.env.DB
   const status = Object.hasOwn(STATUS, c.req.query('status') ?? '') ? (c.req.query('status') as Status) : null
-  const [counts, rows, queue] = await Promise.all([
+  const [counts, rows, queue, box] = await Promise.all([
     all<{ status: Status; n: number }>(db, 'SELECT status, COUNT(*) AS n FROM submissions GROUP BY status'),
     all<Submission & { done: number; waiting: number; late: number; mine: number }>(db, `SELECT s.*,
       (SELECT COUNT(*) FROM reviews r WHERE r.submission_id = s.id AND r.round = s.round AND r.status = 'completed') AS done,
@@ -38,11 +39,12 @@ editor.get('/editor', async (c) => {
       (s.submitter_id = ? OR EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?)) AS mine
       FROM submissions s WHERE ${status ? 's.status = ?' : "s.status NOT IN ('published', 'declined', 'withdrawn') AND ? IS NULL"} ORDER BY s.updated_at DESC LIMIT 200`, now(), me(c).id, me(c).email, status),
     one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM outbox WHERE sent_at IS NULL'),
+    mailbox(c.env),
   ])
   const n = (s: Status) => counts.find((x) => x.status === s)?.n ?? 0
   return c.html(<Office c={c} title="Editorial office">
     <div class="page-head"><h1>Submissions</h1></div>
-    {!(c.env.MAIL_FROM && c.env.RESEND_API_KEY) && <p class="warning">Email is not set up yet, so nothing is being sent. {queue!.n} {queue!.n === 1 ? 'message is' : 'messages are'} waiting. An administrator can give people sign-in links under People.</p>}
+    {(!box || box.last_error) && <p class="warning">{box ? `Email has stopped: ${box.last_error}` : 'Email is not set up yet, so nothing is being sent.'} {queue!.n} {queue!.n === 1 ? 'message is' : 'messages are'} waiting. An administrator can give people sign-in links under People.</p>}
     <nav class="tabs" aria-label="Status"><a href="/editor" aria-current={status ? undefined : 'page'}>Active</a>{(Object.keys(STATUS) as Status[]).filter(n).map((s) => <a href={`/editor?status=${s}`} aria-current={status === s ? 'page' : undefined}>{STATUS[s][0]} ({n(s)})</a>)}</nav>
     <div class="panel">{rows.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Reviews</th><th scope="col">Updated</th></tr></thead><tbody>
       {rows.map((s) => <tr><td class="mono">{s.id}</td><th scope="row">{s.mine ? <>{s.title}<br /><small class="muted">You are an author, so another editor handles this.</small></> : <a href={`/editor/submissions/${s.id}`}>{s.title}</a>}</th><td><StatusTag status={s.status} />{s.status === 'accepted' && s.stage && <><br /><small class="muted">{STAGES[s.stage]}</small></>}</td>
@@ -393,20 +395,46 @@ const SETTINGS: { key: string; label: string; hint?: string; rows?: number; requ
   { key: 'indexing', label: 'Indexed and archived in', rows: 3, hint: 'One per line: Name | https://address. List a service only once it has accepted the journal.' }, { key: 'author_links', label: 'Extra links for authors', rows: 3, hint: 'One per line: Name | https://address' },
   { key: 'review_days', label: 'Days to complete a review', required: true, check: (v) => String(integer(v, 'Days to complete a review', 3, 180)) }, { key: 'site_url', label: 'Public address of this site', check: (v) => webUrl(v).replace(/\/+$/, ''), hint: 'For example https://journal.example.org. Used in links, citations and email.' },
 ]
+const mailReturn = (c: C) => `${origin(c)}/editor/settings/mail/return`
 editor.get('/editor/settings', async (c) => {
   const s: Settings = c.get('settings')
-  const [stored, sections, queue] = await Promise.all([one<{ bytes: number }>(c.env.DB, 'SELECT COALESCE(SUM(size), 0) AS bytes FROM files'), all<{ id: number; title: string; description: string; position: number; open: number }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, 'SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL ORDER BY id DESC LIMIT 20')])
+  const [box, stored, sections, queue] = await Promise.all([mailbox(c.env), one<{ bytes: number }>(c.env.DB, 'SELECT COALESCE(SUM(size), 0) AS bytes FROM files'), all<{ id: number; title: string; description: string; position: number; open: number }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, 'SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL ORDER BY id DESC LIMIT 20')])
   return c.html(<Office c={c} title="Settings"><div class="page-head"><h1>Settings</h1></div>
     <form method="post" class="panel fields">{SETTINGS.map((x) => <Field label={x.label} name={x.key} value={s[x.key]} rows={x.rows} max={2000} hint={x.hint} optional={!x.required} />)}
       <Check name="accepting" checked={s.accepting === '1'} label="Accept new submissions" /><Check name="launched" checked={s.launched === '1'} label="The journal is launched: let search engines list this site" /><div><button class="button">Save settings</button></div></form>
     <section class="panel"><h2>Sections</h2><div class="stack">{[...sections, { id: 0, title: '', description: '', position: sections.length + 1, open: 1 }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
     <section class="panel"><h2>File storage</h2><p>{Math.ceil(stored!.bytes / 1_000_000)} MB used of 1,000 MB on Cloudflare's free plan. Other sites in the same Cloudflare account share this limit.</p>{stored!.bytes > 800_000_000 && <p class="warning">Storage is almost full. When it is full, uploads fail. Move to Workers Paid, or to R2 storage, before then.</p>}</section>
+    <section class="panel"><h2>Email</h2>{box?.last_error && <p class="warning">Sending has stopped: {box.last_error}</p>}{!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET
+      ? <p class="muted">To send email from Google Workspace, first add the secrets GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare. In Google, the redirect address is <span class="mono">{mailReturn(c)}</span></p>
+      : box ? <><p>Sending as {c.env.MAIL_FROM} through the Google mailbox {box.address}, connected on {day(box.connected_at)}.</p><div class="card-actions"><form method="post" action="/editor/settings/mail/test"><button class="button">Send me a test email</button></form><a class="button quiet" href="/editor/settings/mail/connect">Connect again</a><form method="post" action="/editor/settings/mail/disconnect"><button class="button quiet">Disconnect</button></form></div></>
+        : <><p>Sign in with the Workspace mailbox that should send the journal's email. The site gets permission to send, and cannot read any mail.</p><p><a class="button" href="/editor/settings/mail/connect">Connect Google mailbox</a></p></>}</section>
     <section class="panel"><h2>Waiting email</h2>{queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Subject</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{m.subject}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}</td><td>{m.last_error}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
 })
 editor.post('/editor/settings', async (c) => {
   const f = await readForm(c)
   const values = SETTINGS.map((x) => { const v = text(f, x.key, x.label, { max: 2000, optional: !x.required }); return [x.key, x.check ? x.check(v) : v] as const })
   await saveSettings(c.env.DB, [...values, ['accepting', f.accepting === '1' ? '1' : '0'], ['launched', f.launched === '1' ? '1' : '0']])
+  return c.redirect('/editor/settings?ok=saved', 303)
+})
+editor.get('/editor/settings/mail/connect', async (c) => {
+  if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) throw new UserError('Please add the Google secrets in Cloudflare first.')
+  return c.redirect(consentUrl(c.env, mailReturn(c), await sessionProof(c, 'mailbox')))
+})
+editor.get('/editor/settings/mail/return', async (c) => {
+  if (!(await sameSecret(c.req.query('state') ?? '', await sessionProof(c, 'mailbox')))) throw new UserError('This request was refused. Please reload the page and try again.', 403)
+  if (!c.req.query('code')) throw new UserError('The mailbox was not connected, because Google permission was not given.')
+  await connect(c.env, c.req.query('code')!, mailReturn(c))
+  // Send what was waiting, starting with the next page
+  await c.env.DB.batch([c.env.DB.prepare('UPDATE outbox SET next_at = ? WHERE sent_at IS NULL').bind(now()), c.env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'last_queue'")])
+  return c.redirect('/editor/settings?ok=mailbox')
+})
+editor.post('/editor/settings/mail/test', async (c) => {
+  await run(c.env.DB, "UPDATE outbox SET next_at = ? WHERE sent_at IS NULL AND attempts = 0", now())
+  await mail(c.env.DB, me(c).email, 'Test email', 'This message shows that the journal website can send email.').run()
+  return c.redirect('/editor/settings?ok=testmail', 303)
+})
+editor.post('/editor/settings/mail/disconnect', async (c) => {
+  await disconnect(c.env)
   return c.redirect('/editor/settings?ok=saved', 303)
 })
 editor.post('/editor/settings/sections/:id', async (c) => {

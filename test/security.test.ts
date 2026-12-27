@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { admin, Client, lastMail, PASSWORD, person, prepare, token } from './helpers'
+import { header } from '../src/lib/gmail'
 import { deliver } from '../src/lib/mail'
 
 let chief: Client
@@ -110,27 +111,73 @@ describe('content', () => {
 })
 
 describe('mail', () => {
+  const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send'
+  const calls: { url: string; body: string }[] = []
+  let account = 'journal@pakanthro.org'
+  let reply = () => Response.json({ id: '1' })
+  beforeEach(() => {
+    calls.length = 0
+    vi.stubGlobal('fetch', async (input: string, init: { body: string | URLSearchParams }) => {
+      const url = String(input)
+      calls.push({ url, body: String(init.body) })
+      if (url === GMAIL) return reply()
+      if (url.endsWith('/token')) return Response.json({ access_token: 'access', refresh_token: 'refresh-me', scope: 'openid https://www.googleapis.com/auth/gmail.send', id_token: `x.${Buffer.from(JSON.stringify({ email: account })).toString('base64url')}.x` })
+      if (url.endsWith('/revoke')) return new Response('{}')
+      throw new Error(`Unexpected request to ${url}`)
+    })
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+  const messages = () => calls.filter((x) => x.url === GMAIL).map((x) => Buffer.from(JSON.parse(x.body).raw, 'base64url').toString())
+  const begin = async () => new URL((await chief.fetch('/editor/settings/mail/connect')).headers.get('location')!)
+
+  it('connects only a mailbox of the journal, from the same session, and stores its token encrypted', async () => {
+    const to = await begin()
+    expect([to.origin, to.searchParams.get('scope'), to.searchParams.get('redirect_uri')]).toEqual(['https://accounts.google.com', 'openid email https://www.googleapis.com/auth/gmail.send', 'https://journal.test/editor/settings/mail/return'])
+    const back = `/editor/settings/mail/return?code=abc&state=${to.searchParams.get('state')}`
+    await chief.get('/editor/settings/mail/return?code=abc&state=wrong', 403)
+    await new Client().get('/editor/settings/mail/connect', 302)
+    account = 'someone@gmail.com'
+    await chief.get(back, 400)
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM mailbox').first('n')).toBe(0)
+    account = 'journal@pakanthro.org'
+    await chief.get(back, 302)
+    const box = await env.DB.prepare('SELECT address, token FROM mailbox').first<{ address: string; token: string }>()
+    expect(box!.address).toBe('journal@pakanthro.org')
+    expect(box!.token).not.toContain('refresh-me')
+    expect(await chief.get('/editor/settings')).toContain('connected on')
+  })
   it('sends once, forgets the text, and retries failures later', async () => {
     await env.DB.prepare('DELETE FROM outbox').run()
-    await new Client().post('/forgot', { email: 'admin@example.org' })
-    const sent: { to: string[]; from: string }[] = []
-    const ready = { ...env, MAIL_FROM: 'journal@example.org', RESEND_API_KEY: 'test' }
-    const answer = (reply: (m: { to: string[]; from: string }) => Response) => vi.stubGlobal('fetch', async (url: string, init: { body: string }) => { expect(url).toBe('https://api.resend.com/emails'); return reply(JSON.parse(init.body)) })
-    answer(() => new Response('limit', { status: 429 }))
-    await deliver(ready)
-    expect(await env.DB.prepare('SELECT attempts, next_at > created_at AS later FROM outbox').first()).toEqual({ attempts: 0, later: 1 })
-    await env.DB.prepare("UPDATE outbox SET next_at = '2000'").run()
-    answer(() => new Response('E_DOWN', { status: 500 }))
-    await deliver(ready)
-    expect(await env.DB.prepare('SELECT attempts, last_error, next_at > created_at AS later FROM outbox').first()).toEqual({ attempts: 1, last_error: 'Error: 500 E_DOWN', later: 1 })
-    answer((m) => { sent.push(m); return Response.json({ id: '1' }) })
-    await deliver(ready)
-    expect(sent).toHaveLength(0)
-    await env.DB.prepare("UPDATE outbox SET next_at = '2000'").run()
-    await Promise.all([deliver(ready), deliver(ready)])
-    vi.unstubAllGlobals()
-    expect(sent.map((m) => m.to)).toEqual([['admin@example.org']])
-    expect(sent[0]!.from).toMatch(/^"[^"]+" <journal@example\.org>$/)
-    expect(await env.DB.prepare('SELECT body FROM outbox').first('body')).toBe('')
+    await env.DB.prepare("INSERT INTO outbox (recipient, subject, body, created_at, next_at) VALUES ('reader@example.org', 'Review due: گھریلو معیشت اور موسمی ہجرت پر ایک طویل عنوان', 'سلام https://journal.test/x', '2026', '2000')").run()
+    const again = () => env.DB.prepare("UPDATE outbox SET next_at = '2000'").run()
+    reply = () => Response.json({ error: { message: 'Limit' } }, { status: 429 })
+    await deliver(env)
+    expect(await env.DB.prepare('SELECT attempts, next_at > created_at AS later, (SELECT last_error FROM mailbox) AS problem FROM outbox').first()).toEqual({ attempts: 0, later: 1, problem: 'Google: Limit' })
+    expect(await chief.get('/editor')).toContain('Email has stopped: Google: Limit')
+    await again()
+    reply = () => Response.json({ error: { message: 'Down' } }, { status: 500 })
+    await deliver(env)
+    expect(await env.DB.prepare('SELECT attempts, last_error FROM outbox').first()).toEqual({ attempts: 1, last_error: 'Error: 500 Down' })
+    calls.length = 0
+    reply = () => Response.json({ id: '1' })
+    await deliver(env)
+    expect(messages()).toHaveLength(0)
+    await again()
+    await Promise.all([deliver(env), deliver(env)])
+    expect(messages()).toHaveLength(1)
+    const [head = '', body = ''] = messages()[0]!.split('\r\n\r\n')
+    expect(head).toContain('To: <reader@example.org>')
+    expect(head).toMatch(/^From: ".+" <journal@pakanthro\.org>/)
+    expect(Buffer.from(body, 'base64').toString()).toBe('سلام https://journal.test/x')
+    const subject = /Subject: ((?:.|\r\n )*?)\r\nMIME/.exec(head)![1]!
+    expect(subject.split('\r\n ').every((x) => x.length <= 75)).toBe(true)
+    expect(subject.split('\r\n ').map((x) => Buffer.from(x.slice(10, -2), 'base64').toString()).join('')).toBe('Review due: گھریلو معیشت اور موسمی ہجرت پر ایک طویل عنوان')
+    expect(await env.DB.prepare('SELECT body, (SELECT last_error FROM mailbox) AS problem FROM outbox').first()).toEqual({ body: '', problem: '' })
+  })
+  it('does not let a line break add a header', () => { expect(header('Hello\r\nBcc: x@example.org')).toBe('Hello Bcc: x@example.org') })
+  it('disconnects and cancels the permission', async () => {
+    await chief.post('/editor/settings/mail/disconnect')
+    expect(calls.find((x) => x.url.endsWith('/revoke'))?.body).toBe('token=refresh-me')
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM mailbox').first('n')).toBe(0)
   })
 })

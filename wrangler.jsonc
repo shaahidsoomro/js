@@ -14,10 +14,10 @@
   "kv_namespaces": [{ "binding": "FILES", "id": "3dfa28f429de4d79b0399f6d19fea500" }],
   "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],
   "vars": {
-    // Sender on a domain verified in Resend
+    // Sender: the connected Google mailbox, or an address it may send as
     "MAIL_FROM": "journal@pakanthro.org"
   }
-  // Secret for email: RESEND_API_KEY. While it is missing, mail waits in the queue.
+  // Secrets for email: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Then connect the mailbox in Settings.
   // Secrets for the Crossref plugin: CROSSREF_USER and CROSSREF_PASSWORD
   // Secret, needed once to create the first administrator: npx wrangler secret put SETUP_TOKEN
 }
