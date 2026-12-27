@@ -165,10 +165,10 @@ describe('mail', () => {
     await again()
     await Promise.all([deliver(env), deliver(env)])
     expect(messages()).toHaveLength(1)
-    const [head = '', body = ''] = messages()[0]!.split('\r\n\r\n')
+    const [head = '', , body = ''] = messages()[0]!.split('\r\n\r\n')
     expect(head).toContain('To: <reader@example.org>')
     expect(head).toMatch(/^From: ".+" <journal@pakanthro\.org>/)
-    expect(Buffer.from(body, 'base64').toString()).toBe('سلام https://journal.test/x')
+    expect(Buffer.from(body.split('\r\n--')[0]!, 'base64').toString()).toMatch(/^سلام https:\/\/journal\.test\/x\n\n--\n/)
     const subject = /Subject: ((?:.|\r\n )*?)\r\nMIME/.exec(head)![1]!
     expect(subject.split('\r\n ').every((x) => x.length <= 75)).toBe(true)
     expect(subject.split('\r\n ').map((x) => Buffer.from(x.slice(10, -2), 'base64').toString()).join('')).toBe('Review due: گھریلو معیشت اور موسمی ہجرت پر ایک طویل عنوان')

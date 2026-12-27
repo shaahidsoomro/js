@@ -25,6 +25,12 @@ app.use(async (c, next) => {
   await next()
   // Browsers show a PDF in a built-in viewer, which a page policy can block
   if (c.res.headers.get('content-type') === 'application/pdf') c.res.headers.delete('content-security-policy')
+  if (c.get('email')) {
+    // An email carries its own style sheet, and is shown only inside the Emails page
+    c.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'; sandbox")
+    c.header('x-frame-options', 'SAMEORIGIN')
+    return
+  }
   const policy = c.res.headers.get('content-security-policy')
   const extra = c.get('settings') ? active(c.get('settings')).flatMap((p) => (p.csp ? [p.csp] : [])) : []
   if (policy && extra.length) c.header('content-security-policy', `${policy}; script-src 'self' ${extra.map((x) => x.script ?? '').join(' ')}; connect-src 'self' ${extra.map((x) => x.connect ?? '').join(' ')}`)

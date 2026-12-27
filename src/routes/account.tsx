@@ -24,7 +24,7 @@ account.post('/login', async (c) => {
   if (!user || !right || user.disabled) throw new UserError('The email or password is not correct.')
   if (!user.verified_at) {
     const token = await issueToken(c.env.DB, user.id, 'verify', 2)
-    await mail(c.env.DB, user.email, 'Confirm your email address', `Please confirm your email address:\n\n${origin(c)}/verify?token=${token}\n\nThe link works for two days.`).run()
+    await mail(c.env.DB, user, 'verify', {}, `${origin(c)}/verify?token=${token}`).run()
     throw new UserError('Please confirm your email address first. We have sent you a new link.', 403)
   }
   await signIn(c, user.id)
@@ -52,9 +52,10 @@ account.post('/register', async (c) => {
   // The same answer either way, so the form does not reveal who has an account
   if (created) {
     const token = await issueToken(c.env.DB, created.id, 'verify', 2)
-    await mail(c.env.DB, address, 'Confirm your email address', `Dear ${values[0]} ${values[1]},\n\nPlease confirm your email address to finish creating your account:\n\n${origin(c)}/verify?token=${token}\n\nThe link works for two days. If you did not ask for an account, ignore this message.`).run()
+    await mail(c.env.DB, { email: address, given_name: values[0]!, family_name: values[1]! }, 'verify', {}, `${origin(c)}/verify?token=${token}`).run()
   } else {
-    await mail(c.env.DB, address, 'You already have an account', `Someone tried to create an account with this address, but you already have one.\n\nSign in: ${origin(c)}/login\nReset your password: ${origin(c)}/forgot`).run()
+    const holder = await one<User>(c.env.DB, 'SELECT * FROM users WHERE email = ?', address)
+    if (holder) await mail(c.env.DB, holder, 'exists', {}, `${origin(c)}/login`).run()
   }
   return c.redirect('/check-email', 303)
 })
@@ -73,7 +74,7 @@ account.post('/forgot', async (c) => {
   const user = await one<User>(c.env.DB, 'SELECT * FROM users WHERE email = ? AND disabled = 0', text(await readForm(c), 'email', 'Email'))
   if (user) {
     const token = await issueToken(c.env.DB, user.id, 'password', 1 / 12)
-    await mail(c.env.DB, user.email, 'Reset your password', `Choose a new password here:\n\n${origin(c)}/reset?token=${token}\n\nThe link works for two hours. If you did not ask for this, ignore this message.`).run()
+    await mail(c.env.DB, user, 'password', {}, `${origin(c)}/reset?token=${token}`).run()
   }
   return c.redirect('/check-email', 303)
 })

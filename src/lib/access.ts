@@ -3,6 +3,7 @@ import { me } from './auth'
 import { all, one } from './db'
 import { id } from './form'
 import { mail } from './mail'
+import type { MessageKey } from './messages'
 
 export const origin = (c: C) => c.get('settings').site_url?.replace(/\/+$/, '') || new URL(c.req.url).origin
 export const isEditor = (u: User) => !!(u.is_editor || u.is_admin)
@@ -25,7 +26,7 @@ export async function own(c: C) {
   return s
 }
 /** Mail for every editor who is not an author of the submission. */
-export async function mailEditors(c: C, s: Pick<Submission, 'id' | 'submitter_id'>, subject: string, body: string) {
+export async function mailEditors(c: C, s: Pick<Submission, 'id' | 'submitter_id'>, key: MessageKey, details: Record<string, string>) {
   const editors = await all<User>(c.env.DB, 'SELECT * FROM users u WHERE is_editor = 1 AND disabled = 0 AND id <> ? AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = ? AND a.email = u.email)', s.submitter_id, s.id)
-  return editors.map((e) => mail(c.env.DB, e.email, subject, `${body}\n\n${origin(c)}/editor/submissions/${s.id}`))
+  return editors.map((e) => mail(c.env.DB, e, key, details, `${origin(c)}/editor/submissions/${s.id}`))
 }

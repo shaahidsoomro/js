@@ -9,7 +9,7 @@ import { countUse, homeMetrics, niceMaximum } from '../lib/metrics'
 import { lang, t } from '../lib/i18n'
 import { active } from '../plugins'
 import { fill, links, list, markup, number, plain } from '../lib/text'
-import { ArticleCard, Field, Page, pageTitle, When, names, origin } from '../views/ui'
+import { ArticleCard, Field, Mark, Page, pageTitle, When, names, origin } from '../views/ui'
 
 interface Announcement { id: number; title: string; body: string; published_at: string }
 
@@ -57,7 +57,7 @@ publicRoutes.get('/', async (c) => {
           <span class="label">{issue ? t('Current issue') : t('First issue')}</span>
           <div class="cover" aria-hidden="true">
             {s.issn_online && <span class="mono">{t('e-ISSN')}{' '}{s.issn_online}</span>}
-            <strong lang="en">{s.name}</strong><small>{issue ? issueName(issue) : s.publisher}</small>
+            <strong lang="en">{s.name}</strong><Mark /><small>{issue ? issueName(issue) : s.publisher}</small>
           </div>
           {issue ? <><h2>{issueName(issue)}</h2><p>{t('Published')}{' '}<When at={issue.published_at!} /></p><a class="button" href={`/issues/${issue.id}`}>{t('Table of contents')}</a></>
             : <><h2>{t('In preparation')}</h2><p>{t('Articles will appear here when the first issue is published.')}</p></>}

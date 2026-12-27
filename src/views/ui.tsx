@@ -11,11 +11,15 @@ export { origin } from '../lib/access'
 
 const NOTICES: Record<string, string> = {
   mailbox: 'The mailbox is connected. Waiting email is sent within a few minutes.', testmail: 'The test email is on its way. If it does not arrive within a few minutes, see Email below.',
+  example: 'An example is on its way to your address.',
   saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
   accepted: 'Thank you for agreeing to review. The manuscript is available below.', declined: 'Thank you for letting us know.', reviewed: 'Thank you. Your review has been sent to the editor.',
   invited: 'The invitation is on its way.', decided: 'The decision is recorded and the author will be notified.', cancelled: 'The review has been cancelled.', scheduled: 'The article is scheduled.',
   published: 'The issue is published.', live: 'The article is published.', stagesent: 'Thank you. The file or answer has been sent.', paymentsent: 'Thank you. The editorial office will check this and reply by email.', queued: 'The DOI is waiting to be registered.', verified: 'Your email address is confirmed. You can now sign in.', password: 'Your password is changed. Please sign in.', welcome: 'You are the first administrator. Please complete the journal settings.',
 }
+
+/** The figures and the river from the Association's logo. */
+export const Mark = () => <svg class="mark" aria-hidden="true"><use href="/brand.svg#mark" /></svg>
 
 const Switches = () => (
   <>
@@ -85,7 +89,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
           </div></div>
           <div class="masthead"><div class="wrap">
             <a class="brand" href="/">
-              <span class="monogram" aria-hidden="true">{(s.acronym || s.name || 'J')[0]}</span>
+              <Mark />
               <span class="brand-text" lang="en"><strong>{s.acronym}</strong><span>{s.name}</span></span>
             </a>
             <button type="button" class="nav-toggle button" aria-expanded="false" aria-controls="nav">{t('Menu')}</button>
@@ -104,6 +108,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
         <footer class="footer"><div class="wrap">
           <div class="footer-grid">
             <div>
+              <svg class="logo" role="img" aria-label="Pakistan Anthropological Association"><use href="/brand.svg#logo" /></svg>
               <h2 lang="en">{s.name}</h2>
               <p>{t('Published by')}{' '}<a href={safeUrl(s.publisher_url ?? '') ?? '/'}>{s.publisher}</a></p>
               {plugins.map((p) => p.footer?.(s))}

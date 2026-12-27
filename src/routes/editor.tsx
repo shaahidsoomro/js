@@ -7,8 +7,10 @@ import { all, authorsOf, commit, inDays, issueName, logEvent, move, now, one, re
 import { storeFile } from '../lib/files'
 import { email, id, integer, readForm, text, webUrl } from '../lib/form'
 import { connect, consentUrl, disconnect, mailbox } from '../lib/gmail'
-import { mail } from '../lib/mail'
-import { day, list } from '../lib/text'
+import { mail, nameOf, wordings } from '../lib/mail'
+import { compose, DETAILS, detailsOf, examples, isMessage, type MessageKey, MESSAGES, PLACEHOLDER, type Wording } from '../lib/messages'
+import { LOGO } from '../lib/logo'
+import { day, list, mailDate } from '../lib/text'
 import { Check, Field, names, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
 import { Files, readSubmission, saveAuthors, SubmissionFields } from '../views/submission'
 import { active, PLUGINS } from '../plugins'
@@ -18,10 +20,10 @@ import { RECOMMENDATIONS } from './workspace'
 export const editor = new Hono<App>()
 editor.use('/editor', editorOnly)
 editor.use('/editor/*', editorOnly)
-for (const p of ['/editor/settings', '/editor/settings/*', '/editor/plugins', '/editor/plugins/*', '/editor/users', '/editor/users/*']) editor.use(p, adminOnly)
+for (const p of ['/editor/emails', '/editor/emails/*', '/editor/settings', '/editor/settings/*', '/editor/plugins', '/editor/plugins/*', '/editor/users', '/editor/users/*']) editor.use(p, adminOnly)
 
 const Office: FC<PropsWithChildren<{ c: C; title: string }>> = ({ c, title, children }) => {
-  const tabs: [string, string][] = [['/editor', 'Submissions'], ['/editor/issues', 'Issues'], ['/editor/content', 'Content'], ...(me(c).is_admin ? [['/editor/users', 'People'], ['/editor/plugins', 'Plugins'], ['/editor/settings', 'Settings']] as [string, string][] : [])]
+  const tabs: [string, string][] = [['/editor', 'Submissions'], ['/editor/issues', 'Issues'], ['/editor/content', 'Content'], ...(me(c).is_admin ? [['/editor/users', 'People'], ['/editor/emails', 'Emails'], ['/editor/plugins', 'Plugins'], ['/editor/settings', 'Settings']] as [string, string][] : [])]
   const current = tabs.findLast(([p]) => c.req.path === p || c.req.path.startsWith(`${p}/`))?.[0]
   return <Page c={c} title={title}><nav class="tabs" aria-label="Editorial office">{tabs.map(([p, l]) => <a href={p} aria-current={p === current ? 'page' : undefined}>{l}</a>)}</nav>{children}</Page>
 }
@@ -73,7 +75,7 @@ editor.get('/editor/submissions/:id', async (c) => {
   const completed = new Set(reviews.filter((r) => r.status === 'completed').map((r) => r.reviewer_id)).size
   const production = ['accepted', 'scheduled', 'published'].includes(s.status)
   return c.html(<Office c={c} title={s.title}>
-    <div class="page-head"><div><h1>{s.title}</h1><p class="muted">Submission {s.id} · {section?.title} · round {s.round} · received <When at={s.submitted_at} /></p></div><StatusTag status={s.status} /></div>
+    <div class="page-head"><div><h1 dir="auto">{s.title}</h1><p class="muted">Submission {s.id} · {section?.title} · round {s.round} · received <When at={s.submitted_at} /></p></div><StatusTag status={s.status} /></div>
     <div class="columns"><div class="stack">
       <section class="panel"><h2>Reviews</h2>
         {reviews.length ? <ul class="entries bare">{reviews.map((r) => <li>
@@ -140,22 +142,23 @@ editor.post('/editor/submissions/:id/invite', async (c) => {
     if (await isAuthor(db, { id: 0, email: address }, s)) throw new UserError('This person is an author of the submission.')
     await run(db, 'INSERT INTO users (email, given_name, family_name, is_reviewer, created_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT (email) DO UPDATE SET is_reviewer = 1', address, ...person, now())
     reviewer = await one<User>(db, 'SELECT * FROM users WHERE email = ? AND disabled = 0', address)
-    if (reviewer && !reviewer.verified_at) link = `\n\nFirst choose a password for your new account:\n${origin(c)}/reset?token=${await issueToken(db, reviewer.id, 'password', Math.min(days, 30))}`
+    if (reviewer && !reviewer.verified_at) link = `${origin(c)}/reset?token=${await issueToken(db, reviewer.id, 'password', Math.min(days, 30))}`
   }
   if (!reviewer) throw new UserError('This person cannot review at the moment.')
   if (await isAuthor(db, reviewer, s)) throw new UserError('This person is an author of the submission.')
   const review = await one<{ id: number }>(db, 'INSERT INTO reviews (submission_id, reviewer_id, round, due_at, invited_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id', s.id, reviewer.id, s.round, inDays(days), now())
   if (!review) throw new UserError('This person has already been invited for this round.', 409)
   await commit(db, [move(db, s.id, ['submitted', 'in_review'], 'in_review'), logEvent(db, s.id, me(c).id, `Reviewer invited: ${reviewer.given_name} ${reviewer.family_name}`),
-    mail(db, reviewer.email, `Invitation to review: ${s.title}`, `Dear ${reviewer.given_name} ${reviewer.family_name},\n\n${c.get('settings').name} invites you to review the manuscript "${s.title}". The review would be due by ${day(inDays(days))}.\n\nAbstract:\n${s.abstract}${link}\n\nPlease accept or decline here:\n${origin(c)}/reviews/${review.id}`)])
+    mail(db, reviewer, 'invitation', { title: s.title, due: mailDate(inDays(days)), abstract: s.abstract, password_link: link }, `${origin(c)}/reviews/${review.id}`)])
   return back(c, s, 'invited')
 })
 editor.post('/editor/submissions/:id/reviews/:review/cancel', async (c) => {
   const s = await handled(c)
   const db = c.env.DB
-  const r = await one<{ email: string }>(db, "UPDATE reviews SET status = 'cancelled' WHERE id = ? AND submission_id = ? AND status IN ('invited', 'accepted') RETURNING (SELECT email FROM users WHERE id = reviewer_id) AS email", id(c, 'review'), s.id)
+  const r = await one<{ reviewer_id: number }>(db, "UPDATE reviews SET status = 'cancelled' WHERE id = ? AND submission_id = ? AND status IN ('invited', 'accepted') RETURNING reviewer_id", id(c, 'review'), s.id)
   if (!r) throw new UserError('This review is no longer open.', 409)
-  await db.batch([logEvent(db, s.id, me(c).id, 'Review cancelled'), mail(db, r.email, `Review no longer needed: ${s.title}`, `Your review of "${s.title}" is no longer needed. Thank you for your help.`)])
+  const reviewer = (await one<User>(db, 'SELECT * FROM users WHERE id = ?', r.reviewer_id))!
+  await db.batch([logEvent(db, s.id, me(c).id, 'Review cancelled'), mail(db, reviewer, 'review_cancelled', { title: s.title })])
   return back(c, s, 'cancelled')
 })
 
@@ -167,12 +170,12 @@ editor.post('/editor/submissions/:id/decide', async (c) => {
   const to = ({ accept: 'accepted', revisions: 'revisions', decline: 'declined' } as Record<string, Status>)[decision]
   if (!to) throw new UserError('Please choose a decision.')
   const message = text(f, 'message', 'Message to the author', { max: 20000 })
-  const [submitter, open] = await Promise.all([one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id), all<{ email: string }>(db, "SELECT u.email FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? AND r.status IN ('invited', 'accepted')", s.id)])
+  const [submitter, open] = await Promise.all([one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id), all<User>(db, "SELECT u.* FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? AND r.status IN ('invited', 'accepted')", s.id)])
   await commit(db, [
     move(db, s.id, ['submitted', 'in_review'], to), ...(to === 'accepted' ? [db.prepare("UPDATE submissions SET stage = 'copyediting' WHERE id = ?").bind(s.id)] : []), db.prepare('INSERT INTO decisions (submission_id, round, editor_id, decision, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(s.id, s.round, me(c).id, decision, message, now()),
     db.prepare("UPDATE reviews SET status = 'cancelled' WHERE submission_id = ? AND status IN ('invited', 'accepted')").bind(s.id), logEvent(db, s.id, me(c).id, `Decision: ${STATUS[to][0]}`),
-    mail(db, submitter!.email, `Decision on your submission: ${s.title}`, `Dear ${submitter!.given_name} ${submitter!.family_name},\n\nThe editor has made a decision on "${s.title}": ${STATUS[to][0].toLowerCase()}.\n\n${message}\n\nRead the reviewers' comments here:\n${origin(c)}/submissions/${s.id}`),
-    ...open.map((r) => mail(db, r.email, `Review no longer needed: ${s.title}`, `The editor has made a decision on "${s.title}", so your review is no longer needed. Thank you for your help.`)),
+    mail(db, submitter!, 'decision', { title: s.title, decision: STATUS[to][0].toLowerCase(), message }, `${origin(c)}/submissions/${s.id}`),
+    ...open.map((r) => mail(db, r, 'review_closed', { title: s.title })),
     ...(to === 'accepted' ? active(c.get('settings')).flatMap((p) => p.accepted?.(c, s, submitter!) ?? []) : []),
   ])
   return back(c, s, 'decided')
@@ -212,7 +215,7 @@ editor.post('/editor/submissions/:id/production', async (c) => {
     move(db, s.id, [s.status], to), db.prepare('UPDATE submissions SET issue_id = ?, pages = ?, doi = ?, published_at = CASE WHEN ? THEN ? ELSE published_at END WHERE id = ?').bind(issue?.id ?? null, pages, doi, goesLive ? 1 : 0, now(), s.id), ...file,
     ...active(c.get('settings')).flatMap((p) => (goesLive ? p.published?.(c, [{ id: s.id, volume: issue!.volume, number: issue!.number, year: issue!.year }]) : s.status === 'published' ? p.changed?.(c, s.id) : []) ?? []),
     logEvent(db, s.id, me(c).id, goesLive ? 'Published' : issue ? `Publication details saved: ${issueName(issue)}` : 'Publication details saved'), ...await reindex(db, [s.id]),
-    ...(submitter ? [mail(db, submitter.email, `Published: ${s.title}`, `Dear ${submitter.given_name} ${submitter.family_name},\n\nYour article "${s.title}" is now published:\n\n${origin(c)}/article/${s.id}`)] : []),
+    ...(submitter ? [mail(db, submitter, 'published', { title: s.title, issue: issueName(issue!) }, `${origin(c)}/article/${s.id}`)] : []),
   ])
   return back(c, s, goesLive ? 'live' : to === 'scheduled' ? 'scheduled' : 'saved')
 })
@@ -256,13 +259,13 @@ editor.post('/editor/issues/:id', async (c) => {
 editor.post('/editor/issues/:id/publish', async (c) => {
   const i = await issueOf(c)
   const db = c.env.DB
-  const items = await all<Submission & { email: string }>(db, "SELECT s.*, u.email FROM submissions s JOIN users u ON u.id = s.submitter_id WHERE s.issue_id = ? AND s.status = 'scheduled'", i.id)
+  const items = await all<Submission & Pick<User, 'email' | 'given_name' | 'family_name'>>(db, "SELECT s.*, u.email, u.given_name, u.family_name FROM submissions s JOIN users u ON u.id = s.submitter_id WHERE s.issue_id = ? AND s.status = 'scheduled'", i.id)
   if (!items.length) throw new UserError('This issue has no scheduled articles.')
   await clearToPublish(c, items)
   if (!(await run(db, 'UPDATE issues SET published_at = ? WHERE id = ? AND published_at IS NULL', now(), i.id))) throw new UserError('This issue is already published.', 409)
   try {
     await commit(db, [...items.flatMap((s) => [move(db, s.id, ['scheduled'], 'published'), db.prepare('UPDATE submissions SET published_at = ? WHERE id = ?').bind(now(), s.id), logEvent(db, s.id, me(c).id, 'Published'),
-      mail(db, s.email, `Published: ${s.title}`, `Your article "${s.title}" is now published in ${issueName(i)}:\n\n${origin(c)}/article/${s.id}`)]), ...active(c.get('settings')).flatMap((p) => p.published?.(c, items.map((s) => ({ id: s.id, volume: i.volume, number: i.number, year: i.year }))) ?? []), ...await reindex(db, items.map((s) => s.id))])
+      mail(db, s, 'published', { title: s.title, issue: issueName(i) }, `${origin(c)}/article/${s.id}`)]), ...active(c.get('settings')).flatMap((p) => p.published?.(c, items.map((s) => ({ id: s.id, volume: i.volume, number: i.number, year: i.year }))) ?? []), ...await reindex(db, items.map((s) => s.id))])
   } catch (e) {
     await run(db, 'UPDATE issues SET published_at = NULL WHERE id = ?', i.id)
     throw e
@@ -328,7 +331,7 @@ editor.post('/editor/users', async (c) => {
   const address = email(text(f, 'email', 'Email'))
   const u = await one<{ id: number }>(c.env.DB, 'INSERT INTO users (email, given_name, family_name, is_admin, is_editor, is_reviewer, is_copyeditor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING RETURNING id', address, text(f, 'given_name', 'Given name', { max: 100 }), text(f, 'family_name', 'Family name', { max: 100 }), ...ROLES.map(([k]) => (f[k] === '1' ? 1 : 0)), now())
   if (!u) throw new UserError('Someone with this email already has an account.', 409)
-  await mail(c.env.DB, address, `Your account at ${c.get('settings').name}`, `An account has been created for you. Choose a password here:\n\n${origin(c)}/reset?token=${await issueToken(c.env.DB, u.id, 'password', 7)}\n\nThe link works for seven days.`).run()
+  await mail(c.env.DB, { email: address, given_name: text(f, 'given_name', 'Given name'), family_name: text(f, 'family_name', 'Family name', { optional: true }) }, 'account', {}, `${origin(c)}/reset?token=${await issueToken(c.env.DB, u.id, 'password', 7)}`).run()
   return c.redirect(`/editor/users/${u.id}?ok=saved`, 303)
 })
 const userOf = async (c: C) => { const u = await one<User>(c.env.DB, 'SELECT * FROM users WHERE id = ?', id(c)); if (!u) throw new UserError('This person was not found.', 404); return u }
@@ -395,6 +398,63 @@ const SETTINGS: { key: string; label: string; hint?: string; rows?: number; requ
   { key: 'indexing', label: 'Indexed and archived in', rows: 3, hint: 'One per line: Name | https://address. List a service only once it has accepted the journal.' }, { key: 'author_links', label: 'Extra links for authors', rows: 3, hint: 'One per line: Name | https://address' },
   { key: 'review_days', label: 'Days to complete a review', required: true, check: (v) => String(integer(v, 'Days to complete a review', 3, 180)) }, { key: 'site_url', label: 'Public address of this site', check: (v) => webUrl(v).replace(/\/+$/, ''), hint: 'For example https://journal.example.org. Used in links, citations and email.' },
 ]
+// ---------- Emails ----------
+const messageOf = (c: C): MessageKey => { const key = c.req.param('key') ?? ''; if (!isMessage(key)) throw new UserError('This message was not found.', 404); return key }
+async function readWording(c: C, key: MessageKey): Promise<Wording> {
+  const f = await readForm(c)
+  const w = { subject: text(f, 'subject', 'Subject', { max: 200 }), body: text(f, 'body', 'Text', { max: 10000 }), button: MESSAGES[key].button && text(f, 'button', 'Button', { max: 60 }) }
+  const known: string[] = detailsOf(key)
+  const unknown = [...`${w.subject} ${w.body} ${w.button}`.matchAll(PLACEHOLDER)].find((m) => !known.includes(m[1]!))
+  if (unknown) throw new UserError(`This message cannot use ${unknown[0]}. The details it can use are listed below the form.`)
+  if (/\{\w+\}/.test(w.button)) throw new UserError('The button cannot use details in curly brackets.')
+  const missing = MESSAGES[key].needs?.find((d) => !w.body.includes(`{${d}}`))
+  if (missing) throw new UserError(`Please keep {${missing}} in the text. Without it the message leaves out something the person needs.`)
+  return w
+}
+const showMessage = (c: C, key: MessageKey, w: Wording) => {
+  c.set('email', true)
+  return c.html(compose(w, { ...examples(key), link: MESSAGES[key].button ? `${origin(c)}/example` : '' }, c.get('settings'), `data:image/png;base64,${LOGO}`).html)
+}
+editor.get('/editor/emails', async (c) => {
+  const [wording, changed] = await Promise.all([wordings(c.env.DB), all<{ key: string }>(c.env.DB, 'SELECT key FROM messages')])
+  const keys = Object.keys(MESSAGES) as MessageKey[]
+  return c.html(<Office c={c} title="Emails"><div class="page-head"><div><h1>Emails</h1><p class="muted">Every message the journal sends, in the Association's design. Open one to see it or change its wording.</p></div></div>
+    {[...new Set(keys.map((k) => MESSAGES[k].group))].map((group) => <section class="panel"><h2>{group === 'Accounts' ? group : `To ${group.toLowerCase()}`}</h2><ul class="bare entries">
+      {keys.filter((k) => MESSAGES[k].group === group).map((k) => <li><h3><a class="title-link" href={`/editor/emails/${k}`}>{MESSAGES[k].name}</a> {changed.some((x) => x.key === k) && <span class="status act">Changed</span>}</h3><p class="muted">{wording(k).subject}</p></li>)}</ul></section>)}</Office>)
+})
+editor.get('/editor/emails/:key', async (c) => {
+  const key = messageOf(c)
+  const w = (await wordings(c.env.DB))(key)
+  const changed = await one(c.env.DB, 'SELECT 1 FROM messages WHERE key = ?', key)
+  return c.html(<Office c={c} title={MESSAGES[key].name}><nav class="crumbs" aria-label="Breadcrumb"><a href="/editor/emails">Emails</a></nav><div class="page-head"><h1>{MESSAGES[key].name}</h1></div>
+    <div class="mail-editor"><div>
+      <form method="post" class="panel fields"><Field label="Subject" name="subject" value={w.subject} max={200} /><Field label="Text" name="body" value={w.body} rows={14} max={10000} hint="Leave an empty line between paragraphs. A paragraph is left out when all its details are empty." />
+        {MESSAGES[key].button && <Field label="Button" name="button" value={w.button} max={60} hint="The button always opens the right page for the person." />}
+        <div class="row"><button class="button">Save</button><button class="button quiet" formaction={`/editor/emails/${key}/preview`} formtarget="preview">Preview changes</button></div></form>
+      <section class="panel"><h2>Details you can use</h2><p>Write a detail in curly brackets, and each message shows the right one.</p><dl class="details">{detailsOf(key).map((d) => <div><dt class="mono">{`{${d}}`}</dt><dd>{DETAILS[d][0]}{(MESSAGES[key].needs as string[] | undefined)?.includes(d) && <strong> (must stay)</strong>}</dd></div>)}</dl></section>
+      <div class="row space"><form method="post" action={`/editor/emails/${key}/example`}><button class="button quiet">Send me an example</button></form>{changed && <form method="post" action={`/editor/emails/${key}/restore`} data-confirm="Restore the original wording? Your changes will be lost."><button class="button danger">Restore the original</button></form>}</div>
+    </div><iframe class="mail-preview" name="preview" title="Preview with example details" src={`/editor/emails/${key}/preview`}></iframe></div></Office>)
+})
+editor.get('/editor/emails/:key/preview', async (c) => { const key = messageOf(c); return showMessage(c, key, (await wordings(c.env.DB))(key)) })
+editor.post('/editor/emails/:key/preview', async (c) => { const key = messageOf(c); return showMessage(c, key, await readWording(c, key)) })
+editor.post('/editor/emails/:key/example', async (c) => {
+  const key = messageOf(c)
+  await mail(c.env.DB, me(c), key, { ...examples(key), name: nameOf(me(c)) }, MESSAGES[key].button ? origin(c) : '').run()
+  return c.redirect(`/editor/emails/${key}?ok=example`, 303)
+})
+editor.post('/editor/emails/:key/restore', async (c) => {
+  const key = messageOf(c)
+  await run(c.env.DB, 'DELETE FROM messages WHERE key = ?', key)
+  return c.redirect(`/editor/emails/${key}?ok=saved`, 303)
+})
+editor.post('/editor/emails/:key', async (c) => {
+  const key = messageOf(c)
+  const w = await readWording(c, key)
+  await run(c.env.DB, 'INSERT INTO messages (key, subject, body, button, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET subject = excluded.subject, body = excluded.body, button = excluded.button, updated_at = excluded.updated_at', key, w.subject, w.body, w.button, now())
+  return c.redirect(`/editor/emails/${key}?ok=saved`, 303)
+})
+
+// ---------- Settings ----------
 const mailReturn = (c: C) => `${origin(c)}/editor/settings/mail/return`
 editor.get('/editor/settings', async (c) => {
   const s: Settings = c.get('settings')
@@ -430,7 +490,7 @@ editor.get('/editor/settings/mail/return', async (c) => {
 })
 editor.post('/editor/settings/mail/test', async (c) => {
   await run(c.env.DB, "UPDATE outbox SET next_at = ? WHERE sent_at IS NULL AND attempts = 0", now())
-  await mail(c.env.DB, me(c).email, 'Test email', 'This message shows that the journal website can send email.').run()
+  await mail(c.env.DB, me(c), 'test', {}, origin(c)).run()
   return c.redirect('/editor/settings?ok=testmail', 303)
 })
 editor.post('/editor/settings/mail/disconnect', async (c) => {

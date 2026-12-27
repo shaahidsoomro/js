@@ -20,7 +20,7 @@ export interface User {
 
 export type Settings = Record<string, string>
 export interface PageLink { slug: string; title: string; title_ur: string }
-export type App = { Bindings: Env; Variables: { user: User | null; settings: Settings; pages: PageLink[] } }
+export type App = { Bindings: Env; Variables: { user: User | null; settings: Settings; pages: PageLink[]; /** The answer is an email to show in a frame. */ email?: boolean } }
 export type C = Context<App>
 
 export type Status = 'submitted' | 'in_review' | 'revisions' | 'accepted' | 'scheduled' | 'published' | 'declined' | 'withdrawn'

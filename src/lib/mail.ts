@@ -1,32 +1,46 @@
 import type { Env } from '../types'
 import { all, now, run } from './db'
 import { accessToken, mailbox, MailboxError, send } from './gmail'
+import { compose, isMessage, type MessageKey, MESSAGES, subjectOf, type Wording } from './messages'
 
 const MAX_ATTEMPTS = 6
 
-/** A statement that queues one message. Batch it with the change it announces. */
-export const mail = (db: D1Database, to: string, subject: string, body: string) =>
-  db.prepare('INSERT INTO outbox (recipient, subject, body, created_at, next_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(to, subject.replace(/\s+/g, ' ').slice(0, 200), body, now(), now())
+type Person = { given_name: string; family_name: string }
+export const nameOf = (p: Person) => `${p.given_name} ${p.family_name}`.trim()
+/** A statement that queues one message, with the details its wording mentions and the page its button opens. Batch it with the change it announces. */
+export const mail = (db: D1Database, to: { email: string } & Person, key: MessageKey, details: Record<string, string>, link = '') => {
+  const values = { name: nameOf(to), ...details, link }
+  return db.prepare('INSERT INTO outbox (recipient, template, subject, body, created_at, next_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(to.email, key, subjectOf(MESSAGES[key].subject, values), JSON.stringify(values), now(), now())
+}
+/** The wording in use: an administrator's if there is one, otherwise the original. */
+export const wordings = async (db: D1Database) => {
+  const own = new Map((await all<Wording & { key: string }>(db, 'SELECT key, subject, body, button FROM messages')).map((m) => [m.key, m]))
+  return (key: MessageKey): Wording => own.get(key) ?? MESSAGES[key]
+}
 
 /** Send what is due from the connected Google mailbox. Failures are retried with growing delays. */
 export async function deliver(env: Env) {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return
   const box = await mailbox(env)
   if (!box) return
-  const names = await all<{ key: string; value: string }>(env.DB, "SELECT key, value FROM settings WHERE key IN ('name', 'contact_email')")
-  const setting = Object.fromEntries(names.map((n) => [n.key, n.value]))
   // Claiming a message moves its next attempt forward, so two runs cannot both send it
-  const due = await all<{ id: number; recipient: string; subject: string; body: string }>(env.DB, `
+  const due = await all<{ id: number; recipient: string; template: string; subject: string; body: string }>(env.DB, `
     UPDATE outbox SET attempts = attempts + 1, next_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || (5 * (1 << attempts)) || ' minutes')
     WHERE id IN (SELECT id FROM outbox WHERE sent_at IS NULL AND attempts < ? AND next_at <= ? ORDER BY id LIMIT 25)
-    RETURNING id, recipient, subject, body`, MAX_ATTEMPTS, now())
+    RETURNING id, recipient, template, subject, body`, MAX_ATTEMPTS, now())
   if (!due.length) return
+  const [settings, wording] = await Promise.all([
+    all<{ key: string; value: string }>(env.DB, "SELECT key, value FROM settings WHERE key IN ('name', 'acronym', 'publisher', 'address', 'phone', 'contact_email', 'site_url')"), wordings(env.DB),
+  ])
+  const sender = Object.fromEntries(settings.map((n) => [n.key, n.value]))
   let token = ''
   for (const [i, m] of due.entries()) {
     try {
       token ||= await accessToken(env, box)
-      await send(token, { from: env.MAIL_FROM, name: setting.name ?? 'Journal', to: m.recipient, replyTo: setting.contact_email, subject: m.subject, text: m.body })
+      // A message without a template holds its finished text
+      const content = isMessage(m.template) ? compose(wording(m.template), JSON.parse(m.body), sender) : compose({ subject: '', body: m.body, button: '' }, {}, sender)
+      await send(token, { from: env.MAIL_FROM, name: sender.name ?? 'Journal', to: m.recipient, replyTo: sender.contact_email, ...content, subject: content.subject || m.subject })
     } catch (e) {
       if (!(e instanceof MailboxError)) { await run(env.DB, 'UPDATE outbox SET last_error = ? WHERE id = ?', String(e).slice(0, 300), m.id); continue }
       // Not the messages' fault, so it does not use up their attempts

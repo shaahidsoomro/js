@@ -66,6 +66,18 @@ Administrators switch these on under **Editorial office > Plugins**.
 
 To write one, add a file to `src/plugins` that follows `Plugin` in `types.ts`, and list it in `index.ts`. A plugin can add pages, panels, settings and scheduled work, and react when an article is accepted, published or changed. Plugins are part of the deployed code: Cloudflare Workers cannot install one from a browser, and OJS plugins (PHP) do not run here.
 
+## Design
+
+The look follows the brand file of the Pakistan Anthropological Association. Colours, type and spacing are set once, at the top of `public/site.css`.
+
+- **Logo:** `public/brand.svg` holds the exact shapes, as the full horizontal logo and as the mark alone. Do not redraw or recolour them: black on light, white on black, and the water always river blue, except on a blue surface, where it is white. Leave clear space around the logo
+- **Colours:** black, white and river blue `#00c3f2`. Blue is too light to read as text on white, so links use the darker `#006c8a`
+- **Type:** Amatic SC, large, for short headings; Montserrat for everything else, including titles that authors write. The brand file names Gotham, which needs a paid web licence; Montserrat is the closest free typeface
+
+## Emails
+
+Every message is sent in the Association's design, with a plain-text copy. The logo travels inside the message, so nothing is loaded from a server and nobody is tracked. Under **Editorial office > Emails**, administrators can see each message, change its subject, text and button, send themselves an example, and restore the original. The original wording and the layout are in `src/lib/messages.ts`.
+
 ## Languages
 
 Readers, authors, reviewers and copyeditors can use the site in English or Urdu. Articles can be in either; Urdu articles also need an English title and abstract. Pages show their Urdu text when there is one, and otherwise the English with a note. The editorial office and all email are in English.

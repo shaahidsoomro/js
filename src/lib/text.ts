@@ -6,6 +6,8 @@ export const escape = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charC
 export const xml = (s: string) => escape(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ''))
 
 export const date = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+/** Mail is always in English, whatever language the page that sends it is in. */
+export const mailDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 export const day = (iso: string) => iso.slice(0, 10)
 export const number = (n: number) => n.toLocaleString('en-GB')
 export const list = (s: string, separator: RegExp = /[;,\n]/) => s.split(separator).map((x) => x.trim()).filter(Boolean)

@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { Plugin } from './types'
-import { type App, UserError } from '../types'
+import { type App, type User, UserError } from '../types'
 import { handled, mailEditors, origin, own } from '../lib/access'
 import { editorOnly, me, signedIn } from '../lib/auth'
 import { logEvent, now, one } from '../lib/db'
@@ -31,11 +31,11 @@ routes.post('/payments/:id', signedIn, async (c) => {
   const db = c.env.DB
   if (f.action === 'waiver') {
     const reason = text(f, 'reason', 'Reason', { max: 3000 })
-    await save(db, [set(db, s.id, ['due'], 'waiver_requested'), db.prepare('UPDATE payments SET reason = ? WHERE submission_id = ?').bind(reason, s.id), logEvent(db, s.id, me(c).id, 'Fee waiver requested'), ...await mailEditors(c, s, `Waiver requested: ${s.title}`, `The author of "${s.title}" has asked for a fee waiver.`)])
+    await save(db, [set(db, s.id, ['due'], 'waiver_requested'), db.prepare('UPDATE payments SET reason = ? WHERE submission_id = ?').bind(reason, s.id), logEvent(db, s.id, me(c).id, 'Fee waiver requested'), ...await mailEditors(c, s, 'waiver', { title: s.title })])
   } else {
     const reference = text(f, 'reference', 'Payment reference', { max: 100 })
     const file = f.file instanceof File && f.file.size ? (await (await storeFile(c, f.file, s.id, 'receipt', s.round)).run()).meta.last_row_id : null
-    await save(db, [set(db, s.id, ['due'], 'sent'), db.prepare('UPDATE payments SET reference = ?, file_id = ? WHERE submission_id = ?').bind(reference, file, s.id), logEvent(db, s.id, me(c).id, 'Payment reported'), ...await mailEditors(c, s, `Payment to check: ${s.title}`, `The author of "${s.title}" reports a payment with reference ${reference}. Please check it against the bank statement.`)])
+    await save(db, [set(db, s.id, ['due'], 'sent'), db.prepare('UPDATE payments SET reference = ?, file_id = ? WHERE submission_id = ?').bind(reference, file, s.id), logEvent(db, s.id, me(c).id, 'Payment reported'), ...await mailEditors(c, s, 'payment', { title: s.title, reference })])
   }
   return c.redirect(`/submissions/${s.id}?ok=paymentsent`, 303)
 })
@@ -46,10 +46,10 @@ routes.post('/editor/payments/:id', editorOnly, async (c) => {
   const to = ({ paid: 'paid', waived: 'waived', due: 'due' } as Record<string, 'paid' | 'waived' | 'due'>)[action]
   if (!to) throw new UserError('Please choose an action.')
   const db = c.env.DB
-  const submitter = (await one<{ email: string }>(db, 'SELECT email FROM users WHERE id = ?', s.submitter_id))!
+  const submitter = (await one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id))!
   const line = { paid: 'We have received your payment. Thank you.', waived: 'The publication fee has been waived. You do not need to pay anything.', due: 'We could not confirm your payment or grant the waiver. Please open the submission for the next step.' }[to]
   await save(db, [set(db, s.id, to === 'due' ? ['sent', 'waiver_requested'] : ['due', 'sent', 'waiver_requested'], to), db.prepare('UPDATE payments SET decided_by = ? WHERE submission_id = ?').bind(me(c).id, s.id), logEvent(db, s.id, me(c).id, `Publication fee: ${LABEL[to][0].toLowerCase()}`),
-    mail(db, submitter.email, `Publication fee: ${s.title}`, `${line}\n\n${origin(c)}/submissions/${s.id}`)])
+    mail(db, submitter, 'fee_answer', { title: s.title, result: line }, `${origin(c)}/submissions/${s.id}`)])
   return c.redirect(`/editor/submissions/${s.id}?ok=saved`, 303)
 })
 
@@ -69,7 +69,7 @@ export const fees: Plugin = {
     const { fees_amount: amount, fees_currency: currency } = c.get('settings')
     if (!amount || !currency) return []
     return [c.env.DB.prepare("INSERT INTO payments (submission_id, amount, currency, status, created_at, updated_at) VALUES (?, ?, ?, 'due', ?, ?) ON CONFLICT DO NOTHING").bind(s.id, amount, currency, now(), now()),
-      mail(c.env.DB, submitter.email, `Publication fee: ${s.title}`, `Your article "${s.title}" has been accepted. The publication fee is ${currency} ${amount}. Payment instructions, and the form to ask for a waiver, are here:\n\n${origin(c)}/submissions/${s.id}`)]
+      mail(c.env.DB, submitter, 'fee_due', { title: s.title, amount: `${currency} ${amount}` }, `${origin(c)}/submissions/${s.id}`)]
   },
   async blocks(db, s) {
     const p = await find(db, s.id)

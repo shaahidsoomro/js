@@ -75,7 +75,7 @@ production.post('/production/:id/send', async (c) => {
   const [submitter] = await people(c, s)
   const file = await storeFile(c, f.file, s.id, proof ? 'galley' : 'copyedit', s.round)
   await commit(db, [moveStage(db, s.id, [s.stage], proof ? 'proof_author' : 'copyedit_author'), file, ...addNote(db, s, me(c).id, note), logEvent(db, s.id, me(c).id, proof ? 'Proof sent to the author' : 'Copyedited file sent to the author'),
-    mail(db, submitter!.email, `Please check: ${s.title}`, `Dear ${submitter!.given_name} ${submitter!.family_name},\n\n${proof ? 'The proof' : 'The copyedited version'} of your article "${s.title}" is ready for you to check:\n\n${origin(c)}/submissions/${s.id}${note ? `\n\nMessage:\n${note}` : ''}`)])
+    mail(db, submitter!, 'check', { title: s.title, document: proof ? 'The proof' : 'The copyedited version', note }, `${origin(c)}/submissions/${s.id}`)])
   return c.redirect(`${isEditor(me(c)) ? '/editor/submissions' : '/production'}/${s.id}?ok=stagesent`, 303)
 })
 production.post('/production/:id/reply', async (c) => {
@@ -91,7 +91,7 @@ production.post('/production/:id/reply', async (c) => {
   const [, staff] = await people(c, s)
   const news = done ? 'has approved the proof' : proof ? 'has sent corrections to the proof' : 'has checked the copyedited file'
   await commit(db, [moveStage(db, s.id, [s.stage], done ? 'ready' : 'typesetting'), ...file, ...addNote(db, s, me(c).id, note), logEvent(db, s.id, me(c).id, `Author ${news}`),
-    ...await mailEditors(c, s, `Author’s answer: ${s.title}`, `The author ${news} of "${s.title}".`), ...(staff && !staff.is_editor ? [mail(db, staff.email, `Author’s answer: ${s.title}`, `The author ${news} of "${s.title}".\n\n${origin(c)}/production/${s.id}`)] : [])])
+    ...await mailEditors(c, s, 'author_answer', { title: s.title, answer: news }), ...(staff && !staff.is_editor ? [mail(db, staff, 'author_answer', { title: s.title, answer: news }, `${origin(c)}/production/${s.id}`)] : [])])
   return c.redirect(`/submissions/${s.id}?ok=stagesent`, 303)
 })
 
@@ -108,6 +108,6 @@ production.post('/editor/submissions/:id/stage', editorOnly, async (c) => {
   if (chosen && !staff) throw new UserError('Please choose a copyeditor from the list.')
   if (staff && await isAuthor(db, staff, s)) throw new UserError('This person is an author of the submission.')
   await commit(db, [moveStage(db, s.id, [text(f, 'from', 'Step') as Stage], stage as Stage), db.prepare('UPDATE submissions SET staff_id = ? WHERE id = ?').bind(staff?.id ?? null, s.id), logEvent(db, s.id, me(c).id, `Production: ${STAGES[stage as keyof typeof STAGES]}${staff ? `, ${staff.given_name} ${staff.family_name}` : ''}`),
-    ...(staff && staff.id !== s.staff_id ? [mail(db, staff.email, `For copyediting: ${s.title}`, `Dear ${staff.given_name} ${staff.family_name},\n\nYou have been assigned to prepare "${s.title}" for publication:\n\n${origin(c)}/production/${s.id}`)] : [])])
+    ...(staff && staff.id !== s.staff_id ? [mail(db, staff, 'copyediting', { title: s.title }, `${origin(c)}/production/${s.id}`)] : [])])
   return c.redirect(`/editor/submissions/${s.id}?ok=saved`, 303)
 })

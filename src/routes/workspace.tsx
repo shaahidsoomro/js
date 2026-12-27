@@ -68,12 +68,12 @@ workspace.post('/submit', async (c) => {
   try {
     const file = await storeFile(c, f.file, created.id, 'manuscript', 1)
     await db.batch([...saveAuthors(db, created.id, v.authors), file, logEvent(db, created.id, u.id, 'Submitted'),
-      mail(db, u.email, `Submission received: ${v.title}`, `Dear ${u.given_name} ${u.family_name},\n\nThank you for submitting "${v.title}" to ${c.get('settings').name}. You can follow its progress here:\n\n${origin(c)}/submissions/${created.id}`)])
+      mail(db, u, 'received', { title: v.title }, `${origin(c)}/submissions/${created.id}`)])
   } catch (e) {
     await run(db, 'DELETE FROM submissions WHERE id = ?', created.id)
     throw e
   }
-  const notices = await mailEditors(c, { id: created.id, submitter_id: u.id }, `New submission: ${v.title}`, `A new manuscript was submitted: "${v.title}".`)
+  const notices = await mailEditors(c, { id: created.id, submitter_id: u.id }, 'new_submission', { title: v.title })
   if (notices.length) await db.batch(notices)
   return c.redirect(`/submissions/${created.id}?ok=sent`, 303)
 })
@@ -112,14 +112,14 @@ workspace.post('/submissions/:id/revision', async (c) => {
   const db = c.env.DB
   const file = await storeFile(c, f.file, s.id, 'manuscript', s.round + 1)
   await commit(db, [move(db, s.id, ['revisions'], 'in_review'), db.prepare('UPDATE submissions SET round = round + 1, note = ? WHERE id = ?').bind(note, s.id), file, logEvent(db, s.id, me(c).id, `Revision sent, round ${s.round + 1}`),
-    ...await mailEditors(c, s, `Revision received: ${s.title}`, `A revised version of "${s.title}" has arrived.`)])
+    ...await mailEditors(c, s, 'revision', { title: s.title })])
   return c.redirect(`/submissions/${s.id}?ok=revised`, 303)
 })
 workspace.post('/submissions/:id/withdraw', async (c) => {
   const s = await own(c)
   const db = c.env.DB
   await commit(db, [move(db, s.id, [...OPEN], 'withdrawn'), db.prepare("UPDATE reviews SET status = 'cancelled' WHERE submission_id = ? AND status IN ('invited', 'accepted')").bind(s.id), logEvent(db, s.id, me(c).id, 'Withdrawn by the author'),
-    ...await mailEditors(c, s, `Withdrawn: ${s.title}`, `The author has withdrawn "${s.title}".`)])
+    ...await mailEditors(c, s, 'withdrawn', { title: s.title })])
   return c.redirect(`/submissions/${s.id}?ok=withdrawn`, 303)
 })
 
@@ -149,7 +149,7 @@ workspace.post('/reviews/:id/reply', async (c) => {
   const accept = text(await readForm(c), 'reply', 'Your reply') === 'accept'
   const changed = await run(c.env.DB, "UPDATE reviews SET status = ? WHERE id = ? AND status = 'invited'", accept ? 'accepted' : 'declined', r.id)
   if (!changed) throw new UserError('You have already replied to this invitation.', 409)
-  await c.env.DB.batch([logEvent(c.env.DB, r.submission_id, me(c).id, accept ? 'Review invitation accepted' : 'Review invitation declined'), ...await mailEditors(c, { id: r.submission_id, submitter_id: 0 }, `Reviewer ${accept ? 'accepted' : 'declined'}: ${r.title}`, `A reviewer has ${accept ? 'accepted' : 'declined'} the invitation for "${r.title}".`)])
+  await c.env.DB.batch([logEvent(c.env.DB, r.submission_id, me(c).id, accept ? 'Review invitation accepted' : 'Review invitation declined'), ...await mailEditors(c, { id: r.submission_id, submitter_id: 0 }, 'reviewer_answer', { title: r.title, answer: accept ? 'accepted' : 'declined' })])
   return c.redirect(accept ? `/reviews/${r.id}?ok=accepted` : '/dashboard?ok=declined', 303)
 })
 workspace.post('/reviews/:id/complete', async (c) => {
@@ -163,7 +163,7 @@ workspace.post('/reviews/:id/complete', async (c) => {
   let file: number | null = null
   if (f.file instanceof File && f.file.size) file = (await (await storeFile(c, f.file, r.submission_id, 'review', r.round)).run()).meta.last_row_id
   if (!(await run(db, "UPDATE reviews SET status = 'completed', recommendation = ?, comments_author = ?, comments_editor = ?, file_id = ?, completed_at = ? WHERE id = ? AND status = 'accepted'", recommendation, ...comments, file, now(), r.id))) throw new UserError('This review has already been sent or is no longer needed.', 409)
-  await db.batch([logEvent(db, r.submission_id, me(c).id, 'Review completed'), ...await mailEditors(c, { id: r.submission_id, submitter_id: 0 }, `Review received: ${r.title}`, `A review of "${r.title}" has arrived.`)])
+  await db.batch([logEvent(db, r.submission_id, me(c).id, 'Review completed'), ...await mailEditors(c, { id: r.submission_id, submitter_id: 0 }, 'review_received', { title: r.title })])
   return c.redirect(`/reviews/${r.id}?ok=reviewed`, 303)
 })
 

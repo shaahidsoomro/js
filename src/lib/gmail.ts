@@ -1,5 +1,6 @@
 import { type Env, UserError } from '../types'
 import { now, one, run } from './db'
+import { LOGO } from './logo'
 
 /** Permission to send, and to learn which mailbox agreed. It cannot read any mail. */
 const SCOPE = 'openid email https://www.googleapis.com/auth/gmail.send'
@@ -76,13 +77,26 @@ export function header(value: string) {
   return parts.map((p) => `=?UTF-8?B?${Buffer.from(p).toString('base64')}?=`).join('\r\n ')
 }
 
-export interface Message { from: string; name: string; to: string; replyTo?: string; subject: string; text: string }
+export interface Message { from: string; name: string; to: string; replyTo?: string; subject: string; text: string; html: string }
+/** The text both ways, so that every mail program can show it. The logo travels inside, so nothing is loaded from a server. */
+function content(m: Message) {
+  const wrap = (data: string) => data.replace(/.{76}/g, '$&\r\n')
+  const part = (type: string, text: string) => [`Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', wrap(Buffer.from(text).toString('base64'))]
+  // These marks cannot occur in base64
+  const [either, together] = ['=_either', '=_together']
+  return [
+    `Content-Type: multipart/alternative; boundary="${either}"`, '', `--${either}`, ...part('text/plain', m.text),
+    `--${either}`, `Content-Type: multipart/related; type="text/html"; boundary="${together}"`, '', `--${together}`, ...part('text/html', m.html),
+    `--${together}`, 'Content-Type: image/png; name="logo.png"', 'Content-Transfer-Encoding: base64', 'Content-ID: <logo>', 'Content-Disposition: inline; filename="logo.png"', '', wrap(LOGO),
+    `--${together}--`, `--${either}--`, '',
+  ]
+}
 export async function send(token: string, m: Message) {
   const plain = (address: string) => address.replace(/[\r\n<>]/g, '')
   const name = /^[\x20-\x7e]*$/.test(m.name) ? `"${m.name.replace(/["\\]/g, '')}"` : header(m.name)
   const raw = [
     `From: ${name} <${plain(m.from)}>`, `To: <${plain(m.to)}>`, ...(m.replyTo ? [`Reply-To: <${plain(m.replyTo)}>`] : []), `Subject: ${header(m.subject)}`,
-    'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', Buffer.from(m.text).toString('base64').replace(/.{76}/g, '$&\r\n'),
+    'MIME-Version: 1.0', ...content(m),
   ].join('\r\n')
   const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ raw: Buffer.from(raw).toString('base64url') }),

@@ -104,7 +104,7 @@ all('[data-authors]').forEach((box) => {
 // Without this script the same forms post normally and show an error page.
 document.addEventListener('submit', async (e) => {
   const form = e.target
-  if (form.method !== 'post' || form.hasAttribute('data-plain')) return
+  if (form.method !== 'post' || form.hasAttribute('data-plain') || e.submitter?.formTarget) return
   e.preventDefault()
   if (form.dataset.confirm && !confirm(form.dataset.confirm)) return
   if (form.dataset.busy) return
