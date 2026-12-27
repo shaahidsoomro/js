@@ -113,7 +113,8 @@ const News: FC<{ items: Announcement[]; heading: 'h2' | 'h3' }> = ({ items, head
   <ul class="entries bare">{items.map((n) => <li><span class="mono muted"><When at={n.published_at} /></span><H><a class="title-link" dir="auto" href={`/announcements/${n.id}`}>{n.title}</a></H><p class="muted" dir="auto">{plain(n.body).slice(0, 200)}</p></li>)}</ul>
 )
 
-const Readership: FC<{ months: NonNullable<Awaited<ReturnType<typeof homeMetrics>>['months']> }> = ({ months }) => {
+/** Views and downloads for a year, as a chart and as a table. */
+export const Readership: FC<{ months: NonNullable<Awaited<ReturnType<typeof homeMetrics>>['months']> }> = ({ months }) => {
   const max = niceMaximum(Math.max(...months.flatMap((m) => [m.views, m.downloads])))
   const views = months.reduce((n, m) => n + m.views, 0)
   const downloads = months.reduce((n, m) => n + m.downloads, 0)

@@ -118,6 +118,23 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 - **Letters:** decisions can start from a shared letter under **Letters**. Parts in `[[ ]]` must be completed before the decision can be sent
 - **Drafts:** submissions, revisions, reviews and decisions save themselves while people type. Chosen files are not saved. Only the writer can see a draft; it is deleted when the form is sent, or after 180 days, and is not part of the backup
 
+## Workspaces
+
+Everyone lands on **Dashboard** after signing in. It opens with what waits for that person, and has a tab for each kind of work they do (`src/routes/dashboard.tsx`).
+
+| Role | Where they work | What it shows |
+| --- | --- | --- |
+| Reader | Dashboard, Reading | the newest issue, calls, announcements, email alerts, and how to submit or offer to review |
+| Author | Your submissions | how far each paper has come, who has it now, a button when it is their turn, and views and downloads of published articles |
+| Reviewer | Your reviews | invitations and reviews with the days left, finished reviews, certificates, the reviewer profile |
+| Copyeditor | Copyediting and proofs | articles by whose turn it is |
+| Guest editor | Special issues | papers that need reviewers or a recommendation |
+| Editor | Editorial office | tasks, papers at each stage, next dates, latest changes, all open submissions |
+| Administrator | Editorial office | the same, and accounts, email and backup |
+| Publisher | Publisher office | numbers for this year and last, papers at each stage, readership, issues and indexing, without names |
+
+A person can have several roles. Nobody sees their own paper as an editor, and authors learn nothing about reviewers.
+
 ## Submission and review
 
 - **Submission** has five steps and starts with the file. The author's browser reads a DOCX or PDF file (`public/autofill.js`) and fills in the title, abstract, keywords, references and statements that are still empty. Authors are not guessed, and DOC files cannot be read.

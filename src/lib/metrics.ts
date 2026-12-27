@@ -17,10 +17,20 @@ export function countUse(c: C, article: number, kind: 'views' | 'downloads') {
 
 const LIVE = "s.status = 'published'"
 
-export async function homeMetrics(db: D1Database) {
+/** The last twelve complete months, or null before anyone has read anything. */
+export async function readership(db: D1Database) {
   const today = new Date()
   const month = (offset: number) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + offset, 1))
-  const [totals, countries, usage, read] = await Promise.all([
+  const usage = await all<{ month: string; views: number; downloads: number }>(db, 'SELECT substr(day, 1, 7) AS month, SUM(views) AS views, SUM(downloads) AS downloads FROM usage_daily WHERE day >= ? AND day < ? GROUP BY month', month(-12).toISOString().slice(0, 10), month(0).toISOString().slice(0, 10))
+  if (!usage.length) return null
+  return Array.from({ length: 12 }, (_, i) => {
+    const d = month(i - 12)
+    const row = usage.find((u) => u.month === d.toISOString().slice(0, 7))
+    return { label: d.toLocaleDateString(locale(), { month: 'short', timeZone: 'UTC' }), name: d.toLocaleDateString(locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }), views: row?.views ?? 0, downloads: row?.downloads ?? 0 }
+  })
+}
+export async function homeMetrics(db: D1Database) {
+  const [totals, countries, months, read] = await Promise.all([
     one<{ articles: number; issues: number; authors: number; countries: number }>(db, `SELECT
       (SELECT COUNT(*) FROM submissions s WHERE ${LIVE}) AS articles,
       (SELECT COUNT(*) FROM issues WHERE published_at IS NOT NULL) AS issues,
@@ -28,16 +38,11 @@ export async function homeMetrics(db: D1Database) {
       (SELECT COUNT(DISTINCT a.country) FROM authors a JOIN submissions s ON s.id = a.submission_id WHERE ${LIVE} AND a.country <> '') AS countries`),
     all<{ country: string; authors: number }>(db, `SELECT a.country, COUNT(DISTINCT LOWER(a.email)) AS authors FROM authors a JOIN submissions s ON s.id = a.submission_id
       WHERE ${LIVE} AND a.country <> '' GROUP BY a.country ORDER BY authors DESC, a.country`),
-    all<{ month: string; views: number; downloads: number }>(db, 'SELECT substr(day, 1, 7) AS month, SUM(views) AS views, SUM(downloads) AS downloads FROM usage_daily WHERE day >= ? AND day < ? GROUP BY month', month(-12).toISOString().slice(0, 10), month(0).toISOString().slice(0, 10)),
+    readership(db),
     all<{ id: number; title: string; views: number; downloads: number }>(db, `SELECT s.id, s.title, SUM(u.views) AS views, SUM(u.downloads) AS downloads FROM usage_daily u JOIN submissions s ON s.id = u.submission_id
       WHERE u.day >= ? AND ${LIVE} GROUP BY s.id ORDER BY SUM(u.views + u.downloads) DESC, s.id LIMIT 4`, new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10)),
   ])
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const d = month(i - 12)
-    const row = usage.find((u) => u.month === d.toISOString().slice(0, 7))
-    return { label: d.toLocaleDateString(locale(), { month: 'short', timeZone: 'UTC' }), name: d.toLocaleDateString(locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }), views: row?.views ?? 0, downloads: row?.downloads ?? 0 }
-  })
-  return { totals: totals!, countries: countries.map((c) => ({ name: countryName(c.country), authors: c.authors })), months: usage.length ? months : null, read }
+  return { totals: totals!, countries: countries.map((c) => ({ name: countryName(c.country), authors: c.authors })), months, read }
 }
 
 /** Smallest 4, 8, 12 or 20 × 10ⁿ at or above the value, so quarter ticks are whole. */

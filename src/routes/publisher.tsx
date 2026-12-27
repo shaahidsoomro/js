@@ -14,7 +14,9 @@ import { number } from '../lib/text'
 import { discard } from '../lib/trash'
 import { newUndo, type Step, undoable } from '../lib/undo'
 import { Check, Field, Page, pageTitle, When } from '../views/ui'
-import { Office } from '../views/office'
+import { Flow, Office } from '../views/office'
+import { readership } from '../lib/metrics'
+import { Readership } from './public'
 
 export const publisher = new Hono<App>()
 publisher.use('/publisher/office', publisherOnly)
@@ -63,26 +65,31 @@ const yearOf = (db: D1Database, year: number) => one<Year>(db, `SELECT
 publisher.get('/publisher/office', async (c) => {
   const db = c.env.DB
   const year = Number(today().slice(0, 4))
-  const [current, before, open, issues, { cards }, documents] = await Promise.all([
+  const [current, before, open, issues, { cards }, documents, months] = await Promise.all([
     yearOf(db, year), yearOf(db, year - 1),
     one<{ fresh: number; review: number; revisions: number; production: number; late: number; without: number; broken: number }>(db, `SELECT
       (SELECT COUNT(*) FROM submissions WHERE status = 'submitted') AS fresh, (SELECT COUNT(*) FROM submissions WHERE status = 'in_review') AS review, (SELECT COUNT(*) FROM submissions WHERE status = 'revisions') AS revisions,
       (SELECT COUNT(*) FROM submissions WHERE status IN ('accepted', 'scheduled')) AS production, (SELECT COUNT(*) FROM reviews WHERE status IN ('invited', 'accepted') AND due_at < ?) AS late,
       (SELECT COUNT(*) FROM submissions WHERE status = 'published' AND doi = '') AS without, (SELECT COUNT(*) FROM doi_checks k JOIN submissions s ON s.id = k.submission_id AND s.doi = k.doi WHERE k.state IN ('missing', 'elsewhere') AND s.status = 'published') AS broken`, now()),
     all<Issue>(db, 'SELECT * FROM issues WHERE published_at IS NOT NULL OR publish_at IS NOT NULL ORDER BY published_at IS NOT NULL, volume DESC, number DESC LIMIT 4'),
-    readiness(db, c.get('settings')), documentsFor(db, !!me(c).is_admin),
+    readiness(db, c.get('settings')), documentsFor(db, !!me(c).is_admin), readership(db),
   ])
   const ending = documents.filter((d) => d.current && ['bad', 'act'].includes(validity(d)[0]))
   const rate = (y: Year) => (y.accepted + y.declined ? `${Math.round((100 * y.accepted) / (y.accepted + y.declined))}%` : 'None yet')
   const rows: [string, (y: Year) => string][] = [['Submissions received', (y) => number(y.received)], ['Papers accepted', (y) => number(y.accepted)], ['Papers declined', (y) => number(y.declined)], ['Share accepted', rate],
     ['Days to the first decision', (y) => (y.days === null ? 'None yet' : String(Math.max(0, Math.round(y.days))))], ['Reviews completed', (y) => number(y.reviews)], ['Articles published', (y) => number(y.published)], ['Article views', (y) => number(y.views)], ['PDF downloads', (y) => number(y.downloads)]]
   const o = open!
-  const state: [string, number, string][] = [['New, waiting for an editor', o.fresh, ''], ['Under review', o.review, ''], ['With the author for revision', o.revisions, ''], ['Accepted, being prepared', o.production, ''], ['Overdue reviews', o.late, 'bad'], ['Published without a DOI', o.without, 'act'], ['DOIs that do not lead to their article', o.broken, 'bad']]
+  const watch: [string, number, string][] = [['Overdue reviews', o.late, 'bad'], ['Published without a DOI', o.without, 'act'], ['DOIs that do not lead to their article', o.broken, 'bad'], ['Documents to renew', ending.length, 'act']]
+  // Four numbers say how the journal is doing. The table has the rest
+  const tiles: [string, (y: Year) => string][] = [rows[0]!, rows[6]!, rows[4]!, rows[7]!]
   return c.html(<Frame c={c} title="Progress"><div class="page-head"><div><h1>Progress</h1><p class="muted">{c.get('settings').name} in numbers, on <When at={now()} />. Who writes and reviews stays confidential, so no names are shown.</p></div><button type="button" class="button quiet no-print" data-print>Print</button></div>
     {ending.length > 0 && <p class="warning">{ending.length === 1 ? 'One document has' : `${ending.length} documents have`} to be renewed. <a href="/publisher/office/documents">See the documents</a></p>}
+    <dl class="tiles of-4">{tiles.map(([name, f]) => <div><dt>{name}<br /><small>{before!.received + before!.published ? `${f(before!)} in ${year - 1}` : `in ${year}`}</small></dt><dd>{f(current!)}</dd></div>)}</dl>
+    <section class="area" aria-labelledby="flow"><h2 id="flow">Where the papers are</h2><Flow label="Papers by stage" items={[{ name: 'New', n: o.fresh }, { name: 'In review', n: o.review }, { name: 'With the author', n: o.revisions }, { name: 'In production', n: o.production }]} /></section>
+    <div class="halves"><section class="panel"><h2>Worth watching</h2><dl class="facts">{watch.map(([name, n, light]) => <div><dt>{name}</dt><dd>{n ? <span class={`status ${light}`}>{n}</span> : n}</dd></div>)}</dl></section>
+    <section class="panel"><h2>Issues</h2>{issues.length ? <ul class="entries bare">{issues.map((i) => <li class="row"><strong>{issueName(i)}</strong><span class="muted">{i.published_at ? <>Published on <When at={i.published_at} /></> : <>Planned for <When at={i.publish_at!} /></>}</span></li>)}</ul> : <p class="muted">No issue is published or planned yet.</p>}</section></div>
+    {months && <Readership months={months} />}
     <section class="panel"><h2>This year and last year</h2><div class="scroll" tabindex={0} role="region" aria-label="This year and last year"><table><thead><tr><th scope="col">Measure</th><th scope="col">{year}</th><th scope="col">{year - 1}</th></tr></thead><tbody>{rows.map(([name, f]) => <tr><th scope="row">{name}</th><td class="mono">{f(current!)}</td><td class="mono">{f(before!)}</td></tr>)}</tbody></table></div></section>
-    <section class="panel"><h2>Today</h2><dl class="facts prose">{state.map(([name, n, light]) => <div><dt>{name}</dt><dd>{n && light ? <span class={`status ${light}`}>{n}</span> : n}</dd></div>)}</dl></section>
-    <section class="panel"><h2>Issues</h2>{issues.length ? <ul class="entries bare">{issues.map((i) => <li class="row"><strong>{issueName(i)}</strong><span class="muted">{i.published_at ? <>Published on <When at={i.published_at} /></> : <>Planned for <When at={i.publish_at!} /></>}</span></li>)}</ul> : <p class="muted">No issue is published or planned yet.</p>}</section>
     <section class="panel"><h2>Ready for indexing</h2><ul class="entries bare">{cards.map((card) => { const checked = card.criteria.filter((x) => x.state !== 'ask'), met = checked.filter((x) => x.state === 'yes').length; return <li><p id={`p-${card.id}`}><strong>{card.name}</strong>: {met} of {checked.length} checks are met</p><progress value={met} max={checked.length} aria-labelledby={`p-${card.id}`}></progress></li> })}</ul></section></Frame>)
 })
 

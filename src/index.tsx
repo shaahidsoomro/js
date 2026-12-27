@@ -32,6 +32,7 @@ import { production } from './routes/production'
 import { twostep } from './routes/twostep'
 import { publicRoutes } from './routes/public'
 import { workspace } from './routes/workspace'
+import { dashboard } from './routes/dashboard'
 import { everyday } from './routes/everyday'
 import { issues } from './routes/issues'
 import { practice } from './routes/practice'
@@ -116,6 +117,7 @@ app.route('/', google)
 app.route('/', twostep)
 app.route('/', drafts)
 app.route('/', workspace)
+app.route('/', dashboard)
 app.route('/', production)
 app.route('/', practice)
 app.route('/', everyday)

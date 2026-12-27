@@ -21,7 +21,7 @@ import { inspect } from '../lib/checks'
 import { drafted, draftOf, dropDraft } from '../lib/drafts'
 import { newUndo, undoable } from '../lib/undo'
 import { canDiscard, discard } from '../lib/trash'
-import { Office, Rare, type Task, Tasks } from '../views/office'
+import { Office, Rare, type Task, Flow, Tasks } from '../views/office'
 import { DraftNote } from './drafts'
 import { Checks, checksOf } from './indexing'
 import { PdfChecks } from './identifiers'
@@ -98,6 +98,34 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   return tasks.sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent))
 }
 
+/** For the workspace, which only says how much waits in the office. */
+export const officeTasks = async (c: C) => { const [rows, box] = await Promise.all([rowsOf(c, null, false), mailbox(c.env)]); return tasksOf(c, rows, box) }
+
+/** SQL: the viewer ?1 with the address ?2 did not write this paper. */
+const OTHERS = 's.submitter_id <> ?1 AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?2)'
+/** What comes next, and what happened lately. */
+async function latest(c: C) {
+  const db = c.env.DB
+  const u = me(c)
+  const [reviews, issues, events, site] = await Promise.all([
+    all<{ id: number; title: string; at: string; name: string }>(db, `SELECT s.id, s.title, r.due_at AS at, u.given_name || ' ' || u.family_name AS name FROM reviews r JOIN submissions s ON s.id = r.submission_id AND s.round = r.round AND s.status = 'in_review' JOIN users u ON u.id = r.reviewer_id WHERE r.status IN ('invited', 'accepted') AND r.due_at < ?3 AND ${OTHERS} ORDER BY r.due_at LIMIT 6`, u.id, u.email, inDays(14)),
+    all<Issue>(db, "SELECT * FROM issues WHERE published_at IS NULL AND (publish_at IS NOT NULL OR call_until >= ?) ORDER BY COALESCE(publish_at, call_until) LIMIT 4", day(now())),
+    all<{ id: number; title: string; action: string; created_at: string; name: string | null }>(db, `SELECT s.id, s.title, e.action, e.created_at, u.given_name || ' ' || u.family_name AS name FROM events e JOIN submissions s ON s.id = e.submission_id LEFT JOIN users u ON u.id = e.user_id WHERE ${OTHERS} ORDER BY e.id DESC LIMIT 8`, u.id, u.email),
+    u.is_admin ? one<{ people: number; fresh: number; reviewers: number; waiting: number }>(db, "SELECT COUNT(*) AS people, COALESCE(SUM(created_at > ?), 0) AS fresh, COALESCE(SUM(is_reviewer = 1 AND disabled = 0), 0) AS reviewers, (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND digest = '') AS waiting FROM users", inDays(-7)) : null,
+  ])
+  return { reviews, issues, events, site }
+}
+type Latest = Awaited<ReturnType<typeof latest>>
+const Dates: FC<Pick<Latest, 'reviews' | 'issues'>> = ({ reviews, issues }) => <section class="panel"><h2>Next dates</h2>{reviews.length + issues.length ? <ul class="entries bare">
+  {reviews.map((r) => <li class="row between"><div><a href={`/editor/submissions/${r.id}`} dir="auto">{r.title}</a><p class="muted">Review by {r.name}</p></div><span class={`status ${r.at < now() ? 'bad' : 'act'}`}>{r.at < now() ? 'Overdue since' : 'Due'} <When at={r.at} /></span></li>)}
+  {issues.map((i) => <li class="row between"><div><a href={`/editor/issues/${i.id}`}>{i.title || issueName(i)}</a><p class="muted">{i.publish_at ? 'Will be published' : 'Call for papers ends'}</p></div><span class="status"><When at={i.publish_at ?? i.call_until!} /></span></li>)}</ul> : <p class="muted">Nothing is due in the next two weeks.</p>}</section>
+const Happened: FC<Pick<Latest, 'events'>> = ({ events }) => <section class="panel"><h2>Latest changes</h2>{events.length ? <ul class="entries bare">{events.map((e) => <li><a href={`/editor/submissions/${e.id}`} dir="auto">{e.title}</a><p class="muted">{e.action}{e.name && ` · ${e.name}`} · <When at={e.created_at} /></p></li>)}</ul> : <p class="muted">Nothing has happened yet.</p>}</section>
+const Site: FC<{ c: C; site: NonNullable<Latest['site']>; box: Mailbox | null }> = ({ c, site, box }) => <section class="panel"><h2>The site</h2><dl class="facts">
+  <div><dt><a href="/editor/users">Accounts</a></dt><dd>{site.people}{site.fresh > 0 && `, ${site.fresh} new this week`}</dd></div><div><dt><a href="/editor/reviewers">Reviewers</a></dt><dd>{site.reviewers}</dd></div>
+  <div><dt><a href="/editor/emails">Email</a></dt><dd>{c.get('practice') ? 'Not sent here' : <span class={`status ${!box || box.last_error ? 'bad' : 'good'}`}>{!box ? 'Not set up' : box.last_error ? 'Stopped' : site.waiting ? `Working, ${site.waiting} waiting` : 'Working'}</span>}</dd></div>
+  <div><dt><a href="/editor/health">Backup</a></dt><dd>{c.get('practice') ? 'Not needed here' : <span class={`status ${!box?.backup || box.backup_error || box.data_error ? 'bad' : 'good'}`}>{!box?.backup ? 'Not turned on' : box.backup_error || box.data_error ? 'Has a problem' : 'Working'}</span>}</dd></div>
+  <div><dt><a href="/editor/settings">Journal</a></dt><dd>{c.get('settings').launched === '1' ? 'Open to everyone' : 'Hidden from search engines'}</dd></div></dl></section>
+
 editor.get('/editor', async (c) => {
   const db = c.env.DB
   const status = Object.hasOwn(STATUS, c.req.query('status') ?? '') ? (c.req.query('status') as Status) : null
@@ -109,16 +137,20 @@ editor.get('/editor', async (c) => {
     mailbox(c.env),
   ])
   const n = (s: Status) => counts.find((x) => x.status === s)?.n ?? 0
-  const tasks = status || own ? [] : await tasksOf(c, rows, box)
+  const home = !status && !own
+  const [tasks, lately] = home ? await Promise.all([tasksOf(c, rows, box), latest(c)]) : [[], null]
   return c.html(<Office c={c} title="Editorial office">
-    <div class="page-head"><h1>Submissions</h1></div>
+    <div class="page-head"><h1>{home ? 'Editorial office' : 'Submissions'}</h1></div>
     {(box ? box.last_error : !me(c).is_admin) && <p class="warning">{box ? `Email has stopped: ${box.last_error}` : 'Email is not set up yet, so nothing is being sent.'} {queue!.n} {queue!.n === 1 ? 'message is' : 'messages are'} waiting. An administrator can give people sign-in links under People.</p>}
     {!c.get('practice') && !!me(c).is_admin && !me(c).totp_on && <p class="warning">Your account can open and change everything here, and only a password protects it. <a href="/profile/two-step">Turn on two-step sign-in</a></p>}
     {!!box?.backup && !!box.data_error && <p class="warning">The daily backup of the database has a problem: {box.data_error}</p>}
     {!!box?.backup_error && <p class="warning">The backup of uploaded files has a problem: {box.backup_error}</p>}
-    {!status && !own && <Tasks tasks={tasks} />}
+    {lately && <><Tasks tasks={tasks} />
+      <section class="area" aria-labelledby="flow"><h2 id="flow">Where the papers are</h2><Flow label="Submissions by stage" items={(['submitted', 'in_review', 'revisions', 'accepted', 'scheduled', 'published'] as const).map((x) => ({ name: x === 'submitted' ? 'New' : STATUS[x][0], n: n(x), link: `/editor?status=${x}` }))} /></section>
+      <div class="halves"><div class="stack"><Dates {...lately} />{lately.site && <Site c={c} site={lately.site} box={box} />}</div><Happened {...lately} /></div>
+      <h2 class="list-title">Open submissions</h2></>}
     <Views board={false} own={own} />
-    <nav class="tabs" aria-label="Status"><a href={own ? '/editor?mine=1' : '/editor'} aria-current={status ? undefined : 'page'}>Active</a>{(Object.keys(STATUS) as Status[]).filter(n).map((s) => <a href={`/editor?status=${s}${own ? '&mine=1' : ''}`} aria-current={status === s ? 'page' : undefined}>{STATUS[s][0]} ({n(s)})</a>)}</nav>
+    {(!home || n('declined') + n('withdrawn') > 0) && <nav class="tabs" aria-label="Status"><a href={own ? '/editor?mine=1' : '/editor'} aria-current={status ? undefined : 'page'}>Active</a>{(Object.keys(STATUS) as Status[]).filter((x) => n(x) && (!home || x === 'declined' || x === 'withdrawn')).map((s) => <a href={`/editor?status=${s}${own ? '&mine=1' : ''}`} aria-current={status === s ? 'page' : undefined}>{STATUS[s][0]} ({n(s)})</a>)}</nav>}
     <div class="panel">{rows.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Editor</th><th scope="col">Reviews</th><th scope="col">Updated</th></tr></thead><tbody>
       {rows.map((s) => <tr><td class="mono">{s.id}</td><th scope="row">{s.mine ? <>{s.title}<br /><small class="muted">You are an author, so another editor handles this.</small></> : <a href={`/editor/submissions/${s.id}`}>{s.title}</a>}</th><td><StatusTag status={s.status} />{s.status === 'accepted' && s.stage && <><br /><small class="muted">{STAGES[s.stage]}</small></>}</td>
         <td>{s.mine ? '' : <Handler c={c} s={s} />}</td><td>{s.mine ? '' : <>{s.done} done, {s.waiting} open {s.late > 0 && <span class="status bad">{s.late} overdue</span>}</>}</td><td class="mono">{day(s.updated_at)}</td></tr>)}

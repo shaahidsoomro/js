@@ -20,35 +20,10 @@ import { DraftNote } from './drafts'
 import { AuthorCheck, Notes, stageNotes, Steps } from './production'
 
 export const workspace = new Hono<App>()
-for (const path of ['/dashboard', '/submit', '/submissions/*', '/reviews/*', '/files/*']) workspace.use(path, signedIn)
+for (const path of ['/submit', '/submissions/*', '/reviews/*', '/files/*']) workspace.use(path, signedIn)
 
 export const RECOMMENDATIONS: Record<string, string> = { accept: 'Accept', minor: 'Minor revisions', major: 'Major revisions', reject: 'Decline' }
 const OPEN = ['submitted', 'in_review', 'revisions'] as const
-
-workspace.get('/dashboard', async (c) => {
-  const u = me(c)
-  const [mine, reviews, tasks, draft, special] = await Promise.all([
-    all<Submission>(c.env.DB, 'SELECT * FROM submissions WHERE submitter_id = ? ORDER BY updated_at DESC', u.id),
-    all<Review & { title: string; certificate: number | null }>(c.env.DB, "SELECT r.*, s.title, (SELECT k.id FROM certificates k WHERE k.submission_id = r.submission_id AND k.reviewer_id = r.reviewer_id AND k.round = r.round) AS certificate FROM reviews r JOIN submissions s ON s.id = r.submission_id WHERE r.reviewer_id = ? AND r.status <> 'cancelled' ORDER BY r.status IN ('invited', 'accepted') DESC, r.due_at DESC", u.id),
-    u.is_copyeditor ? all<Submission>(c.env.DB, "SELECT * FROM submissions WHERE staff_id = ? AND status = 'accepted' ORDER BY stage IN ('copyediting', 'typesetting') DESC, updated_at", u.id) : [],
-    draftOf(c, 'submit'),
-    all<Issue & { open: number }>(c.env.DB, "SELECT i.*, (SELECT COUNT(*) FROM submissions s WHERE s.special_id = i.id AND s.status IN ('submitted', 'in_review')) AS open FROM issues i JOIN guest_editors g ON g.issue_id = i.id WHERE g.user_id = ? ORDER BY i.published_at IS NULL DESC, i.id DESC", u.id),
-  ])
-  const label = { invited: ['Reply needed', 'act'], accepted: ['Review due', 'act'], completed: ['Completed', 'good'], declined: ['Declined', ''], cancelled: ['Cancelled', ''] } as const
-  return c.html(<Page c={c} title={t('Dashboard')}>
-    <div class="page-head"><h1>{t('Dashboard')}</h1>{c.get('settings').accepting === '1' && <a class="button" href="/submit">{t('New submission')}</a>}</div>
-    {draft && <section class="panel"><h2>{t('Unfinished submission')}</h2><p dir="auto"><strong>{drafted(draft, 'title') || t('No title yet')}</strong></p><p class="muted">{t('Saved on')}{' '}<When at={draft.updated_at} /></p><p><a class="button" href="/submit">{t('Go on writing')}</a></p></section>}
-    {special.length > 0 && <section class="panel"><h2>{t('Special issues you edit')}</h2><ul class="entries bare">{special.map((i) => <li><a href={`/guest/${i.id}`} dir="auto">{i.title || issueName(i)}</a> {i.open > 0 && <span class="status act">{t('{n} under review', { n: i.open })}</span>}</li>)}</ul></section>}
-    {!!u.is_publisher && <section class="panel"><h2>{t('Publisher office')}</h2><p>{t('The progress of the journal in numbers, and the publisher’s documents.')}</p><p><a class="button" href="/publisher/office">{t('Open the publisher office')}</a></p></section>}
-    {reviews.length > 0 && <section class="panel"><h2>{t('Your reviews')}</h2><div class="scroll" tabindex={0} role="region" aria-label={t('Table')}><table><thead><tr><th scope="col">{t('Manuscript')}</th><th scope="col">{t('Status')}</th><th scope="col">{t('Due')}</th></tr></thead><tbody>
-      {reviews.map((r) => <tr><th scope="row"><a href={`/reviews/${r.id}`} dir="auto">{r.title}</a></th><td><span class={`status ${label[r.status][1]}`}>{t(label[r.status][0])}</span>{r.certificate && <> <a href={`/certificates/${r.certificate}`}>{t('Certificate')}<span class="sr">: {r.title}</span></a></>}</td><td class="mono">{day(r.due_at)}</td></tr>)}
-    </tbody></table></div></section>}
-    {tasks.length > 0 && <section class="panel"><h2>{t('Copyediting and proofs')}</h2><ul class="entries bare">{tasks.map((s) => <li><a href={`/production/${s.id}`} dir="auto">{s.title}</a> <span class={`status ${s.stage === 'copyediting' || s.stage === 'typesetting' ? 'act' : ''}`}>{t(STAGES[s.stage as keyof typeof STAGES])}</span></li>)}</ul></section>}
-    <section class="panel"><h2>{t('Your submissions')}</h2>{mine.length ? <div class="scroll" tabindex={0} role="region" aria-label={t('Table')}><table><thead><tr><th scope="col">{t('Title')}</th><th scope="col">{t('Status')}</th><th scope="col">{t('Updated')}</th></tr></thead><tbody>
-      {mine.map((s) => <tr><th scope="row"><a href={`/submissions/${s.id}`} dir="auto">{s.title}</a></th><td><StatusTag status={s.status} />{s.status === 'accepted' && s.stage.endsWith('_author') && <> <span class="status act">{t('Your answer is needed')}</span></>}</td><td class="mono">{day(s.updated_at)}</td></tr>)}
-    </tbody></table></div> : <p class="muted">{t('You have not submitted anything yet.')}</p>}</section>
-  </Page>)
-})
 
 const openSections = (db: D1Database) => all<{ id: number; title: string; description: string }>(db, 'SELECT id, title, description FROM sections WHERE open = 1 ORDER BY position')
 const mustAccept = (c: C) => { if (c.get('settings').accepting !== '1') throw new UserError('The journal is not accepting submissions at the moment.', 403) }
