@@ -34,6 +34,7 @@ const AuthorRow: FC<{ a?: Partial<NewAuthor>; n: number }> = ({ a, n }) => (
 
 export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<NewAuthor>[]; sections: { id: number; title: string; description: string }[] }> = ({ s, authors, sections }) => (
   <>
+    <div class="fields" data-step={t('The article')}>
     <Field label={t('Section')} name="section" value={s?.section_id} options={sections.map((x) => [x.id, t(x.title)] as const)} />
     {sections.some((x) => x.description) && <details><summary>{t('About the sections')}</summary><dl class="facts prose">{sections.filter((x) => x.description).map((x) => <><dt><strong>{t(x.title)}</strong></dt><dd class="left">{t(x.description)}</dd></>)}</dl></details>}
     <Field label={t('Language of the article')} name="language" value={s?.language ?? lang()} options={[['en', LANGS.en], ['ur', LANGS.ur]]} />
@@ -42,15 +43,18 @@ export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<Ne
     <Field label={t('Keywords')} name="keywords" value={s?.keywords} max={500} hint={t('Separate with semicolons.')} />
     <details open={!!s?.title_alt}><summary>{t('Title and abstract in the other language')}</summary><div class="fields space"><p class="muted">{t('Required in English for articles written in Urdu. Optional in Urdu for articles written in English.')}</p>
       <Field label={t('Translated title')} name="title_alt" value={s?.title_alt} max={400} optional /><Field label={t('Translated abstract')} name="abstract_alt" value={s?.abstract_alt} rows={7} max={6000} optional /></div></details>
-    <div data-authors>
+    </div>
+    <div data-authors data-step={t('Authors')}>
       <div class="author-rows">{authors.map((a, i) => <AuthorRow a={a} n={i + 1} />)}</div>
       {/* IDs repeat in added rows, so labels there wrap nothing; aria-label carries the name */}
       <template><AuthorRowTemplate /></template>
       <button type="button" class="button quiet" data-add hidden>{t('Add an author')}</button>
     </div>
+    <div class="fields" data-step={t('References and declarations')}>
     <Field label={t('References')} name="refs" value={s?.refs} rows={6} max={60000} optional hint={t('One reference per line.')} />
     <fieldset class="fields"><legend>{t('Declarations')}</legend><p class="muted">{t('These statements are published with the article. Until then only editors see them, not reviewers.')}</p>
       {DECLARATIONS.map(([k, label, hint]) => <Field label={t(label)} name={k} value={s?.[k]} rows={3} max={2000} hint={t(hint)} />)}</fieldset>
+    </div>
   </>
 )
 

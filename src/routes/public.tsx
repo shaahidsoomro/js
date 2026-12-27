@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { FC } from 'hono/jsx'
 import { type App, type Article, type C, type FileRow, type Issue, type Notice, type PageLink, UserError } from '../types'
 import { bibtex, cite, firstPage, lastPage, ris, STYLES, type Style } from '../lib/cite'
-import { all, articles, issueName, matchQuery, one, publishedIssues } from '../lib/db'
+import { all, articles, issueName, matchQuery, now, one, publishedIssues } from '../lib/db'
 import { sendFile } from '../lib/files'
 import { countryName, id } from '../lib/form'
 import { countUse, homeMetrics, niceMaximum } from '../lib/metrics'
@@ -151,24 +151,32 @@ publicRoutes.get('/issues', async (c) => {
   </div></Page>)
 })
 
+/** An issue as readers see it. A preview links to the previews of its articles. */
+export const IssueView: FC<{ c: C; issue: Issue; contents: Article[]; preview?: boolean }> = ({ c, issue, contents, preview }) => <Page c={c} title={issueName(issue)} citing={!preview}>
+  {preview && <PreviewNote back={`/editor/issues/${issue.id}`} />}
+  <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/issues">{t('Archive')}</a> / {issueName(issue)}</nav>
+  <div class="page-head"><div><h1>{issue.title || issueName(issue)}</h1><p class="muted">{issue.title && `${issueName(issue)} · `}{t('Published')}{' '}<When at={issue.published_at ?? now()} /></p></div></div>
+  {issue.description && <div class="prose">{markup(issue.description)}</div>}
+  <div class="stack">{[...new Set(contents.map((a) => a.section))].map((x) => <section><h2>{t(x)}</h2><ul class="cards">{contents.filter((a) => a.section === x).map((a) => <li><ArticleCard a={a} preview={preview} /></li>)}</ul></section>)}</div>
+</Page>
+/** Says that only the office sees this page. */
+export const PreviewNote: FC<{ back?: string }> = ({ back }) => <p class="warning row">Preview. Readers cannot see this page yet.{back && <a class="button quiet small" href={back}>Back to the editorial office</a>}</p>
+
 publicRoutes.get('/issues/:id', async (c) => {
   const issue = await one<Issue>(c.env.DB, 'SELECT * FROM issues WHERE id = ? AND published_at IS NOT NULL', id(c))
   if (!issue) throw new UserError('This issue was not found.', 404)
-  const contents = await articles(c.env.DB, 's.issue_id = ?', [issue.id])
-  return c.html(<Page c={c} title={issueName(issue)} citing>
-    <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/issues">{t('Archive')}</a> / {issueName(issue)}</nav>
-    <div class="page-head"><div><h1>{issue.title || issueName(issue)}</h1><p class="muted">{issue.title && `${issueName(issue)} · `}{t('Published')}{' '}<When at={issue.published_at!} /></p></div></div>
-    {issue.description && <div class="prose">{markup(issue.description)}</div>}
-    <div class="stack">{[...new Set(contents.map((a) => a.section))].map((x) => <section><h2>{t(x)}</h2><ul class="cards">{contents.filter((a) => a.section === x).map((a) => <li><ArticleCard a={a} /></li>)}</ul></section>)}</div>
-  </Page>)
+  return c.html(<IssueView c={c} issue={issue} contents={await articles(c.env.DB, 's.issue_id = ?', [issue.id])} />)
 })
 
 publicRoutes.get('/article/:id', async (c) => {
   const a = await article(c)
-  const s = c.get('settings')
-  const base = origin(c)
-  const url = `${base}/article/${a.id}`
   countUse(c, a.id, 'views')
+  return articlePage(c, a)
+})
+/** An article as readers see it. `pdf` is where a preview finds the file, which readers cannot open yet. */
+export async function articlePage(c: C, a: Article, preview?: { pdf: string }) {
+  const s = c.get('settings')
+  const url = `${origin(c)}/article/${a.id}`
   const other = a.language === 'ur' ? 'en' : 'ur'
   const [notices, ...extras] = await Promise.all([a.notice ? all<Notice>(c.env.DB, 'SELECT * FROM notices WHERE submission_id = ? ORDER BY id DESC', a.id) : [], ...active(s).map((p) => p.articleAside?.(c, a))] as const)
   // Read by Google Scholar and reference managers
@@ -178,7 +186,8 @@ publicRoutes.get('/article/:id', async (c) => {
     ['citation_firstpage', firstPage(a.pages)], ['citation_lastpage', lastPage(a.pages)], ['citation_doi', a.doi], ['citation_publisher', s.publisher ?? ''], ['citation_abstract_html_url', url], ['citation_pdf_url', a.galley ? `${url}/pdf` : ''], ['citation_language', a.language],
     ...list(a.keywords).map((k) => ['citation_keywords', k] as [string, string]), ...list(a.refs, /\n/).map((r) => ['citation_reference', r] as [string, string]),
   ]
-  return c.html(<Page c={c} title={a.title} description={plain(a.abstract)} citing head={<>{tags.filter(([, v]) => v).map(([name, content]) => <meta name={name} content={content} />)}<link rel="canonical" href={url} /></>}>
+  return c.html(<Page c={c} title={a.title} description={plain(a.abstract)} citing={!preview} head={<>{tags.filter(([, v]) => v).map(([name, content]) => <meta name={name} content={content} />)}<link rel="canonical" href={url} /></>}>
+    {preview && <PreviewNote back={`/editor/submissions/${a.id}`} />}
     <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/issues">{t('Archive')}</a> / <a href={`/issues/${a.issue.id}`}>{issueName(a.issue)}</a> / {t(a.section)}</nav>
     <div class="columns">
       <article class="panel">
@@ -195,8 +204,8 @@ publicRoutes.get('/article/:id', async (c) => {
         </div>
       </article>
       <aside class="side" aria-label={t('Article details')}>
-        {!!a.galley && <a class="button accent" href={`/article/${a.id}/pdf`}>{t('Read the full text (PDF)')}</a>}
-        <a class="button quiet" href="#citation" data-cite={`/article/${a.id}`}>{t('Cite this article')}</a>
+        {!!a.galley && <a class="button accent" href={preview?.pdf ?? `/article/${a.id}/pdf`}>{t('Read the full text (PDF)')}</a>}
+        <a class="button quiet" href="#citation" data-cite={preview ? undefined : `/article/${a.id}`}>{t('Cite this article')}</a>
         <section class="block"><h2>{t('Article details')}</h2><dl class="facts">
           <div><dt>{t('Published')}</dt><dd><When at={a.published_at!} /></dd></div><div><dt>{t('Received')}</dt><dd><When at={a.submitted_at} /></dd></div>
           <div><dt>{t('Issue')}</dt><dd><a href={`/issues/${a.issue.id}`}>{issueName(a.issue)}</a></dd></div>
@@ -205,12 +214,12 @@ publicRoutes.get('/article/:id', async (c) => {
           <div><dt>{t('Views')}</dt><dd>{number(a.views)}</dd></div><div><dt>{t('Downloads')}</dt><dd>{number(a.downloads)}</dd></div>
           {s.licence_name && <div><dt>{t('Licence')}</dt><dd>{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</dd></div>}
         </dl></section>
-        <section class="block"><h2>{t('Export')}</h2><ul><li><a href={`/article/${a.id}/ris`}>{t('RIS (EndNote, Zotero, Mendeley)')}</a></li><li><a href={`/article/${a.id}/bib`}>BibTeX</a></li><li><a href={`/article/${a.id}/jats`}>JATS XML</a></li></ul></section>
+        {!preview && <section class="block"><h2>{t('Export')}</h2><ul><li><a href={`/article/${a.id}/ris`}>{t('RIS (EndNote, Zotero, Mendeley)')}</a></li><li><a href={`/article/${a.id}/bib`}>BibTeX</a></li><li><a href={`/article/${a.id}/jats`}>JATS XML</a></li></ul></section>}
         {extras}
       </aside>
     </div>
   </Page>)
-})
+}
 
 publicRoutes.get('/article/:id/pdf', async (c) => {
   const a = await article(c)

@@ -65,12 +65,13 @@ export const fees: Plugin = {
   problems: (_env, s) => [...(s.fees_amount && s.fees_currency ? [] : ['Enter the amount and currency.']), ...(s.fees_bank || s.fees_link ? [] : ['Enter bank instructions or a payment page.'])],
   routes,
   facts: (s) => (s.fees_amount ? [['Publication fee', `${s.fees_currency} ${s.fees_amount}`]] : []),
-  accepted: (c, s, submitter) => {
+  accepted: (c, s, submitter, undo) => {
     const { fees_amount: amount, fees_currency: currency } = c.get('settings')
     if (!amount || !currency) return []
     return [c.env.DB.prepare("INSERT INTO payments (submission_id, amount, currency, status, created_at, updated_at) VALUES (?, ?, ?, 'due', ?, ?) ON CONFLICT DO NOTHING").bind(s.id, amount, currency, now(), now()),
-      mail(c.env.DB, submitter, 'fee_due', { title: s.title, amount: `${currency} ${amount}` }, `${origin(c)}/submissions/${s.id}`)]
+      mail(c.env.DB, submitter, 'fee_due', { title: s.title, amount: `${currency} ${amount}` }, `${origin(c)}/submissions/${s.id}`, undo)]
   },
+  unaccepted: (c, s) => (c.get('settings').fees_amount && c.get('settings').fees_currency ? [{ do: 'remove', table: 'payments', where: { submission_id: s.id, status: 'due' } }] : []),
   async blocks(db, s) {
     const p = await find(db, s.id)
     return p && p.status !== 'paid' && p.status !== 'waived' ? 'The publication fee has not been paid or waived yet.' : null

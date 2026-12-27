@@ -18,8 +18,8 @@ export const issueName = (i: Issue) => t('Vol. {volume} No. {number} ({year})', 
 export const publishedIssues = (db: D1Database) =>
   all<Issue>(db, 'SELECT * FROM issues WHERE published_at IS NOT NULL ORDER BY volume DESC, number DESC')
 
-/** Published articles matching a trusted SQL condition on s (submissions) or i (issues). */
-export async function articles(db: D1Database, where = '1', params: Value[] = [], tail = 'ORDER BY i.volume DESC, i.number DESC, sec.position, s.id'): Promise<Article[]> {
+/** Published articles matching a trusted SQL condition on s (submissions) or i (issues). `preview` adds those that wait in an issue, for editors only. */
+export async function articles(db: D1Database, where = '1', params: Value[] = [], tail = 'ORDER BY i.volume DESC, i.number DESC, sec.position, s.id', preview = false): Promise<Article[]> {
   const rows = await all<Submission & { section: string; notice: NoticeKind | null; galley: number; views: number; downloads: number; i_volume: number; i_number: number; i_year: number; i_title: string; i_published: string }>(db, `
     SELECT s.*, sec.title AS section, i.volume AS i_volume, i.number AS i_number, i.year AS i_year, i.title AS i_title, i.published_at AS i_published,
       EXISTS (SELECT 1 FROM files f WHERE f.submission_id = s.id AND f.kind = 'galley') AS galley,
@@ -27,10 +27,10 @@ export async function articles(db: D1Database, where = '1', params: Value[] = []
       (SELECT COALESCE(SUM(downloads), 0) FROM usage_daily u WHERE u.submission_id = s.id) AS downloads,
       (SELECT kind FROM notices n WHERE n.submission_id = s.id ORDER BY kind = 'retraction' DESC, kind = 'concern' DESC LIMIT 1) AS notice
     FROM submissions s JOIN issues i ON i.id = s.issue_id JOIN sections sec ON sec.id = s.section_id
-    WHERE s.status = 'published' AND i.published_at IS NOT NULL AND ${where} ${tail}`, ...params)
+    WHERE ${preview ? "s.status IN ('scheduled', 'published')" : "s.status = 'published' AND i.published_at IS NOT NULL"} AND ${where} ${tail}`, ...params)
   const people = await authorsOf(db, rows.map((r) => r.id))
   return rows.map((r) => ({
-    ...r, authors: people.get(r.id) ?? [],
+    ...r, published_at: r.published_at ?? now(), authors: people.get(r.id) ?? [],
     // Marked here, so that lists, citations, indexes and Crossref all say so
     ...(r.notice === 'retraction' && { title: `RETRACTED: ${r.title}`, title_alt: r.title_alt && `RETRACTED: ${r.title_alt}` }),
     issue: { id: r.issue_id!, volume: r.i_volume, number: r.i_number, year: r.i_year, title: r.i_title, description: '', published_at: r.i_published },

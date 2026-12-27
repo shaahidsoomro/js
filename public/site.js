@@ -105,6 +105,7 @@ all('[data-authors]').forEach((box) => {
 
 // Drafts: a long form saves what is typed a few seconds after each change
 const stopSaving = new WeakMap()
+const saveNow = new WeakMap()
 all('form[data-draft]').forEach((form) => {
   const note = form.querySelector('[data-draft-note]')
   const status = note.querySelector('[data-draft-status]')
@@ -117,19 +118,23 @@ all('form[data-draft]').forEach((form) => {
     clearTimeout(timer)
     timer = 0
     const body = new URLSearchParams([...new FormData(form)].filter(([, v]) => typeof v === 'string'))
+    // Only the newest text counts
+    sending?.abort()
     sending = new AbortController()
     const { signal } = sending
     let saved = false
     // A page that is closing can still send up to 64 KB
     try { saved = (await fetch(address, { method: 'POST', body, signal, headers: { 'x-form': '1' }, keepalive: leaving && String(body).length < 60_000 })).status === 204 } catch { /* told below */ }
-    if (signal.aborted) return
+    if (signal.aborted) return false
     status.textContent = saved ? say('Draft saved at {time}.').replace('{time}', new Date().toLocaleTimeString(root.lang === 'ur' ? 'ur-PK' : 'en-GB', { hour: '2-digit', minute: '2-digit' })) : say('The draft could not be saved. Please keep a copy of your text.')
     if (saved) remove.hidden = false
+    return saved
   }
   form.addEventListener('input', (e) => { if (e.target.type !== 'file') timer ||= setTimeout(save, 4000) })
   // Added and removed authors change the form without typing
   form.addEventListener('click', (e) => { if (e.target.closest('[data-add], [data-remove]')) timer ||= setTimeout(save, 4000) })
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && timer) save(true) })
+  saveNow.set(form, save)
   stopSaving.set(form, () => { clearTimeout(timer); timer = 0; sending?.abort() })
   remove.addEventListener('click', async () => {
     if (!confirm(say('Delete this draft and start again?'))) return
@@ -137,6 +142,89 @@ all('form[data-draft]').forEach((form) => {
     try { if ((await fetch(`${address}/delete`, { method: 'POST', body: new URLSearchParams(), headers: { 'x-form': '1' } })).status === 204) location.reload() } catch { /* the draft stays */ }
   })
 })
+
+// Steps: a long form shows one part at a time, checks it before the next, and opens where the writer stopped
+all('form[data-wizard]').forEach((form) => {
+  const steps = all('[data-step]', form)
+  const [head, text, bar, nav, next, back, later] = ['[data-wizard-head]', '[data-wizard-text]', 'progress', '[data-wizard-nav]', '[data-wizard-next]', '[data-wizard-back]', '[data-wizard-later]'].map((s) => form.querySelector(s))
+  const wording = text.textContent
+  const kept = form.elements.step
+  let at = 0
+  const show = (n, move = true) => {
+    at = Math.min(Math.max(n, 0), steps.length - 1)
+    kept.value = at
+    steps.forEach((s, i) => { s.hidden = i !== at })
+    text.textContent = wording.replace('{n}', at + 1).replace('{total}', steps.length).replace('{name}', steps[at].dataset.step)
+    bar.max = steps.length
+    bar.value = at
+    back.hidden = at === 0
+    next.hidden = at === steps.length - 1
+    if (move) { head.scrollIntoView({ block: 'center' }); text.focus({ preventScroll: true }) }
+  }
+  /** Shows the first answer that is missing among the steps before `end`. */
+  const complete = (end) => {
+    for (let i = 0; i < end; i++) {
+      const wrong = [...steps[i].querySelectorAll('input, select, textarea')].find((x) => !x.checkValidity())
+      if (!wrong) continue
+      if (i !== at) show(i, false)
+      wrong.reportValidity()
+      return false
+    }
+    return true
+  }
+  head.hidden = nav.hidden = false
+  show(Number(kept.value) || 0, false)
+  next.addEventListener('click', () => { if (complete(at + 1)) { show(at + 1); saveNow.get(form)() } })
+  back.addEventListener('click', () => show(at - 1))
+  later.addEventListener('click', async () => { later.disabled = true; if (await saveNow.get(form)()) location.assign('/dashboard?ok=draft'); else later.disabled = false })
+  // Enter in a text field presses the sending button, even while its step is hidden
+  form.querySelector('[data-wizard-send]').addEventListener('click', (e) => {
+    if (at < steps.length - 1) { e.preventDefault(); next.click() } else if (!complete(steps.length)) e.preventDefault()
+  })
+})
+
+// Board: dropping a card presses the same button as its Move menu
+const board = document.querySelector('[data-board]')
+if (board) {
+  const message = document.querySelector('[data-board-message]')
+  let card = null
+  const buttonFor = (column) => card && all('.move button', card).find((b) => b.value === column.dataset.column)
+  const clear = () => all('.can-drop, .over', board).forEach((x) => x.classList.remove('can-drop', 'over'))
+  board.addEventListener('dragstart', (e) => {
+    card = e.target.closest('li[draggable]')
+    if (!card) return
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', card.querySelector('h3').textContent)
+    all('[data-column]', board).forEach((c) => c.classList.toggle('can-drop', !!buttonFor(c)))
+  })
+  board.addEventListener('dragover', (e) => {
+    const column = e.target.closest('[data-column]')
+    if (!card || !column) return
+    e.preventDefault()
+    all('.over', board).forEach((x) => x !== column && x.classList.remove('over'))
+    if (buttonFor(column)) column.classList.add('over')
+  })
+  board.addEventListener('dragend', () => { clear(); card = null })
+  board.addEventListener('drop', (e) => {
+    const column = e.target.closest('[data-column]')
+    if (!card || !column) return
+    e.preventDefault()
+    const button = buttonFor(column)
+    message.hidden = true
+    if (button) { card.querySelector('.move').open = true; button.click(); return }
+    if (column.contains(card)) return
+    message.textContent = `This submission cannot move to "${column.dataset.column}". Its Move menu shows where it can go.`
+    message.hidden = false
+    message.focus()
+  })
+}
+
+// The form that a link asked for
+const wanted = document.querySelector('[data-go]')
+if (wanted) {
+  wanted.scrollIntoView({ block: 'start' })
+  wanted.querySelector('input:not([type=hidden]), select, textarea')?.focus({ preventScroll: true })
+}
 
 // Letters: a decision starts from one, and nothing the editor wrote is lost without asking
 all('[data-letters]').forEach((box) => {

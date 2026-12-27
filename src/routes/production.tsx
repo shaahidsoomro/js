@@ -9,6 +9,7 @@ import { ACCEPT, storeFile } from '../lib/files'
 import { id, readForm, text } from '../lib/form'
 import { t } from '../lib/i18n'
 import { mail } from '../lib/mail'
+import { newUndo, undoable } from '../lib/undo'
 import { Check, Field, names, Page, STAGES, When } from '../views/ui'
 import { Files } from '../views/submission'
 
@@ -109,7 +110,8 @@ production.post('/editor/submissions/:id/stage', editorOnly, async (c) => {
   const staff = chosen ? await one<User>(db, 'SELECT * FROM users WHERE id = ? AND is_copyeditor = 1 AND disabled = 0', Number(chosen) || 0) : null
   if (chosen && !staff) throw new UserError('Please choose a copyeditor from the list.')
   if (staff && await isAuthor(db, staff, s)) throw new UserError('This person is an author of the submission.')
-  await commit(db, [moveStage(db, s.id, [text(f, 'from', 'Step') as Stage], stage as Stage), db.prepare('UPDATE submissions SET staff_id = ? WHERE id = ?').bind(staff?.id ?? null, s.id), logEvent(db, s.id, me(c).id, `Production: ${STAGES[stage as keyof typeof STAGES]}${staff ? `, ${staff.given_name} ${staff.family_name}` : ''}`),
-    ...(staff && staff.id !== s.staff_id ? [mail(db, staff, 'copyediting', { title: s.title }, `${origin(c)}/production/${s.id}`)] : [])])
-  return c.redirect(`/editor/submissions/${s.id}?ok=saved`, 303)
+  const undo = newUndo()
+  await commit(db, [undoable(c, undo, 'Production step', [{ do: 'set', table: 'submissions', where: { id: s.id, status: 'accepted', stage, staff_id: staff?.id ?? null }, values: { stage: s.stage, staff_id: s.staff_id } }], s.id), moveStage(db, s.id, [text(f, 'from', 'Step') as Stage], stage as Stage), db.prepare('UPDATE submissions SET staff_id = ? WHERE id = ?').bind(staff?.id ?? null, s.id), logEvent(db, s.id, me(c).id, `Production: ${STAGES[stage as keyof typeof STAGES]}${staff ? `, ${staff.given_name} ${staff.family_name}` : ''}`),
+    ...(staff && staff.id !== s.staff_id ? [mail(db, staff, 'copyediting', { title: s.title }, `${origin(c)}/production/${s.id}`, undo)] : [])])
+  return c.redirect(`/editor/submissions/${s.id}?ok=saved&undo=${undo}`, 303)
 })

@@ -9,7 +9,12 @@
   // Cloudflare creates the DNS record and certificate. The domain must be in the same account.
   "routes": [{ "pattern": "journal.pakanthro.org", "custom_domain": true }],
   // For another account, use the ID printed by: npx wrangler d1 create jihss
-  "d1_databases": [{ "binding": "DB", "database_name": "jihss", "database_id": "25ec8d59-4524-4fd5-be7c-976871034203", "migrations_dir": "migrations" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "jihss", "database_id": "25ec8d59-4524-4fd5-be7c-976871034203", "migrations_dir": "migrations" },
+    // The practice journal: the same tables, invented content. For another account: npx wrangler d1 create jihss-practice
+    { "binding": "PRACTICE", "database_name": "jihss-practice", "database_id": "032793a9-1d23-43f5-9302-4ac47bb158f8", "migrations_dir": "migrations" }],
+  // When this version was put online, for the health panel
+  "version_metadata": { "binding": "VERSION" },
   // For another account, use the ID printed by: npx wrangler kv namespace create jihss-files
   "kv_namespaces": [{ "binding": "FILES", "id": "3dfa28f429de4d79b0399f6d19fea500" }],
   "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }],

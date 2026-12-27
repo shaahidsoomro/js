@@ -3,12 +3,33 @@ import type { C } from '../types'
 import { me } from '../lib/auth'
 import { Page } from './ui'
 
+/** The screens of the editorial office. Simple mode shows the first kind only; every screen still opens from the search or a link. */
+export const screens = (c: C): { link: string; name: string; everyday: boolean }[] => {
+  const admin = !!me(c).is_admin
+  return [
+    { link: '/editor', name: 'Submissions', everyday: true }, { link: '/editor/issues', name: 'Issues', everyday: true }, { link: '/editor/content', name: 'Content', everyday: true },
+    { link: '/editor/letters', name: 'Letters', everyday: false }, { link: '/editor/indexing', name: 'Indexing', everyday: false },
+    ...(admin ? [{ link: '/editor/users', name: 'People', everyday: true }, { link: '/editor/emails', name: 'Emails', everyday: false }, { link: '/editor/plugins', name: 'Plugins', everyday: false }, { link: '/editor/settings', name: 'Settings', everyday: false }, { link: '/editor/health', name: 'Setup and health', everyday: true }] : []),
+    { link: '/editor/trash', name: 'Undo and trash', everyday: true },
+  ]
+}
+const within = (path: string, link: string) => path === link || path.startsWith(`${link}/`)
+
 /** The frame of every page in the editorial office. */
 export const Office: FC<PropsWithChildren<{ c: C; title: string }>> = ({ c, title, children }) => {
-  const tabs: [string, string][] = [['/editor', 'Submissions'], ['/editor/issues', 'Issues'], ['/editor/content', 'Content'], ['/editor/letters', 'Letters'], ['/editor/indexing', 'Indexing'], ...(me(c).is_admin ? [['/editor/users', 'People'], ['/editor/emails', 'Emails'], ['/editor/plugins', 'Plugins'], ['/editor/settings', 'Settings'], ['/editor/health', 'Setup and health']] as [string, string][] : [])]
-  const current = tabs.findLast(([p]) => c.req.path === p || c.req.path.startsWith(`${p}/`))?.[0]
-  return <Page c={c} title={title}><nav class="tabs" aria-label="Editorial office">{tabs.map(([p, l]) => <a href={p} aria-current={p === current ? 'page' : undefined}>{l}</a>)}</nav>{children}</Page>
+  const advanced = !!me(c).advanced
+  const path = c.req.path
+  const current = screens(c).findLast((x) => within(path, x.link))?.link
+  // The screen someone is on always has its tab
+  const tabs = screens(c).filter((x) => advanced || x.everyday || x.link === current)
+  return <Page c={c} title={title}><div class="office-top">
+    <form action="/editor/search" class="find" role="search"><label class="sr" for="find">Search submissions, people, issues and settings</label><input id="find" name="q" type="search" maxlength={100} value={path === '/editor/search' ? c.req.query('q') : undefined} placeholder="Find a submission, person, issue or setting" /><button class="button">Find</button></form>
+    <form method="post" action="/editor/mode" class="switch modes" role="group" aria-label="Screens"><button name="mode" value="simple" aria-pressed={advanced ? 'false' : 'true'}>Simple</button><button name="mode" value="advanced" aria-pressed={advanced ? 'true' : 'false'}>Advanced</button></form></div>
+    <nav class="tabs" aria-label="Editorial office">{tabs.map((x) => <a href={x.link} aria-current={x.link === current ? 'page' : undefined}>{x.name}</a>)}</nav>{children}</Page>
 }
+
+/** Something rarely needed: open in Advanced mode, one click away in Simple mode. */
+export const Rare: FC<PropsWithChildren<{ c: C; label: string; open?: boolean }>> = ({ c, label, open, children }) => (me(c).advanced ? <>{children}</> : <details open={open}><summary>{label}</summary><div class="space">{children}</div></details>)
 
 export interface Task { title: string; text: string; link: string; action: string; urgent?: boolean }
 /** What needs a person today: one thing and one button on each card. */

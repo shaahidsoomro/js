@@ -28,6 +28,7 @@ export const DETAILS = {
   amount: ['The fee', 'PKR 15000'],
   result: ['What the office decided about the fee', 'We have received your payment. Thank you.'],
   notice: ['The type of notice: correction, expression of concern or retraction', 'correction'],
+  items: ['The news since the last summary, each with its link', 'New submission: Listening to elders\nhttps://journal.pakanthro.org/editor/submissions/12\n\nReview received: Markets after dark\nhttps://journal.pakanthro.org/editor/submissions/9'],
   reference: ['Payment reference the author entered', 'HBL-204518'],
 } as const
 
@@ -88,6 +89,8 @@ export const MESSAGES = define({
     body: 'Dear {name},\n\nThe author {answer} of "{title}".' },
   copyediting: { group: 'Editors and copyeditors', name: 'Assigned to a copyeditor', details: ['title'], subject: 'For copyediting: {title}', button: 'Open the article',
     body: 'Dear {name},\n\nYou have been assigned to prepare "{title}" for publication.' },
+  digest: { group: 'Editors and copyeditors', name: 'Daily or weekly summary', details: ['items'], needs: ['items'], subject: 'Your summary from {acronym}', button: 'Open the journal',
+    body: 'Dear {name},\n\nThis is what happened at {journal} since your last summary.\n\n{items}\n\nYou can change how often you get this in your profile.' },
   waiver: { group: 'Editors and copyeditors', name: 'Fee waiver requested', details: ['title'], subject: 'Waiver requested: {title}', button: 'Open the submission',
     body: 'Dear {name},\n\nThe author of "{title}" has asked for a fee waiver.' },
   payment: { group: 'Editors and copyeditors', name: 'Payment to check', details: ['title', 'reference'], needs: ['reference'], subject: 'Payment to check: {title}', button: 'Open the submission',

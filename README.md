@@ -22,7 +22,7 @@ It runs on Cloudflare's free plan and your Google Workspace. Know their limits:
 You need Node.js 22 or later, a Cloudflare account and a Google Workspace mailbox.
 
 1. `npm install`, then `npx wrangler login`
-2. `npx wrangler d1 create jihss`, and copy the ID it prints into `database_id` in `wrangler.jsonc`
+2. `npx wrangler d1 create jihss` and `npx wrangler d1 create jihss-practice`, and copy the IDs they print into `database_id` in `wrangler.jsonc`. The second database holds the practice journal
 3. `npx wrangler kv namespace create jihss-files`, and copy the ID it prints into `kv_namespaces` in `wrangler.jsonc`
 4. `npm run deploy`
 5. `npx wrangler secret put SETUP_TOKEN`, and enter a long random value
@@ -103,8 +103,17 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 ## Daily work
 
 - **Needs your attention:** the first page of the editorial office shows what waits for a person, most urgent first. Editors never see cards about their own papers
+- **Simple and Advanced:** Simple shows the everyday screens only, Advanced all of them. Everyone chooses at the top of the office; new accounts start with Simple. It changes what is shown, not what someone may do
+- **Search:** one box finds submissions, people, issues, texts, screens and settings, as far as the person may open them
+- **Steps:** sending a manuscript, publishing an issue and setting up the journal go one step at a time, with a progress bar, and can be stopped and continued later
+- **Undo:** the message after a change has an *Undo* button, and *Undo and trash* lists the changes of the last day. Email about such a change waits ten minutes; once it has left, or someone changed the same thing again, undoing is refused. Publishing cannot be undone. See `src/lib/undo.ts`
+- **Preview:** issues, articles, pages, announcements, notices and decision emails can be seen before they are published or sent
+- **Trash:** deleted announcements, letters, empty issues and submissions (new, declined or withdrawn, by administrators) can be restored for 30 days
+- **Summary email:** editors and copyeditors can choose one email a day or a week under *Profile*. Everything else is still sent at once
+- **Practice journal:** a sample journal with its own database, where editors can play every role. No email leaves it. See `src/lib/practice.ts`
+- **Help:** every office screen, and every screen of authors, reviewers and copyeditors, starts with *Help with this page*. The texts are in `src/lib/help.ts`
 - **Handling editor:** each submission can have one editor, chosen on its page, or by itself when its section has an editor under *Settings > Sections*. Its messages then go to that person instead of every editor, and *Mine* shows what someone handles. All editors can still open and act on every submission except their own, so that someone can step in. If the person stops being an editor, the submission goes back to all editors
-- **Board:** *Submissions > Board* shows every open submission by stage, whom it waits for, and for how long nothing has happened
+- **Board:** *Submissions > Board* shows every open submission by stage, whom it waits for, and for how long nothing has happened. Dragging a card, or its *Move* menu, moves it, or opens the form for the decision, reviewer or issue that the move needs
 - **Reminders to reviewers:** three days before the deadline; once after a week without an answer to the invitation; and after the deadline up to three times, at least five days apart. Editors can also send one with *Remind*, at most once a day
 - **Letters:** decisions can start from a shared letter under **Letters**. Parts in `[[ ]]` must be completed before the decision can be sent
 - **Drafts:** submissions, revisions, reviews and decisions save themselves while people type. Chosen files are not saved. Only the writer can see a draft; it is deleted when the form is sent, or after 180 days, and is not part of the backup
@@ -156,7 +165,7 @@ Readers, authors, reviewers and copyeditors can use the site in English or Urdu.
 - `npm run dev` starts the site at http://localhost:8787
 - `npm test` runs the tests in the Workers runtime; `npm run typecheck` checks types
 
-`src/routes` holds the pages by audience: `public`, `feeds` (OAI-PMH, RSS, sitemap), `account`, `workspace` (authors and reviewers), `production` (copyediting and proofs) and `editor`. `migrations` holds the database schema; add a new numbered file for each change and never edit one that has been applied.
+`src/routes` holds the pages by audience: `public`, `feeds` (OAI-PMH, RSS, sitemap), `account`, `workspace` (authors and reviewers), `production` (copyediting and proofs) and `editor`. `migrations` holds the database schema; add a new numbered file for each change, name it in `src/lib/version.ts`, and never edit one that has been applied.
 
 ## Rules the code enforces
 

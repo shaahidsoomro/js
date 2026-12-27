@@ -130,6 +130,16 @@ export async function checkBackup(env: Env) {
   }
 }
 
+/** Delete the copies of files that were deleted for good. What Drive refuses stays, and is reported. */
+export async function dropCopies(env: Env, ids: string[]) {
+  const box = ids.length ? await ready(env) : null
+  if (!box) return
+  try {
+    const token = await accessToken(env, box)
+    for (const id of ids) await drive(token, `${DRIVE}/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((e) => { if (e.status !== 404) throw e })
+  } catch (e) { console.error(e) }
+}
+
 /** Fetch a file that the site has lost, and put it back. Null when there is no usable copy. */
 export async function restore(env: Env, f: FileRow): Promise<ArrayBuffer | null> {
   if (!f.backup_id) return null

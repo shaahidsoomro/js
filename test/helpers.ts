@@ -2,7 +2,7 @@ import { applyD1Migrations } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { expect } from 'vitest'
 
-export const prepare = () => applyD1Migrations(env.DB, env.MIGRATIONS)
+export const prepare = async () => { await applyD1Migrations(env.DB, env.MIGRATIONS); await applyD1Migrations(env.PRACTICE!, env.MIGRATIONS) }
 export const PDF = '%PDF-1.4\n%%EOF'
 export const PASSWORD = 'correct horse battery'
 let ip = 0

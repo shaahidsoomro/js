@@ -1,12 +1,12 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import { getCookie, setCookie } from 'hono/cookie'
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { csrf } from 'hono/csrf'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
-import { type App, type C, type Env, type PageLink, type Settings, UserError } from './types'
+import { type App, type C, type Env, type PageLink, type Settings, type User, UserError } from './types'
 import { currentUser } from './lib/auth'
-import { now, run } from './lib/db'
+import { now, one, run } from './lib/db'
 import { TURNSTILE } from './lib/human'
 import { type Lang, LANGS, t, withLang } from './lib/i18n'
 import { backup, backupData } from './lib/backup'
@@ -24,6 +24,11 @@ import { production } from './routes/production'
 import { twostep } from './routes/twostep'
 import { publicRoutes } from './routes/public'
 import { workspace } from './routes/workspace'
+import { everyday } from './routes/everyday'
+import { issues } from './routes/issues'
+import { practice } from './routes/practice'
+import { addressOf, isRole, practiceEnv, REAL_ONLY } from './lib/practice'
+import { isEditor } from './lib/access'
 import { daily } from './daily'
 import { Page } from './views/ui'
 
@@ -58,16 +63,32 @@ app.use(secureHeaders({
   contentSecurityPolicy: { defaultSrc: ["'self'"], styleSrcAttr: ["'unsafe-inline'"], imgSrc: ["'self'", 'data:'], objectSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"], frameAncestors: ["'none'"] },
   xFrameOptions: 'DENY', referrerPolicy: 'strict-origin-when-cross-origin',
 }))
+// The practice journal runs on its own database. Only editors who are signed in to the real one can be there
+app.use(async (c, next) => {
+  const role = getCookie(c, 'practice') ?? ''
+  if (role) {
+    const person = isRole(role) && c.env.PRACTICE ? await currentUser(c) : null
+    if (person && isEditor(person)) {
+      c.set('practice', { role, real: c.env })
+      c.env = practiceEnv(c.env)
+    } else deleteCookie(c, 'practice', { path: '/', secure: new URL(c.req.url).protocol === 'https:' })
+  }
+  await next()
+})
 app.use(async (c, next) => {
   const [settings, pages] = await c.env.DB.batch<{ key: string; value: string } & PageLink>([c.env.DB.prepare('SELECT key, value FROM settings'), c.env.DB.prepare('SELECT slug, title, title_ur FROM pages WHERE published = 1 ORDER BY position')])
   c.set('settings', Object.fromEntries(settings!.results.map((r) => [r.key, r.value])) as Settings)
   c.set('pages', pages!.results)
-  c.set('user', await currentUser(c))
+  const role = c.get('practice')?.role
+  c.set('user', role ? await one<User>(c.env.DB, 'SELECT * FROM users WHERE email = ? AND disabled = 0', addressOf(role)) : await currentUser(c))
+  if (role && REAL_ONLY.test(c.req.path)) throw new UserError('This is not part of the practice journal. Leave it first.', 409)
   await next()
   // Pages differ by who is signed in; files and feeds set their own rule
-  if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')
+  if (role) c.header('cache-control', 'private, no-store')
+  else if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')
   if (c.get('settings').launched !== '1') c.header('x-robots-tag', 'noindex')
-  c.executionCtx.waitUntil(background(c.env, c.get('settings'), c.req.method === 'POST' && c.res.status < 400 && !c.req.path.startsWith('/drafts/')))
+  // Practice mail is never sent, and practice files are never backed up
+  if (!role) c.executionCtx.waitUntil(background(c.env, c.get('settings'), c.req.method === 'POST' && c.res.status < 400 && !c.req.path.startsWith('/drafts/')))
 })
 // OAI-PMH harvesters post from other sites and change nothing
 const guard = csrf()
@@ -82,6 +103,9 @@ app.route('/', twostep)
 app.route('/', drafts)
 app.route('/', workspace)
 app.route('/', production)
+app.route('/', practice)
+app.route('/', everyday)
+app.route('/', issues)
 app.route('/', editor)
 app.route('/', office)
 app.route('/', stages)

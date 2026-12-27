@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
-    "seed": "wrangler d1 migrations apply DB --local && node dev/seed.mjs",
+    "dev": "npm run db:local && wrangler dev",
+    "db:local": "wrangler d1 migrations apply DB --local && wrangler d1 migrations apply PRACTICE --local",
+    "seed": "npm run db:local && node dev/seed.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "db:migrate": "wrangler d1 migrations apply DB --remote && wrangler d1 migrations apply PRACTICE --remote",
     "deploy": "npm run typecheck && npm run db:migrate && wrangler deploy"
   },
   "dependencies": {

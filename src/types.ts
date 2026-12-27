@@ -2,6 +2,9 @@ import type { Context } from 'hono'
 
 export interface Env {
   DB: D1Database
+  /** The practice journal. It shares nothing with the real one. */
+  PRACTICE?: D1Database
+  VERSION?: { id: string; tag: string; timestamp: string }
   FILES: KVNamespace
   AUTH_LIMIT: RateLimit
   MAIL_FROM: string
@@ -21,11 +24,12 @@ export interface User {
   id: number; email: string; given_name: string; family_name: string; affiliation: string; country: string
   orcid: string; interests: string; is_admin: number; is_editor: number; is_reviewer: number; is_copyeditor: number
   verified_at: string | null; disabled: number; totp_secret: string; totp_on: number; totp_step: number
+  /** Shows every screen of the editorial office, not only the everyday ones. */ advanced: number; digest: '' | 'daily' | 'weekly'
 }
 
 export type Settings = Record<string, string>
 export interface PageLink { slug: string; title: string; title_ur: string }
-export type App = { Bindings: Env; Variables: { user: User | null; settings: Settings; pages: PageLink[]; /** The answer is an email to show in a frame. */ email?: boolean; /** The page holds the check for people. */ human?: boolean } }
+export type App = { Bindings: Env; Variables: { user: User | null; settings: Settings; pages: PageLink[]; /** The answer is an email to show in a frame. */ email?: boolean; /** The page holds the check for people. */ human?: boolean; /** Set in the practice journal, where env.DB is the practice database: who the visitor plays, and the real environment. */ practice?: { role: string; real: Env } } }
 export type C = Context<App>
 
 export type Status = 'submitted' | 'in_review' | 'revisions' | 'accepted' | 'scheduled' | 'published' | 'declined' | 'withdrawn'
@@ -40,7 +44,7 @@ export interface Submission {
   submitted_at: string; published_at: string | null; updated_at: string
 }
 export interface Author { id: number; submission_id: number; given_name: string; family_name: string; email: string; affiliation: string; country: string; orcid: string }
-export interface Issue { id: number; volume: number; number: number; year: number; title: string; description: string; published_at: string | null }
+export interface Issue { id: number; volume: number; number: number; year: number; title: string; description: string; published_at: string | null; /** Where someone stopped in the steps for publishing it. */ step?: number }
 export interface FileRow { id: number; submission_id: number; kind: 'manuscript' | 'review' | 'copyedit' | 'galley' | 'receipt'; round: number; r2_key: string; name: string; mime: string; size: number; created_at: string; backup_id: string; backup_at: string }
 export interface Review {
   id: number; submission_id: number; reviewer_id: number; round: number; status: 'invited' | 'accepted' | 'declined' | 'completed' | 'cancelled'

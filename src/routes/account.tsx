@@ -3,6 +3,7 @@ import { type App, type User, UserError } from '../types'
 import { checkPassword, hashPassword, issueToken, limited, me, safeNext, sameSecret, signedIn, signIn, signOut, useToken } from '../lib/auth'
 import { now, one, run } from '../lib/db'
 import { countries, country, email, newAccount, orcid, password, readForm, text } from '../lib/form'
+import { releaseNews } from '../lib/digest'
 import { mustBeHuman } from '../lib/human'
 import { mail } from '../lib/mail'
 import { t } from '../lib/i18n'
@@ -99,15 +100,18 @@ account.get('/profile', signedIn, async (c) => {
     <p class="muted">{t('Signed in as')}{' '}{u.email}{!!has.google && <>. {t('You can sign in with Google.')}</>}</p>
     <div class="pair"><Field label={t('Given name')} name="given_name" value={u.given_name} max={100} /><Field label={t('Family name')} name="family_name" value={u.family_name} max={100} /></div>
     <Field label={t('Affiliation')} name="affiliation" value={u.affiliation} optional /><Field label={t('Country')} name="country" value={u.country} options={countries()} optional /><Field label={t('ORCID iD')} name="orcid" value={u.orcid} optional hint={t('For example 0000-0002-1825-0097')} />
-    <Check name="reviewer" checked={!!u.is_reviewer} label={t('I am willing to review submissions')} /><Field label={t('Research interests')} name="interests" value={u.interests} max={500} optional /><button class="button">{t('Save')}</button></form>
+    <Check name="reviewer" checked={!!u.is_reviewer} label={t('I am willing to review submissions')} /><Field label={t('Research interests')} name="interests" value={u.interests} max={500} optional />
+    {!!(u.is_editor || u.is_admin || u.is_copyeditor) && <Field label={t('News about submissions')} name="digest" value={u.digest} optional options={[['', t('One email for each')], ['daily', t('One summary a day')], ['weekly', t('One summary a week')]]} hint={t('Invitations to review, decisions on your own work and account messages always come at once.')} />}<button class="button">{t('Save')}</button></form>
     {has.password ? <form method="post" action="/profile/password" class="panel fields"><h2>{t('Change password')}</h2><Field label={t('Current password')} name="current" type="password" autocomplete="current-password" /><Field label={t('New password')} name="password" type="password" max={200} autocomplete="new-password" hint={t('At least 12 characters. This signs you out everywhere.')} /><button class="button quiet">{t('Change password')}</button></form>
       : <section class="panel"><h2>{t('Password')}</h2><p>{t('This account has no password. To sign in without Google as well, choose one through a link we email to you.')}</p><p><a class="button quiet" href="/forgot">{t('Choose a password')}</a></p></section>}
     <section class="panel"><h2>{t('Two-step sign-in')}</h2><p><span class={`status ${u.totp_on ? 'good' : ''}`}>{u.totp_on ? t('On') : t('Off')}</span></p><p>{t('With this on, signing in needs your password and a code from your phone. Someone who learns your password still cannot get in.')}{!!has.google && <> {t('Signing in with Google needs the code too.')}</>}</p><p><a class="button quiet" href="/profile/two-step">{u.totp_on ? t('Change') : t('Set up')}</a></p></section></div></Page>)
 })
 account.post('/profile', signedIn, async (c) => {
   const f = await readForm(c)
-  await run(c.env.DB, 'UPDATE users SET given_name = ?, family_name = ?, affiliation = ?, country = ?, orcid = ?, interests = ?, is_reviewer = ? WHERE id = ?', text(f, 'given_name', 'Given name', { max: 100 }), text(f, 'family_name', 'Family name', { max: 100 }),
-    text(f, 'affiliation', 'Affiliation', { optional: true }), country(text(f, 'country', 'Country', { optional: true })), orcid(text(f, 'orcid', 'ORCID iD', { optional: true })), text(f, 'interests', 'Research interests', { max: 500, optional: true }), f.reviewer === '1' ? 1 : 0, me(c).id)
+  const digest = f.digest === 'daily' || f.digest === 'weekly' ? f.digest : ''
+  await run(c.env.DB, 'UPDATE users SET given_name = ?, family_name = ?, affiliation = ?, country = ?, orcid = ?, interests = ?, is_reviewer = ?, digest = ?, digest_at = CASE WHEN digest = ? THEN digest_at ELSE ? END WHERE id = ?', text(f, 'given_name', 'Given name', { max: 100 }), text(f, 'family_name', 'Family name', { max: 100 }),
+    text(f, 'affiliation', 'Affiliation', { optional: true }), country(text(f, 'country', 'Country', { optional: true })), orcid(text(f, 'orcid', 'ORCID iD', { optional: true })), text(f, 'interests', 'Research interests', { max: 500, optional: true }), f.reviewer === '1' ? 1 : 0, digest, digest, now(), me(c).id)
+  if (!digest) await releaseNews(c.env.DB, me(c).email).run()
   return c.redirect('/profile?ok=saved', 303)
 })
 account.post('/profile/password', signedIn, async (c) => {

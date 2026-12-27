@@ -1,6 +1,7 @@
 import type { Env, Settings } from '../types'
 import { active } from '../plugins'
 import { inDays, now, one } from './db'
+import { LATEST } from './version'
 import type { Mailbox } from './gmail'
 
 /** One thing to do before launch. */
@@ -10,15 +11,15 @@ export interface Health { name: string; state: 'good' | 'act' | 'bad'; text: str
 
 interface Facts {
   admins: number; open_admins: number; editors: number; reviewers: number; copyeditors: number; board: number; archiving: number
-  files: number; copied: number; bytes: number; waiting: number; stuck: number; oldest: string | null; doi_failed: number; doi_waiting: number; no_doi: number; overdue: number
+  migration: string | null; files: number; copied: number; bytes: number; waiting: number; stuck: number; oldest: string | null; doi_failed: number; doi_waiting: number; no_doi: number; overdue: number
 }
 
 const facts = (db: D1Database) => one<Facts>(db, `SELECT
   (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled = 0) AS admins, (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled = 0 AND totp_on = 0) AS open_admins,
   (SELECT COUNT(*) FROM users WHERE is_editor = 1 AND disabled = 0) AS editors, (SELECT COUNT(*) FROM users WHERE is_reviewer = 1 AND disabled = 0) AS reviewers, (SELECT COUNT(*) FROM users WHERE is_copyeditor = 1 AND disabled = 0) AS copyeditors,
-  (SELECT COUNT(*) FROM board) AS board, (SELECT COUNT(*) FROM pages WHERE slug = 'archiving' AND published = 1) AS archiving,
+  (SELECT COUNT(*) FROM board) AS board, (SELECT MAX(name) FROM d1_migrations) AS migration, (SELECT COUNT(*) FROM pages WHERE slug = 'archiving' AND published = 1) AS archiving,
   (SELECT COUNT(*) FROM files) AS files, (SELECT COUNT(*) FROM files WHERE backup_id <> '') AS copied, (SELECT COALESCE(SUM(size), 0) FROM files) AS bytes,
-  (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL) AS waiting, (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND attempts >= 6) AS stuck, (SELECT MIN(created_at) FROM outbox WHERE sent_at IS NULL) AS oldest,
+  (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND digest = '') AS waiting, (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND attempts >= 6) AS stuck, (SELECT MIN(created_at) FROM outbox WHERE sent_at IS NULL AND digest = '') AS oldest,
   (SELECT COUNT(*) FROM doi_deposits WHERE status = 'failed') AS doi_failed, (SELECT COUNT(*) FROM doi_deposits WHERE status = 'queued') AS doi_waiting, (SELECT COUNT(*) FROM submissions WHERE status = 'published' AND doi = '') AS no_doi,
   (SELECT COUNT(*) FROM reviews WHERE status IN ('invited', 'accepted') AND due_at < ?) AS overdue`, now())
 
@@ -67,6 +68,9 @@ export async function inspect(env: Env, s: Settings, box: Mailbox | null): Promi
     f.open_admins ? { name: 'Security', state: 'bad', text: `${count(f.open_admins, 'administrator')} of ${f.admins} without two-step sign-in.`, link: '/editor/users', action: 'See who' }
       : env.SETUP_TOKEN ? { name: 'Security', state: 'act', text: 'The secret SETUP_TOKEN is still stored in Cloudflare. It is no longer needed; delete it there.' }
         : { name: 'Security', state: 'good', text: 'Every administrator uses two-step sign-in.' },
+    (f.migration ?? '') < LATEST ? { name: 'Updates', state: 'bad', text: 'The site was updated, but its database was not. Whoever looks after the site should run "npm run db:migrate".' }
+      : env.VERSION && age(env.VERSION.timestamp) > 365 ? { name: 'Updates', state: 'act', text: `The site was last updated on ${env.VERSION.timestamp.slice(0, 10)}. Ask whoever looks after it to update its parts once a year.` }
+        : { name: 'Updates', state: 'good', text: env.VERSION?.timestamp ? `Up to date since ${env.VERSION.timestamp.slice(0, 10)}. Cloudflare keeps the servers updated.` : 'Up to date. Cloudflare keeps the servers updated.' },
     f.bytes > 950_000_000 ? { name: 'Storage', state: 'bad', text: `${Math.ceil(f.bytes / 1e6)} of 1,000 MB used. Uploads will fail soon.`, ...settings }
       : { name: 'Storage', state: f.bytes > 800_000_000 ? 'act' : 'good', text: `${Math.ceil(f.bytes / 1e6)} of 1,000 MB used.` },
     // One day's grace, because the work starts with the first visit of a day
@@ -76,9 +80,9 @@ export async function inspect(env: Env, s: Settings, box: Mailbox | null): Promi
       : f.doi_failed ? { name: 'DOIs', state: 'bad', text: `Crossref refused ${count(f.doi_failed, 'article')}. The reason is on the submission page.`, link: '/editor?status=published', action: 'See published articles' }
         : crossrefProblems.length ? { name: 'DOIs', state: 'act', text: crossrefProblems[0]!, link: '/editor/plugins', action: 'Open Plugins' }
           : { name: 'DOIs', state: 'good', text: f.doi_waiting ? `${f.doi_waiting} waiting to be registered.` : 'Nothing is waiting.' },
-    s.launched !== '1' ? { name: 'Search engines and indexes', state: 'act', text: 'Hidden, because the journal is not launched.', ...settings }
-      : !issn ? { name: 'Search engines and indexes', state: 'act', text: 'Search engines may list the site. Most indexes also need an ISSN.', ...settings }
-        : { name: 'Search engines and indexes', state: 'good', text: 'Open to search engines and OAI-PMH harvesters.' },
+    s.launched !== '1' ? { name: 'Indexing', state: 'act', text: 'Hidden, because the journal is not launched.', ...settings }
+      : !issn ? { name: 'Indexing', state: 'act', text: 'Search engines may list the site. Most indexes also need an ISSN.', ...settings }
+        : { name: 'Indexing', state: 'good', text: 'Open to search engines and OAI-PMH harvesters.' },
     { name: 'Reviews', state: f.overdue ? 'act' : 'good', text: f.overdue ? `${count(f.overdue, 'review is', 'reviews are')} overdue.` : 'None is overdue.', ...(f.overdue && { link: '/editor', action: 'See them' }) },
   ]
   return { steps, health }

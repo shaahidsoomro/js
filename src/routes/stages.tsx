@@ -1,14 +1,17 @@
 // The stage board: every open submission in the column of its stage, with whom it waits for
 import { Hono } from 'hono'
 import type { FC } from 'hono/jsx'
-import type { App, C, Status, Submission } from '../types'
+import { type App, type C, type Stage, type Status, type Submission, UserError } from '../types'
 import { editorOnly, me } from '../lib/auth'
-import { all, now } from '../lib/db'
-import { HANDLER } from '../lib/access'
+import { all, commit, logEvent, move, moveStage, now } from '../lib/db'
+import { handled, HANDLER } from '../lib/access'
+import { readForm, text } from '../lib/form'
+import { newUndo, type Step, undoable } from '../lib/undo'
 import { Office } from '../views/office'
 
 export const stages = new Hono<App>()
 stages.use('/editor/stages', editorOnly)
+stages.use('/editor/stages/*', editorOnly)
 
 export type Row = Submission & { done: number; waiting: number; late: number; mine: number; /** The latest entry in its history. */ moved: string; staff: string | null; /** Its editor, while that person can handle it. */ handler: number | null; editor: string | null; issue: string | null }
 export const MOST = 200
@@ -33,12 +36,29 @@ export const Views: FC<{ board: boolean; own: boolean }> = ({ board, own }) => {
 /** Who handles it, for lists. */
 export const Handler: FC<{ c: C; s: Row }> = ({ c, s }) => s.handler ? <>{s.handler === me(c).id ? 'You' : s.editor}</> : <>No one yet</>
 
-const COLUMNS: [string, (s: Row) => boolean][] = [
+const COLUMNS: [Column, (s: Row) => boolean][] = [
   ['New', (s) => s.status === 'submitted'], ['In review', (s) => s.status === 'in_review'], ['Revisions', (s) => s.status === 'revisions'],
   ['Copyediting', (s) => s.status === 'accepted' && (s.stage === 'copyediting' || s.stage === 'copyedit_author' || !s.stage)],
   ['Typesetting', (s) => s.status === 'accepted' && (s.stage === 'typesetting' || s.stage === 'proof_author')],
   ['Ready', (s) => s.status === 'accepted' && s.stage === 'ready'], ['Scheduled', (s) => s.status === 'scheduled'],
 ]
+type Column = 'New' | 'In review' | 'Revisions' | 'Copyediting' | 'Typesetting' | 'Ready' | 'Scheduled'
+/**
+ * What moving a submission to another column means. Some moves happen at once; others need something from
+ * the editor first, so they open the form for it. A move that is not listed would skip a rule of the journal.
+ */
+function plan(s: Pick<Submission, 'status' | 'stage'>, to: Column): { form: string; label: string } | { stage: Exclude<Stage, ''>; label: string } | null {
+  const inside = { Copyediting: 'copyediting', Typesetting: 'typesetting', Ready: 'ready' } as const
+  if (s.status === 'submitted' || s.status === 'in_review') {
+    if (to === 'In review' && s.status === 'submitted') return { form: 'invite', label: 'Invite a reviewer…' }
+    if (to === 'Revisions') return { form: 'revisions', label: 'Request revisions…' }
+    return to === 'Copyediting' ? { form: 'accept', label: 'Accept…' } : null
+  }
+  if (s.status !== 'accepted' && s.status !== 'scheduled') return null
+  if (to === 'Scheduled' && s.stage === 'ready' && s.status === 'accepted') return { form: 'schedule', label: 'Choose an issue…' }
+  if (to in inside && !(s.status === 'accepted' && inside[to as keyof typeof inside] === s.stage)) return { stage: inside[to as keyof typeof inside], label: s.status === 'scheduled' && to === 'Ready' ? 'Take out of the issue' : `Move to ${to}` }
+  return null
+}
 /** What happens next, and whether an editor has to act. */
 function next(s: Row): { text: string; tone: '' | 'act' | 'bad' } {
   if (s.status === 'submitted') return { text: 'Editor: read it', tone: 'act' }
@@ -61,11 +81,29 @@ stages.get('/editor/stages', async (c) => {
   const rows = await rowsOf(c, null, own)
   // The one that has waited longest comes first
   const columns = COLUMNS.map(([name, belongs]) => ({ name, items: rows.filter(belongs).sort((a, b) => a.moved.localeCompare(b.moved)) }))
-  return c.html(<Office c={c} title="Board"><div class="page-head"><div><h1>Submissions</h1><p class="muted">Every open submission by stage, longest wait first. A submission moves when someone decides, sends a file or replies on its page.</p></div></div><Views board own={own} />
+  return c.html(<Office c={c} title="Board"><div class="page-head"><div><h1>Submissions</h1><p class="muted">Every open submission by stage, longest wait first. Drag one to another column, or use its Move menu. Where a move needs a decision, a reviewer or an issue, the right form opens.</p></div></div><Views board own={own} />
     {rows.length === MOST && <p class="warning">Only the {MOST} submissions that changed last are shown.</p>}
-    <div class="scroll" tabindex={0} role="region" aria-label="Board"><div class="stages">{columns.map(({ name, items }) => <section><h2>{name} <span class="muted">{items.length}</span></h2>
+    <p class="form-error" role="alert" tabindex={-1} data-board-message hidden></p>
+    <div class="scroll" tabindex={0} role="region" aria-label="Board"><div class="stages" data-board>{columns.map(({ name, items }) => <section data-column={name}><h2>{name} <span class="muted">{items.length}</span></h2>
       {items.length ? <ul>{items.map((s) => {
         const n = next(s)
-        return <li class={s.mine ? undefined : n.tone || undefined}><h3 dir="auto">{s.mine ? s.title : <a href={`/editor/submissions/${s.id}`}>{s.title}</a>}</h3>{s.mine ? <p>You are an author, so another editor handles this.</p> : <><p><strong>{n.text}</strong></p><p class="muted">No. {s.id}, {s.round > 1 ? `round ${s.round}, ` : ''}{ago(s.moved)}</p><p class="muted">Editor: <Handler c={c} s={s} /></p></>}</li>
+        const moves = s.mine ? [] : COLUMNS.flatMap(([column]) => { const p = column === name && s.stage !== 'copyedit_author' && s.stage !== 'proof_author' ? null : plan(s, column); return p ? [{ column, label: p.label }] : [] })
+        return <li class={s.mine ? undefined : n.tone || undefined} draggable={moves.length ? 'true' : undefined}><h3 dir="auto">{s.mine ? s.title : <a href={`/editor/submissions/${s.id}`}>{s.title}</a>}</h3>{s.mine ? <p>You are an author, so another editor handles this.</p> : <><p><strong>{n.text}</strong></p><p class="muted">No. {s.id}, {s.round > 1 ? `round ${s.round}, ` : ''}{ago(s.moved)}</p><p class="muted">Editor: <Handler c={c} s={s} /></p>
+          {moves.length > 0 && <details class="move"><summary>Move<span class="sr">: {s.title}</span></summary><form method="post" action={`/editor/stages/${s.id}`}><input type="hidden" name="from" value={`${s.status} ${s.stage}`} />{own && <input type="hidden" name="mine" value="1" />}{moves.map((m) => <button class="button quiet small" name="to" value={m.column}>{m.label}</button>)}</form></details>}</>}</li>
       })}</ul> : <p class="muted">None</p>}</section>)}</div></div></Office>)
+})
+stages.post('/editor/stages/:id', async (c) => {
+  const s = await handled(c)
+  const f = await readForm(c)
+  const to = text(f, 'to', 'Column')
+  if (f.from !== `${s.status} ${s.stage}`) throw new UserError('This submission has changed since you opened the board. Please reload the page.', 409)
+  const p = COLUMNS.some(([name]) => name === to) ? plan(s, to as Column) : null
+  if (!p) throw new UserError('This submission cannot move there. Reviews, decisions and the author’s answers come first.', 409)
+  if ('form' in p) return c.redirect(`/editor/submissions/${s.id}?do=${p.form}`, 303)
+  const db = c.env.DB
+  const undo = newUndo()
+  const taken = s.status === 'scheduled'
+  const step: Step = { do: 'set', table: 'submissions', where: { id: s.id, status: 'accepted', stage: p.stage, ...(taken && { issue_id: null }) }, values: { status: s.status, stage: s.stage, ...(taken && { issue_id: s.issue_id }) } }
+  await commit(db, [...(taken ? [move(db, s.id, ['scheduled'], 'accepted'), db.prepare('UPDATE submissions SET issue_id = NULL WHERE id = ?').bind(s.id)] : []), moveStage(db, s.id, [s.stage], p.stage), undoable(c, undo, `Move on the board: ${to}`, [step], s.id), logEvent(db, s.id, me(c).id, `${taken ? 'Taken out of the issue. ' : ''}Production: ${to}`)])
+  return c.redirect(`/editor/stages?ok=moved&undo=${undo}${f.mine === '1' ? '&mine=1' : ''}`, 303)
 })

@@ -1,5 +1,6 @@
 import type { Hono } from 'hono'
 import type { Child } from 'hono/jsx'
+import type { Step } from '../lib/undo'
 import type { App, Article, C, Env, Settings, Submission, User } from '../types'
 
 export interface PluginSetting { key: string; label: string; hint?: string; rows?: number; checkbox?: boolean; required?: boolean; check?: (value: string) => string }
@@ -20,7 +21,10 @@ export interface Plugin {
   routes?: Hono<App>
 
   // Events
-  accepted?(c: C, s: Submission, submitter: User): D1PreparedStatement[]
+  /** `undo` is the key of the decision, which can be taken back for a while. Give it to every message sent here. */
+  accepted?(c: C, s: Submission, submitter: User, undo: string): D1PreparedStatement[]
+  /** What to take back when an acceptance is undone. */
+  unaccepted?(c: C, s: Submission): Step[]
   published?(c: C, articles: { id: number; volume: number; number: number; year: number }[]): D1PreparedStatement[]
   changed?(c: C, submission: number): D1PreparedStatement[]
   /** A reason why this submission cannot be published yet, or null. */

@@ -5,6 +5,9 @@ import { STYLES } from '../lib/cite'
 import { issueName } from '../lib/db'
 import { type Lang, lang, LANGS, t } from '../lib/i18n'
 import { date, number, safeUrl } from '../lib/text'
+import { helpFor } from '../lib/help'
+import { ROLES } from '../lib/practice'
+import { UNDO_ID } from '../lib/undo'
 import { active } from '../plugins'
 
 export { origin } from '../lib/access'
@@ -14,9 +17,10 @@ const NOTICES: Record<string, string> = {
   twostep: 'Two-step sign-in is on. One thing is left: create your recovery codes.', twostepoff: 'Two-step sign-in is off.',
   backup: 'The backup is on. Files are copied a few at a time.', backingup: 'The backup has started. Reload this page in a moment to see the result.',
   example: 'An example is on its way to your address.',
+  trashed: 'It is in the trash, and can be restored for 30 days.', restored: 'It is back as it was.', purged: 'It is deleted for good.', undone: 'The change was undone.', moved: 'The submission has moved.', draft: 'Your draft is saved. You can go on whenever you like.',
   saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
   accepted: 'Thank you for agreeing to review. The manuscript is available below.', declined: 'Thank you for letting us know.', reviewed: 'Thank you. Your review has been sent to the editor.',
-  invited: 'The invitation is on its way.', reminded: 'The reminder is on its way.', lookedup: 'The title and references were looked up.', decided: 'The decision is recorded and the author will be notified.', cancelled: 'The review has been cancelled.', scheduled: 'The article is scheduled.',
+  invited: 'The invitation leaves in ten minutes. Until then you can undo it.', reminded: 'The reminder is on its way.', lookedup: 'The title and references were looked up.', decided: 'The decision is recorded. The email to the author leaves in ten minutes, and until then you can undo it.', cancelled: 'The review has been cancelled. The email leaves in ten minutes.', scheduled: 'The article is scheduled.',
   published: 'The issue is published.', live: 'The article is published.', stagesent: 'Thank you. The file or answer has been sent.', paymentsent: 'Thank you. The editorial office will check this and reply by email.', queued: 'The DOI is waiting to be registered.', verified: 'Your email address is confirmed. You can now sign in.', password: 'Your password is changed. Please sign in.', welcome: 'You are the first administrator. Please complete the journal settings.',
 }
 
@@ -51,6 +55,9 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
   const path = c.req.path
   const plugins = active(s)
   const notice = NOTICES[c.req.query('ok') ?? '']
+  const practice = c.get('practice')
+  const undo = c.req.query('undo') ?? ''
+  const help = user ? helpFor(path) : undefined
   const nav: [string, string][] = [['/current', 'Current'], ['/issues', 'Archive'], ['/announcements', 'Announcements'], ['/board', 'Editorial board'], ['/p/about', 'About']]
   return (
     <>{raw('<!DOCTYPE html>')}<html lang={lang()} dir={lang() === 'ur' ? 'rtl' : 'ltr'}>
@@ -84,7 +91,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
                   <a href="/dashboard">{t('Dashboard')}</a>
                   {!!(user.is_editor || user.is_admin) && <a href="/editor">{t('Editorial office')}</a>}
                   <a href="/profile">{t('Profile')}</a>
-                  <form method="post" action="/logout" data-plain><button class="link">{t('Sign out')}</button></form>
+                  {!practice && <form method="post" action="/logout" data-plain><button class="link">{t('Sign out')}</button></form>}
                 </>
               ) : <><a href="/register">{t('Register')}</a><a href="/login">{t('Sign in')}</a></>}
             </div>
@@ -100,10 +107,14 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               <a class="search" href="/search">{t('Search')}</a>
             </nav>
           </div></div>
-          {s.launched !== '1' && <div class="preview-note" role="note">{t('This site is being prepared and is hidden from search engines.')}</div>}
+          {practice && <div class="practice-note"><div class="wrap row"><strong>{t('Practice journal: nothing here is real.')}</strong>
+            <form method="post" action="/practice/as" class="row" data-plain><span>{t('You are the')}</span>{Object.entries(ROLES).map(([role, label]) => <button class="button small" name="role" value={role} aria-pressed={practice.role === role ? 'true' : 'false'}>{t(label)}</button>)}</form>
+            <a href="/practice/mail">{t('Emails it would send')}</a><form method="post" action="/practice/leave" data-plain><button class="button small">{t('Leave')}</button></form></div></div>}
+          {s.launched !== '1' && !practice && <div class="preview-note" role="note">{t('This site is being prepared and is hidden from search engines.')}</div>}
         </header>
         <main id="main">
-          {notice && <p class="notice" role="status">{t(notice)}</p>}
+          {notice && <div class="notice row"><p role="status">{t(notice)}</p>{UNDO_ID.test(undo) && path.startsWith('/editor') && <form method="post" action={`/editor/undo/${undo}`}><button class="button quiet small">Undo</button></form>}</div>}
+          {help && <details class="help"><summary>{t('Help with this page')}</summary><ul>{help.map((x) => <li>{t(x)}</li>)}</ul>{path.startsWith('/editor') && !practice && <p>To try something without risk, open the <a href="/editor/practice">practice journal</a>.</p>}</details>}
           {children}
         </main>
         {citing && <CiteDialog />}
@@ -153,13 +164,13 @@ export const NOTICE_KINDS: Record<NoticeKind, string> = { correction: 'Correctio
 export const pageTitle = (p: PageLink) => (lang() === 'ur' && p.title_ur) || p.title
 export const names = (authors: Author[]) => authors.map((a) => `${a.given_name} ${a.family_name}`).join(', ')
 
-export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: boolean }> = ({ a, heading: H = 'h3', showIssue }) => (
+export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: boolean; /** Links to the preview, for an article that readers cannot open yet. */ preview?: boolean }> = ({ a, heading: H = 'h3', showIssue, preview }) => (
   <article class="card">
     <div class="card-top">
       <span><span class="tag">{t(a.section)}</span>{a.notice && <> <a class={`status ${a.notice === 'correction' ? 'act' : 'bad'}`} href={`/article/${a.id}`}>{t(NOTICE_KINDS[a.notice])}</a></>}</span>
       <span class="mono">{showIssue && `${issueName(a.issue)} · `}{a.pages && <>{t('pp.')} <bdi dir="ltr">{a.pages}</bdi> · </>}<time dir="ltr" datetime={a.published_at!.slice(0, 10)}>{a.published_at!.slice(0, 10)}</time></span>
     </div>
-    <H><a class="title-link" href={`/article/${a.id}`} lang={a.language} dir="auto">{a.title}</a></H>
+    <H><a class="title-link" href={preview ? `/editor/submissions/${a.id}/preview` : `/article/${a.id}`} lang={a.language} dir="auto">{a.title}</a></H>
     <p class="authors" dir="auto">{names(a.authors)}</p>
     <div class="meta">
       {a.doi && <><a class="doi mono" dir="ltr" href={`https://doi.org/${a.doi}`}>{a.doi}</a><button type="button" class="button quiet small" data-copy={`https://doi.org/${a.doi}`}>{t('Copy DOI')}</button></>}
@@ -167,8 +178,8 @@ export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: bo
     </div>
     <div class="card-actions">
       <details><summary class="button quiet">{t('Abstract')}<span class="sr">: {a.title}</span></summary><p class="keep" lang={a.language} dir="auto">{a.abstract}</p></details>
-      <a class="button quiet" href={`/article/${a.id}#citation`} data-cite={`/article/${a.id}`}>{t('Cite')}<span class="sr">: {a.title}</span></a>
-      {!!a.galley && <a class="button pdf" href={`/article/${a.id}/pdf`}>{t('PDF')}<span class="sr">: {a.title}</span></a>}
+      {!preview && <a class="button quiet" href={`/article/${a.id}#citation`} data-cite={`/article/${a.id}`}>{t('Cite')}<span class="sr">: {a.title}</span></a>}
+      {!!a.galley && !preview && <a class="button pdf" href={`/article/${a.id}/pdf`}>{t('PDF')}<span class="sr">: {a.title}</span></a>}
     </div>
   </article>
 )

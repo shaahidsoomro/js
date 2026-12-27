@@ -25,14 +25,16 @@ const OPEN = ['submitted', 'in_review', 'revisions'] as const
 
 workspace.get('/dashboard', async (c) => {
   const u = me(c)
-  const [mine, reviews, tasks] = await Promise.all([
+  const [mine, reviews, tasks, draft] = await Promise.all([
     all<Submission>(c.env.DB, 'SELECT * FROM submissions WHERE submitter_id = ? ORDER BY updated_at DESC', u.id),
     all<Review & { title: string }>(c.env.DB, "SELECT r.*, s.title FROM reviews r JOIN submissions s ON s.id = r.submission_id WHERE r.reviewer_id = ? AND r.status <> 'cancelled' ORDER BY r.status IN ('invited', 'accepted') DESC, r.due_at DESC", u.id),
     u.is_copyeditor ? all<Submission>(c.env.DB, "SELECT * FROM submissions WHERE staff_id = ? AND status = 'accepted' ORDER BY stage IN ('copyediting', 'typesetting') DESC, updated_at", u.id) : [],
+    draftOf(c, 'submit'),
   ])
   const label = { invited: ['Reply needed', 'act'], accepted: ['Review due', 'act'], completed: ['Completed', 'good'], declined: ['Declined', ''], cancelled: ['Cancelled', ''] } as const
   return c.html(<Page c={c} title={t('Dashboard')}>
     <div class="page-head"><h1>{t('Dashboard')}</h1>{c.get('settings').accepting === '1' && <a class="button" href="/submit">{t('New submission')}</a>}</div>
+    {draft && <section class="panel"><h2>{t('Unfinished submission')}</h2><p dir="auto"><strong>{drafted(draft, 'title') || t('No title yet')}</strong></p><p class="muted">{t('Saved on')}{' '}<When at={draft.updated_at} /></p><p><a class="button" href="/submit">{t('Go on writing')}</a></p></section>}
     {reviews.length > 0 && <section class="panel"><h2>{t('Your reviews')}</h2><div class="scroll" tabindex={0} role="region" aria-label={t('Table')}><table><thead><tr><th scope="col">{t('Manuscript')}</th><th scope="col">{t('Status')}</th><th scope="col">{t('Due')}</th></tr></thead><tbody>
       {reviews.map((r) => <tr><th scope="row"><a href={`/reviews/${r.id}`} dir="auto">{r.title}</a></th><td><span class={`status ${label[r.status][1]}`}>{t(label[r.status][0])}</span></td><td class="mono">{day(r.due_at)}</td></tr>)}
     </tbody></table></div></section>}
@@ -54,13 +56,19 @@ workspace.get('/submit', async (c) => {
   const column = (name: string, i: number) => draftedList(d, `author_${name}`)[i] ?? ''
   const authors = d ? draftedList(d, 'author_given').slice(0, 50).map((given_name, i) => ({ given_name, family_name: column('family', i), email: column('email', i), orcid: column('orcid', i), affiliation: column('affiliation', i), country: column('country', i) })) : []
   return c.html(<Page c={c} title={t('Submit a manuscript')}><div class="page-head"><h1>{t('Submit a manuscript')}</h1></div>
-    <form method="post" enctype="multipart/form-data" class="panel fields" data-draft="submit"><DraftNote draft={d} file />
+    <form method="post" enctype="multipart/form-data" class="panel fields" data-draft="submit" data-wizard><DraftNote draft={d} file />
+      {/* The browser script turns the parts below into steps. Without it, this is one long form */}
+      <input type="hidden" name="step" value={value('step') || '0'} />
+      <div data-wizard-head hidden><p data-wizard-text id="wizard-text" tabindex={-1}>{t('Step {n} of {total}: {name}')}</p><progress value="0" max="4" aria-labelledby="wizard-text"></progress></div>
       <SubmissionFields s={s} authors={authors.length ? authors : [me(c)]} sections={await openSections(c.env.DB)} />
+      <div class="fields" data-step={t('File and sending')}>
       <Field label={t('Manuscript file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text, because reviewers will read it. Names in the file’s properties, comments and tracked changes are removed for you.')} />
       <Field label={t('Note to the editor')} name="note" value={value('note')} rows={4} max={5000} optional hint={t('Reviewers do not see this.')} />
       <Check name="original" required label={t('This work is original and is not under review elsewhere.')} />
       <Check name="agreed" required label={t('Every author has approved this submission, and the file does not show author names.')} />
-      <div><button class="button">{t('Send submission')}</button></div>
+      <div><button class="button" data-wizard-send>{t('Send submission')}</button></div>
+      </div>
+      <div class="row" data-wizard-nav hidden><button type="button" class="button" data-wizard-next>{t('Save and go on')}</button><button type="button" class="button quiet" data-wizard-back>{t('Back')}</button><button type="button" class="button quiet" data-wizard-later>{t('Finish later')}</button></div>
     </form></Page>)
 })
 workspace.post('/submit', async (c) => {
@@ -71,7 +79,8 @@ workspace.post('/submit', async (c) => {
   if (f.original !== '1' || f.agreed !== '1') throw new UserError('Please confirm both statements at the end of the form.')
   const u = me(c)
   const db = c.env.DB
-  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (submitter_id, section_id, title, abstract, keywords, refs, note, language, title_alt, abstract_alt, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.title, v.abstract, v.keywords, v.refs, note, v.language, v.title_alt, v.abstract_alt, now(), now()))!
+  // A number in the trash is not given out again, so that links to it stay right
+  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (id, submitter_id, section_id, title, abstract, keywords, refs, note, language, title_alt, abstract_alt, status, submitted_at, updated_at) VALUES ((SELECT MAX(COALESCE((SELECT MAX(id) FROM submissions), 0), COALESCE((SELECT MAX(item) FROM trash WHERE kind = 'submission'), 0)) + 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.title, v.abstract, v.keywords, v.refs, note, v.language, v.title_alt, v.abstract_alt, now(), now()))!
   try {
     const file = await storeFile(c, f.file, created.id, 'manuscript', 1)
     await db.batch([...saveAuthors(db, created.id, v.authors), saveDeclarations(db, created.id, v.declared), file, dropDraft(c, 'submit'), logEvent(db, created.id, u.id, 'Submitted'),

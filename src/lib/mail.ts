@@ -1,17 +1,23 @@
 import type { Env } from '../types'
 import { all, now, run } from './db'
 import { accessToken, mailbox, MailboxError, send } from './gmail'
+import { holdUntil } from './undo'
 import { compose, isMessage, type MessageKey, MESSAGES, subjectOf, type Wording } from './messages'
 
 const MAX_ATTEMPTS = 6
 
 type Person = { given_name: string; family_name: string }
 export const nameOf = (p: Person) => `${p.given_name} ${p.family_name}`.trim()
-/** A statement that queues one message, with the details its wording mentions and the page its button opens. Batch it with the change it announces. */
-export const mail = (db: D1Database, to: { email: string } & Person, key: MessageKey, details: Record<string, string>, link = '') => {
+/**
+ * A statement that queues one message, with the details its wording mentions and the page its button opens.
+ * Batch it with the change it announces. `undo` is the key of a change that can be taken back: the message waits until then.
+ * News for editors joins their daily or weekly email if they chose one.
+ */
+export const mail = (db: D1Database, to: { email: string } & Person, key: MessageKey, details: Record<string, string>, link = '', undo = '') => {
   const values = { name: nameOf(to), ...details, link }
-  return db.prepare('INSERT INTO outbox (recipient, template, subject, body, created_at, next_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(to.email, key, subjectOf(MESSAGES[key].subject, values), JSON.stringify(values), now(), now())
+  const news = MESSAGES[key].group === 'Editors and copyeditors' && key !== 'digest'
+  return db.prepare(`INSERT INTO outbox (recipient, template, subject, body, created_at, next_at, undo, digest) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CASE WHEN ?8 THEN COALESCE((SELECT digest FROM users WHERE email = ?1), '') ELSE '' END)`)
+    .bind(to.email, key, subjectOf(MESSAGES[key].subject, values), JSON.stringify(values), now(), undo ? holdUntil() : now(), undo, news ? 1 : 0)
 }
 /** The wording in use: an administrator's if there is one, otherwise the original. */
 export const wordings = async (db: D1Database) => {
@@ -27,7 +33,7 @@ export async function deliver(env: Env) {
   // Claiming a message moves its next attempt forward, so two runs cannot both send it
   const due = await all<{ id: number; recipient: string; template: string; subject: string; body: string }>(env.DB, `
     UPDATE outbox SET attempts = attempts + 1, next_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || (5 * (1 << attempts)) || ' minutes')
-    WHERE id IN (SELECT id FROM outbox WHERE sent_at IS NULL AND attempts < ? AND next_at <= ? ORDER BY id LIMIT 25)
+    WHERE id IN (SELECT id FROM outbox WHERE sent_at IS NULL AND digest = '' AND attempts < ? AND next_at <= ? ORDER BY id LIMIT 25)
     RETURNING id, recipient, template, subject, body`, MAX_ATTEMPTS, now())
   if (!due.length) return
   const [settings, wording] = await Promise.all([

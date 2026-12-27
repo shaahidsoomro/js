@@ -308,3 +308,23 @@ progress::-webkit-progress-bar { background: var(--inset); } progress::-webkit-p
 .stages li.act { border-inline-start-color: var(--river); } .stages li.bad { border-inline-start-color: var(--bad); }
 .stages h3 { margin: 0; font: 600 .95rem/1.4 var(--sans); overflow-wrap: anywhere; } .stages li p { margin: .35rem 0 0; font-size: .88rem; }
 @media (max-width: 45rem) { .stages { grid-template-columns: 1fr; } }
+
+/* Office frame, help, undo and the practice journal */
+.office-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1rem; }
+.find { display: flex; flex: 1 1 18rem; gap: .5rem; max-width: 36rem; } .find input { flex: 1; min-width: 0; }
+.modes { border-color: var(--field); } .modes button { min-height: 2rem; padding-inline: .9rem; color: var(--ink); }
+.notice.row { justify-content: space-between; } .notice p { margin: 0; }
+.help { margin-bottom: 1.25rem; padding: .6rem 1.1rem; background: var(--brand-soft); border-radius: 10px; }
+.help summary { font-weight: 600; color: var(--brand-text); } .help ul { margin: .6rem 0; padding-inline-start: 1.3rem; } .help li + li { margin-top: .35rem; } .help p { margin: .6rem 0; }
+.practice-note { padding: .6rem 0; font-size: .93rem; color: #000; background: repeating-linear-gradient(-45deg, #ffe28a 0 18px, #ffd968 18px 36px); }
+.practice-note a { color: #000; font-weight: 600; } .practice-note .button { color: #000; background: #fff; border-color: #000; } .practice-note .button[aria-pressed="true"] { color: #fff; background: #000; } .practice-note :focus-visible { outline-color: #000; }
+.steps a { color: inherit; }
+.pick { display: grid; grid-template-columns: minmax(0, 1fr) 9rem; gap: .5rem 1rem; align-items: start; }
+.lights .row { justify-content: flex-end; }
+[data-wizard-text]:focus { outline: none; } [data-wizard-text] { margin: 0; font-weight: 600; }
+
+/* Moving on the board */
+.stages [draggable=true] { cursor: grab; } .stages .can-drop { outline: 2px dashed var(--focus); outline-offset: -2px; } .stages .over { background: var(--brand-soft); }
+.move { margin-top: .5rem; font-size: .88rem; } .move summary { font-weight: 600; color: var(--brand-text); } .move form { display: grid; gap: .4rem; margin-top: .5rem; }
+@media (max-width: 40rem) { .pick { grid-template-columns: 1fr; } .lights .row { justify-content: flex-start; } }
+.scroll { position: relative; }

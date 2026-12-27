@@ -1,17 +1,21 @@
 import type { Env } from './types'
 import { inDays, now, one } from './lib/db'
 import { checkBackup } from './lib/backup'
+import { sendDigests } from './lib/digest'
 import { dropOldDrafts } from './lib/drafts'
 import { remindReviewers } from './lib/reminders'
+import { purge } from './lib/trash'
 
-/** Remind reviewers and clear expired records. */
+/** Remind reviewers, send summaries and clear expired records. */
 export async function daily(env: Env) {
   const db = env.DB
   const site = (await one<{ value: string }>(db, "SELECT value FROM settings WHERE key = 'site_url'"))?.value ?? ''
   const reminders = await remindReviewers(db, site)
   await db.batch([
     ...reminders,
+    ...await sendDigests(db, site),
     dropOldDrafts(db),
+    db.prepare('DELETE FROM undo WHERE created_at < ?').bind(inDays(-1)),
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now()),
     db.prepare('DELETE FROM tokens WHERE expires_at < ?').bind(now()),
     db.prepare('DELETE FROM outbox WHERE sent_at < ?').bind(inDays(-30)),
@@ -19,5 +23,6 @@ export async function daily(env: Env) {
   // Accounts that programs or typing mistakes left behind: made by the person themselves and never confirmed
   await db.prepare(`DELETE FROM users WHERE verified_at IS NULL AND created_at < ? AND (password_hash IS NOT NULL OR google_sub IS NOT NULL) AND is_admin = 0 AND is_editor = 0 AND is_copyeditor = 0
     AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.reviewer_id = users.id) AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.submitter_id = users.id)`).bind(inDays(-14)).run().catch((e) => console.error(e))
+  await purge(env).catch((e) => console.error(e))
   await checkBackup(env)
 }
