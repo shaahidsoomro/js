@@ -1,6 +1,6 @@
 import { type C, type Submission, type User, UserError } from '../types'
 import { me } from './auth'
-import { all, one } from './db'
+import { all, logEvent, one } from './db'
 import { id } from './form'
 import { mail } from './mail'
 import type { MessageKey } from './messages'
@@ -38,4 +38,16 @@ export async function toldAbout(db: D1Database, submission: number) {
 }
 export async function mailEditors(c: C, s: Pick<Submission, 'id'>, key: MessageKey, details: Record<string, string>) {
   return (await toldAbout(c.env.DB, s.id)).map((e) => mail(c.env.DB, e, key, details, `${origin(c)}/editor/submissions/${s.id}`))
+}
+
+/**
+ * Give a submission without an editor to the editor of its section, unless that person may not handle it.
+ * Returns the message and history entry to save, or nothing when it stays with all editors.
+ */
+export async function placeBySection(c: C, s: Pick<Submission, 'id' | 'title'>) {
+  const db = c.env.DB
+  await one(db, `UPDATE submissions AS s SET editor_id = (SELECT u.id FROM sections p JOIN users u ON u.id = p.editor_id WHERE p.id = s.section_id AND ${MAY}) WHERE s.id = ? AND ${HANDLER} IS NULL RETURNING id`, s.id)
+  const e = (await editorsFor(db, s.id)).find((x) => x.handles)
+  if (!e) return []
+  return [logEvent(db, s.id, null, `Editor: ${e.given_name} ${e.family_name}, chosen by section`), ...(e.id === me(c).id ? [] : [mail(db, e, 'handling', { title: s.title }, `${origin(c)}/editor/submissions/${s.id}`)])]
 }

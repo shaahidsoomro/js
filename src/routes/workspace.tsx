@@ -1,7 +1,7 @@
 // Author and reviewer pages
 import { Hono } from 'hono'
 import { type App, type C, type FileRow, type Review, type Submission, UserError } from '../types'
-import { isAuthor, isEditor, mailEditors, own } from '../lib/access'
+import { isAuthor, isEditor, mailEditors, own, placeBySection } from '../lib/access'
 import { me, signedIn } from '../lib/auth'
 import { all, authorsOf, commit, issueName, logEvent, move, now, one, publishedIssues, run } from '../lib/db'
 import { ACCEPT, sendFile, storeFile } from '../lib/files'
@@ -80,7 +80,8 @@ workspace.post('/submit', async (c) => {
     await run(db, 'DELETE FROM submissions WHERE id = ?', created.id)
     throw e
   }
-  const notices = await mailEditors(c, created, 'new_submission', { title: v.title })
+  const placed = await placeBySection(c, { id: created.id, title: v.title })
+  const notices = placed.length ? placed : await mailEditors(c, created, 'new_submission', { title: v.title })
   if (notices.length) await db.batch(notices)
   return c.redirect(`/submissions/${created.id}?ok=sent`, 303)
 })

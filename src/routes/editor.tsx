@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { FC } from 'hono/jsx'
 import { type App, type C, type FileRow, type Issue, type Notice, type NoticeKind, type Review, type Settings, type Status, type Submission, type User, UserError } from '../types'
-import { editorsFor, handled, HANDLER, isAuthor } from '../lib/access'
+import { editorsFor, handled, HANDLER, isAuthor, placeBySection } from '../lib/access'
 import { adminOnly, editorOnly, issueToken, me, sameSecret, sessionProof } from '../lib/auth'
 import { all, authorsOf, commit, inDays, issueName, logEvent, move, now, one, reindex, run } from '../lib/db'
 import { storeFile } from '../lib/files'
@@ -57,6 +57,8 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   add((me(c).is_admin ? open : rows).filter((x) => x.late), some('manuscript has an overdue review', 'manuscripts have overdue reviews'), 'Send a reminder, or invite someone else.', 'See the reviews', true)
   add(review.filter((x) => !x.waiting && x.done >= 2), some('manuscript is ready for a decision', 'manuscripts are ready for a decision'), 'All its reviews have arrived.', 'Decide', true)
   add(rows.filter((x) => x.status === 'submitted'), some('new submission', 'new submissions'), 'Choose who handles it, then invite reviewers or decide.', 'Read it')
+  // Given out by section, so an editor who is away could leave it lying
+  if (me(c).is_admin) add(open.filter((x) => x.status === 'submitted' && x.handler && x.handler !== me(c).id && x.moved < inDays(-7)), some('new submission has waited a week for its editor', 'new submissions have waited a week for their editors'), 'Ask the editor, or choose another one.', 'See it', true)
   add(review.filter((x) => !x.waiting && x.done < 2), some('manuscript has nobody reviewing it', 'manuscripts have nobody reviewing them'), 'It has fewer than two reviews for this round.', 'Invite a reviewer')
   if (paying?.n) tasks.push({ title: some('payment or waiver to check', 'payments or waivers to check')(paying.n), text: 'The author cannot go on until you answer.', action: 'Check it', link: `/editor/submissions/${paying.id}` })
   const accepted = rows.filter((x) => x.status === 'accepted')
@@ -185,6 +187,11 @@ editor.post('/editor/submissions/:id/edit', async (c) => {
   const v = readSubmission(await readForm(c), await all<{ id: number }>(db, 'SELECT id FROM sections'))
   await db.batch([db.prepare('UPDATE submissions SET section_id = ?, title = ?, abstract = ?, keywords = ?, refs = ?, language = ?, title_alt = ?, abstract_alt = ?, updated_at = ? WHERE id = ?').bind(v.section, v.title, v.abstract, v.keywords, v.refs, v.language, v.title_alt, v.abstract_alt, now(), s.id), ...saveAuthors(db, s.id, v.authors), saveDeclarations(db, s.id, v.declared), logEvent(db, s.id, me(c).id, 'Details edited'), ...active(c.get('settings')).flatMap((p) => p.changed?.(c, s.id) ?? [])])
   await db.batch(await reindex(db, [s.id]))
+  // Sent to the wrong section at first: the editor of the right one gets it, unless someone handles it already
+  if (v.section !== s.section_id && !(await editorsFor(db, s.id)).some((e) => e.handles)) {
+    const placed = await placeBySection(c, { id: s.id, title: v.title })
+    if (placed.length) await db.batch(placed)
+  }
   return back(c, s, 'saved')
 })
 
@@ -574,7 +581,7 @@ editor.post('/editor/emails/:key', async (c) => {
 const mailReturn = (c: C) => `${origin(c)}/editor/settings/mail/return`
 editor.get('/editor/settings', async (c) => {
   const s: Settings = c.get('settings')
-  const [box, stored, sections, queue] = await Promise.all([mailbox(c.env), one<{ bytes: number; n: number; copied: number }>(c.env.DB, "SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS n, COUNT(NULLIF(backup_id, '')) AS copied FROM files"), all<{ id: number; title: string; description: string; position: number; open: number }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, 'SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL ORDER BY id DESC LIMIT 20')])
+  const [box, stored, sections, queue, editors] = await Promise.all([mailbox(c.env), one<{ bytes: number; n: number; copied: number }>(c.env.DB, "SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS n, COUNT(NULLIF(backup_id, '')) AS copied FROM files"), all<{ id: number; title: string; description: string; position: number; open: number; editor_id: number | null }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, 'SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL ORDER BY id DESC LIMIT 20'), all<User>(c.env.DB, 'SELECT * FROM users WHERE is_editor = 1 AND disabled = 0 ORDER BY family_name, given_name')])
   return c.html(<Office c={c} title="Settings"><div class="page-head"><h1>Settings</h1></div>
     <section class="panel"><h2>Email</h2>{box?.last_error && <p class="warning">Sending has stopped: {box.last_error}</p>}{!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET
       ? <p class="muted">To send email from Google Workspace, first add the secrets GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare. In Google, the redirect address is <span class="mono" style="overflow-wrap:anywhere">{mailReturn(c)}</span></p>
@@ -591,7 +598,7 @@ editor.get('/editor/settings', async (c) => {
     <section class="panel"><h2>Export</h2><p>Download the journal's records in one JSON file: submissions, authors, reviews, decisions, issues, pages, people and settings. Passwords and sign-in keys are left out. Uploaded files are in the Google Drive folder instead, which Drive can download as one ZIP.</p><p class="muted">The file shows who reviewed what, so store it where only editors can open it.</p><p><a class="button quiet" href="/editor/settings/export">Download the records</a></p></section>
     <form method="post" class="panel fields">{SETTINGS.map((x) => <Field label={x.label} name={x.key} value={s[x.key]} rows={x.rows} max={2000} hint={x.hint} optional={!x.required} />)}
       <Check name="accepting" checked={s.accepting === '1'} label="Accept new submissions" /><Check name="launched" checked={s.launched === '1'} label="The journal is launched: let search engines list this site" /><div><button class="button">Save settings</button></div></form>
-    <section class="panel"><h2>Sections</h2><div class="stack">{[...sections, { id: 0, title: '', description: '', position: sections.length + 1, open: 1 }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
+    <section class="panel"><h2>Sections</h2><p>New submissions go to the editor of their section. A section without one sends them to every editor, and so does a submission that its section's editor wrote.</p><div class="stack">{[...sections, { id: 0, title: '', description: '', position: sections.length + 1, open: 1, editor_id: null }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Field label="Editor" name="editor" id={`ed-${x.id}`} value={x.editor_id ?? ''} optional options={[['', 'Every editor'], ...editors.map((e) => [e.id, `${e.given_name} ${e.family_name}`] as const)]} /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
     <section class="panel"><h2>Waiting email</h2>{queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Subject</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{m.subject}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}</td><td>{m.last_error}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
 })
 editor.post('/editor/settings', async (c) => {
@@ -643,8 +650,11 @@ editor.post('/editor/settings/mail/disconnect', async (c) => {
 })
 editor.post('/editor/settings/sections/:id', async (c) => {
   const f = await readForm(c)
-  const v = [text(f, 'title', 'Title', { max: 100 }), integer(text(f, 'position', 'Order'), 'Order', 0, 999), f.open === '1' ? 1 : 0, text(f, 'description', 'Description', { optional: true })] as const
-  if (c.req.param('id') === 'new') await run(c.env.DB, 'INSERT INTO sections (title, position, open, description) VALUES (?, ?, ?, ?)', ...v)
-  else await run(c.env.DB, 'UPDATE sections SET title = ?, position = ?, open = ?, description = ? WHERE id = ?', ...v, id(c))
+  const chosen = text(f, 'editor', 'Editor', { optional: true })
+  const editorOf = chosen ? await one<{ id: number }>(c.env.DB, 'SELECT id FROM users WHERE id = ? AND is_editor = 1 AND disabled = 0', Number(chosen) || 0) : null
+  if (chosen && !editorOf) throw new UserError('Please choose an editor from the list.')
+  const v = [text(f, 'title', 'Title', { max: 100 }), integer(text(f, 'position', 'Order'), 'Order', 0, 999), f.open === '1' ? 1 : 0, text(f, 'description', 'Description', { optional: true }), editorOf?.id ?? null] as const
+  if (c.req.param('id') === 'new') await run(c.env.DB, 'INSERT INTO sections (title, position, open, description, editor_id) VALUES (?, ?, ?, ?, ?)', ...v)
+  else await run(c.env.DB, 'UPDATE sections SET title = ?, position = ?, open = ?, description = ?, editor_id = ? WHERE id = ?', ...v, id(c))
   return c.redirect('/editor/settings?ok=saved', 303)
 })
