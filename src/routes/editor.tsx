@@ -11,7 +11,7 @@ import { connect, consentUrl, disconnect, type Mailbox, mailbox } from '../lib/g
 import { mail, nameOf, signed, wordings } from '../lib/mail'
 import { DAILY_ALERTS } from '../lib/alerts'
 import { compose, DETAILS, detailsOf, examples, isMessage, type MessageKey, MESSAGES, PLACEHOLDER, type Wording } from '../lib/messages'
-import { LOGO } from '../lib/logo'
+import { asLink, emailLogo } from '../lib/logos'
 import { day, fill, fromPakistan, inPakistan, list, mailDate, markup } from '../lib/text'
 import { Check, Field, names, NOTICE_KINDS, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
 import { Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
@@ -262,7 +262,7 @@ editor.post('/editor/submissions/:id/decide/preview', async (c) => {
   if (!to) throw new UserError('Please choose a decision first. Each one has its own email.')
   const [key, details] = await decisionMail(c, s, to, text(f, 'message', 'Message to the author', { max: 20000, optional: true }) || '(no message yet)', revisionDue(f, to))
   c.set('email', true)
-  return c.html(compose((await wordings(c.env.DB))(key), { name: nameOf(u), ...details, link: `${origin(c)}/submissions/${s.id}` }, c.get('settings'), `data:image/png;base64,${LOGO}`).html)
+  return c.html(compose((await wordings(c.env.DB))(key), { name: nameOf(u), ...details, link: `${origin(c)}/submissions/${s.id}` }, c.get('settings'), asLink(await emailLogo(c.env.DB, c.get('settings')))).html)
 })
 editor.post('/editor/submissions/:id/decide', async (c) => {
   const s = await handled(c)
@@ -528,9 +528,9 @@ async function readWording(c: C, key: MessageKey): Promise<Wording> {
   if (missing) throw new UserError(`Please keep {${missing}} in the text. Without it the message leaves out something the person needs.`)
   return w
 }
-const showMessage = (c: C, key: MessageKey, w: Wording) => {
+const showMessage = async (c: C, key: MessageKey, w: Wording) => {
   c.set('email', true)
-  return c.html(compose(w, { ...examples(key), link: MESSAGES[key].button ? `${origin(c)}/example` : '' }, c.get('settings'), `data:image/png;base64,${LOGO}`).html)
+  return c.html(compose(w, { ...examples(key), link: MESSAGES[key].button ? `${origin(c)}/example` : '' }, c.get('settings'), asLink(await emailLogo(c.env.DB, c.get('settings')))).html)
 }
 editor.get('/editor/emails', async (c) => {
   const [wording, changed, readers] = await Promise.all([wordings(c.env.DB), all<{ key: string }>(c.env.DB, 'SELECT key FROM messages'), one<{ n: number; asked: number }>(c.env.DB, 'SELECT COUNT(confirmed_at) AS n, COUNT(*) - COUNT(confirmed_at) AS asked FROM subscribers')])

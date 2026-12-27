@@ -102,6 +102,8 @@ ul.warning { padding-inline-start: 2.2rem; } .warning li + li { margin-top: .3re
 .masthead .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 2rem; padding-block: .75rem; }
 .brand { display: flex; align-items: center; gap: .8rem; color: var(--ink); text-decoration: none; }
 .mark { flex: none; width: 2.7rem; height: 3.45rem; }
+.own-logo { flex: none; width: auto; height: 3.45rem; max-width: min(12rem, 32vw); object-fit: contain; } :root[data-mode="dark"] .own-logo, .on-dark .own-logo { padding: .25rem; background: #fff; border-radius: .4rem; }
+.logo-try { display: flex; flex-wrap: wrap; gap: 1rem; } .logo-try span { display: grid; place-items: center; min-width: 9rem; padding: 1rem; border: 1px solid var(--line); border-radius: .5rem; } .logo-try .on-light { color: #000; background: #fff; } .logo-try .on-dark { color: #fff; background: #101517; } .logo-try .on-black { background: #000; border-bottom: 5px solid var(--river); } .logo-try img { max-width: 100%; }
 .brand-text { display: grid; font-size: .87rem; font-weight: 500; line-height: 1.3; color: var(--muted); }
 .brand-text strong { font: 700 2.3rem/.95 var(--display); letter-spacing: .04em; color: var(--ink); }
 .nav { display: flex; flex-wrap: wrap; gap: .25rem; }

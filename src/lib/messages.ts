@@ -1,3 +1,4 @@
+import { emailLogoSize } from './logos'
 import { escape } from './text'
 
 export interface Wording { subject: string; body: string; button: string }
@@ -168,7 +169,7 @@ function paragraphs(text: string) {
   }).join('')
 }
 
-export interface Sender { name?: string; acronym?: string; publisher?: string; address?: string; phone?: string; publisher_registration?: string; contact_email?: string; site_url?: string }
+export interface Sender { name?: string; acronym?: string; publisher?: string; address?: string; phone?: string; logo_email?: string; publisher_registration?: string; contact_email?: string; site_url?: string }
 /**
  * One message as plain text and as HTML in the Association's style. Mail programs ignore style sheets
  * in many places, so the look is written on each element, in tables, and the style block only adds dark mode.
@@ -193,12 +194,13 @@ export function compose(wording: Wording, values: Record<string, string>, sender
   const address = (sender.address ?? '').split('\n').map((l) => l.trim()).filter((l) => l && l !== sender.publisher).join(', ')
   const contact = [sender.contact_email, sender.phone].filter(Boolean).join(' · ')
   const text = [before, link && `${button || 'Open'}:\n${link}`, after, ['--', sender.name, sender.publisher, address, contact, sender.site_url].filter(Boolean).join('\n')].filter(Boolean).join('\n\n')
+  const { width } = emailLogoSize({ logo_email: sender.logo_email })
   const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${escape(subject)}</title>
 <style>@media (prefers-color-scheme: dark) { .page { background: #000 !important } .card { background: #101517 !important; color: #f1f5f6 !important } .quote { background: #06303b !important } .link { color: #5fd9f8 !important } .soft { color: #a9b4b8 !important } } @media (max-width: 480px) { .pad { padding-left: 20px !important; padding-right: 20px !important } }</style></head>
 <body class="page" style="margin:0;padding:0;background:#eef2f4"><table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eef2f4"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
-<tr><td bgcolor="#000000" style="background:#000;border-bottom:5px solid #00c3f2;border-radius:12px 12px 0 0;padding:10px 12px"><img src="${escape(logo)}" width="260" alt="${escape(sender.publisher ?? '')}" style="display:block;width:260px;max-width:100%;height:auto;border:0;color:#fff;${FONT};font-size:18px;font-weight:700"></td></tr>
+<tr><td bgcolor="#000000" style="background:#000;border-bottom:5px solid #00c3f2;border-radius:12px 12px 0 0;padding:10px 12px"><img src="${escape(logo)}" width="${width}" alt="${escape(sender.publisher ?? '')}" style="display:block;width:${width}px;max-width:100%;height:auto;border:0;color:#fff;${FONT};font-size:18px;font-weight:700"></td></tr>
 <tr><td class="card pad" bgcolor="#ffffff" style="background:#fff;padding:32px 36px 20px;color:#0d0f10;${FONT};font-size:16px;line-height:1.6">
 <p class="link" style="margin:0 0 20px;font-size:13px;font-weight:700;color:#006c8a">${escape(sender.name ?? '')}</p>
 ${paragraphs(before)}${button ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr><td bgcolor="#00c3f2" style="background:#00c3f2;border-radius:8px"><a href="${escape(link)}" style="display:inline-block;padding:13px 24px;color:#000;${FONT};font-size:16px;font-weight:700;text-decoration:none">${escape(button)}</a></td></tr></table><p class="soft" style="margin:0 0 16px;font-size:13px;color:#545b5e">If the button does not work, open this address:<br><a href="${escape(link)}" class="link" style="color:#006c8a;word-break:break-all">${escape(link)}</a></p>` : ''}${after && paragraphs(after)}</td></tr>

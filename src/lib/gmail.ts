@@ -1,6 +1,5 @@
 import { type Env, UserError } from '../types'
 import { all, now, one, run } from './db'
-import { LOGO } from './logo'
 
 /** Permission to send, and to learn which mailbox agreed. It cannot read any mail. */
 const SCOPE = 'openid email https://www.googleapis.com/auth/gmail.send'
@@ -91,17 +90,18 @@ export function header(value: string) {
   return parts.map((p) => `=?UTF-8?B?${Buffer.from(p).toString('base64')}?=`).join('\r\n ')
 }
 
-export interface Message { from: string; name: string; to: string; replyTo?: string; subject: string; text: string; html: string; /** Where mail programs take the person off a list, with one click. */ stop?: string }
+export interface Message { from: string; name: string; to: string; replyTo?: string; subject: string; text: string; html: string; logo: { mime: string; data: string }; /** Where mail programs take the person off a list, with one click. */ stop?: string }
 /** The text both ways, so that every mail program can show it. The logo travels inside, so nothing is loaded from a server. */
 function content(m: Message) {
   const wrap = (data: string) => data.replace(/.{76}/g, '$&\r\n')
   const part = (type: string, text: string) => [`Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', wrap(Buffer.from(text).toString('base64'))]
+  const file = m.logo.mime === 'image/jpeg' ? 'logo.jpg' : 'logo.png'
   // These marks cannot occur in base64
   const [either, together] = ['=_either', '=_together']
   return [
     `Content-Type: multipart/alternative; boundary="${either}"`, '', `--${either}`, ...part('text/plain', m.text),
     `--${either}`, `Content-Type: multipart/related; type="text/html"; boundary="${together}"`, '', `--${together}`, ...part('text/html', m.html),
-    `--${together}`, 'Content-Type: image/png; name="logo.png"', 'Content-Transfer-Encoding: base64', 'Content-ID: <logo>', 'Content-Disposition: inline; filename="logo.png"', '', wrap(LOGO),
+    `--${together}`, `Content-Type: ${m.logo.mime}; name="${file}"`, 'Content-Transfer-Encoding: base64', 'Content-ID: <logo>', `Content-Disposition: inline; filename="${file}"`, '', wrap(m.logo.data),
     `--${together}--`, `--${either}--`, '',
   ]
 }

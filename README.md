@@ -130,6 +130,10 @@ An accepted article passes through copyediting, the author's check, typesetting,
 - **Guest editors** see the papers sent for their issue, invite and remind reviewers, and recommend a decision with a suggested letter. An editor of the journal decides. Guest editors cannot open the editorial office or their own papers
 - **New issues by email:** readers sign up at `/alerts`, confirm their address, and get one email for each new issue, with a link to leave the list. An article added to an issue that is already out sends no email. The number of readers is under **Editorial office > Emails**. See `src/lib/alerts.ts`
 
+## Logos
+
+Under **Editorial office > Logos**, an administrator can upload a logo for the website header and one for emails (PNG or JPG, up to 100 KB each), and go back to the Association's own. The email logo travels inside every message, so a small file keeps emails light. The footer, the site icon and generated issue covers keep the logo from `public/brand.svg`. The code is in `src/routes/logos.tsx` and `src/lib/logos.ts`.
+
 ## Certificates for reviewers
 
 Under **Editorial office > Certificates**, an administrator says who signs, and adds the logo, the signatures and the seal (PNG or JPG, up to 100 KB each). An editor then opens a submission and chooses *Certificate* next to a finished review. The reviewer gets an email with a link to a page that prints on one A4 sheet, or can be saved as a PDF. Only that reviewer and the editors can open it.

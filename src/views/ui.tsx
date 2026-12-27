@@ -1,11 +1,12 @@
 import { raw } from 'hono/html'
 import type { Child, FC, PropsWithChildren } from 'hono/jsx'
-import type { Article, C, NoticeKind, PageLink, Stage, Status } from '../types'
+import type { Article, C, NoticeKind, PageLink, Settings, Stage, Status } from '../types'
 import { STYLES } from '../lib/cite'
 import { issueName } from '../lib/db'
 import { type Lang, lang, LANGS, t } from '../lib/i18n'
 import { date, names, number, safeUrl } from '../lib/text'
 import { helpFor } from '../lib/help'
+import { logoOf } from '../lib/logos'
 import { ROLES } from '../lib/practice'
 import { UNDO_ID } from '../lib/undo'
 import { active } from '../plugins'
@@ -29,6 +30,8 @@ const NOTICES: Record<string, string> = {
 }
 
 /** The figures and the river from the Association's logo. */
+/** The logo in the header: an uploaded one, or the Association's mark. The journal's name stands beside it. */
+export const HeaderLogo: FC<{ s: Settings }> = ({ s }) => { const logo = logoOf(s, 'header'); return logo ? <img class="own-logo" src={logo.link} alt="" width={logo.width} height={logo.height} /> : <Mark /> }
 export const Mark = () => <svg class="mark" aria-hidden="true"><use href="/brand.svg#mark" /></svg>
 
 const Switches = () => (
@@ -103,7 +106,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
           </div></div>
           <div class="masthead"><div class="wrap">
             <a class="brand" href="/">
-              <Mark />
+              <HeaderLogo s={s} />
               <span class="brand-text" lang="en"><strong>{s.acronym}</strong><span>{s.name}</span></span>
             </a>
             <button type="button" class="nav-toggle button" aria-expanded="false" aria-controls="nav">{t('Menu')}</button>

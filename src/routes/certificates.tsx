@@ -7,6 +7,7 @@ import { handled, isAuthor, isEditor, origin } from '../lib/access'
 import { adminOnly, editorOnly, me, signedIn } from '../lib/auth'
 import { all, logEvent, now, one, run } from '../lib/db'
 import { countryName, id, readForm, text } from '../lib/form'
+import { IMAGE_ACCEPT, readImage } from '../lib/logos'
 import { mail, nameOf } from '../lib/mail'
 import { inPakistan } from '../lib/text'
 import { Office } from '../views/office'
@@ -128,15 +129,6 @@ certificates.post('/editor/submissions/:id/reviews/:review/certificate/withdraw'
 })
 
 // ---------- Who signs, and the list ----------
-const MAX_IMAGE = 100 * 1024
-async function readImage(value: unknown, label: string) {
-  if (!(value instanceof File) || !value.size) return null
-  if (value.size > MAX_IMAGE) throw new UserError(`${label}: the picture is larger than 100 KB. About 700 pixels wide is enough.`, 413)
-  const b = Buffer.from(await value.arrayBuffer())
-  const mime = b.subarray(0, 8).equals(Buffer.from('\x89PNG\r\n\x1a\n', 'latin1')) ? 'image/png' : b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'image/jpeg' : ''
-  if (!mime) throw new UserError(`${label}: this is not a PNG or JPG picture.`)
-  return { mime, data: b.toString('base64') }
-}
 const example = (s: Settings): Certificate => ({ id: 0, submission_id: 128, reviewer_id: 0, round: 1, name: 'Dr. Amina Example', affiliation: 'Department of Anthropology, Example University, Pakistan', title: '', completed_on: today(), issued_on: today(), signers: JSON.stringify(signersOf(s)) })
 certificates.get('/editor/certificates', async (c) => {
   const s = c.get('settings')
@@ -147,7 +139,7 @@ certificates.get('/editor/certificates', async (c) => {
     {!isReady(s) && <p class="warning">Fill in the names below. Until then, no certificate can be issued.</p>}
     <form method="post" enctype="multipart/form-data" class="panel fields"><h2>Who signs</h2><div class="pair"><Field label="Editor-in-chief" name="cert_chief" value={by.chief} max={120} /><Field label="Second person" name="cert_official" value={by.official} max={120} /><Field label="Title of the second person" name="cert_official_title" value={by.official_title} max={120} hint="For example: Managing Editor, or President" /></div>
       <h2>Logo, signatures and seal</h2><p class="muted">PNG or JPG, up to 100 KB each. A PNG with a transparent background looks best. Use a signature only with that person's consent. Without a logo file, the Association's usual logo is printed. Without a signature or seal, the space stays free to sign or stamp by hand.</p>
-      {IMAGES.map(([key, label]) => <div>{!!by[key] && <p><img src={`/certificates/images/${by[key]}`} alt={`${label}, in use`} height="60" /></p>}<Field label={label} name={key} type="file" accept=".png,.jpg,.jpeg" optional hint={by[key] ? 'Choose a file to replace it.' : undefined} />{!!by[key] && <Check name={`${key}_remove`} label="Remove this picture" />}</div>)}
+      {IMAGES.map(([key, label]) => <div>{!!by[key] && <p><img src={`/certificates/images/${by[key]}`} alt={`${label}, in use`} height="60" /></p>}<Field label={label} name={key} type="file" accept={IMAGE_ACCEPT} optional hint={by[key] ? 'Choose a file to replace it.' : undefined} />{!!by[key] && <Check name={`${key}_remove`} label="Remove this picture" />}</div>)}
       <p class="muted">Changes are for new certificates. Those already issued keep the names and pictures they were issued with.</p><div><button class="button">Save</button></div></form>
     <section class="panel"><h2>Issued</h2>{list.length ? <div class="scroll" tabindex={0} role="region" aria-label="Issued certificates"><table><thead><tr><th scope="col">Number</th><th scope="col">Name</th><th scope="col">Submission</th><th scope="col">Issued</th></tr></thead><tbody>{list.map((k) => <tr><th scope="row"><a href={`/certificates/${k.id}`}>{numberOf(c, k)}</a></th><td>{k.name}</td><td><a href={`/editor/submissions/${k.submission_id}`}>{k.submission_id}</a></td><td class="mono">{k.issued_on}</td></tr>)}</tbody></table></div> : <p class="muted">No certificate has been issued yet.</p>}</section></Office>)
 })

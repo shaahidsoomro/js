@@ -1,6 +1,7 @@
 import type { Env, User } from '../types'
 import { all, now, run } from './db'
 import { accessToken, mailbox, MailboxError, send } from './gmail'
+import { emailLogo } from './logos'
 import { holdUntil } from './undo'
 import { compose, isMessage, type MessageKey, MESSAGES, subjectOf, type Wording } from './messages'
 
@@ -32,16 +33,18 @@ export async function deliver(env: Env) {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return
   const box = await mailbox(env)
   if (!box) return
+  // A heavy logo takes more work for each message, so fewer leave in one round.
   // Claiming a message moves its next attempt forward, so two runs cannot both send it
   const due = await all<{ id: number; recipient: string; template: string; subject: string; body: string }>(env.DB, `
     UPDATE outbox SET attempts = attempts + 1, next_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || (5 * (1 << attempts)) || ' minutes')
-    WHERE id IN (SELECT id FROM outbox WHERE sent_at IS NULL AND digest = '' AND attempts < ? AND next_at <= ? ORDER BY template = 'alert', id LIMIT 25)
+    WHERE id IN (SELECT id FROM outbox WHERE sent_at IS NULL AND digest = '' AND attempts < ? AND next_at <= ? ORDER BY template = 'alert', id LIMIT COALESCE((SELECT CASE WHEN LENGTH(data) > 40000 THEN 8 END FROM logos WHERE key = 'email'), 25))
     RETURNING id, recipient, template, subject, body`, MAX_ATTEMPTS, now())
   if (!due.length) return
   const [settings, wording] = await Promise.all([
-    all<{ key: string; value: string }>(env.DB, "SELECT key, value FROM settings WHERE key IN ('name', 'acronym', 'publisher', 'address', 'phone', 'contact_email', 'site_url', 'publisher_registration')"), wordings(env.DB),
+    all<{ key: string; value: string }>(env.DB, "SELECT key, value FROM settings WHERE key IN ('name', 'acronym', 'publisher', 'address', 'phone', 'contact_email', 'site_url', 'publisher_registration', 'logo_email')"), wordings(env.DB),
   ])
   const sender = Object.fromEntries(settings.map((n) => [n.key, n.value]))
+  const logo = await emailLogo(env.DB, sender)
   let token = ''
   // The database may return them in another order than it chose them
   for (const [i, m] of due.sort((a, b) => Number(a.template === 'alert') - Number(b.template === 'alert') || a.id - b.id).entries()) {
@@ -50,7 +53,7 @@ export async function deliver(env: Env) {
       // A message without a template holds its finished text
       const values: Record<string, string> = isMessage(m.template) ? JSON.parse(m.body) : {}
       const content = isMessage(m.template) ? compose(wording(m.template), values, sender) : compose({ subject: '', body: m.body, button: '' }, {}, sender)
-      await send(token, { from: env.MAIL_FROM, name: sender.name ?? 'Journal', to: m.recipient, replyTo: sender.contact_email, ...content, subject: content.subject || m.subject, stop: values.stop_link })
+      await send(token, { from: env.MAIL_FROM, name: sender.name ?? 'Journal', to: m.recipient, replyTo: sender.contact_email, ...content, logo, subject: content.subject || m.subject, stop: values.stop_link })
     } catch (e) {
       if (!(e instanceof MailboxError)) { await run(env.DB, 'UPDATE outbox SET last_error = ? WHERE id = ?', String(e).slice(0, 300), m.id); continue }
       // Not the messages' fault, so it does not use up their attempts
