@@ -313,6 +313,11 @@ publicRoutes.get('/search', async (c) => {
   </Page>)
 })
 
+/** Shown by the browser when there is no connection. It is kept once for all readers, so it speaks both languages. */
+publicRoutes.get('/offline', (c) => c.html(<Page c={c} title="No connection"><section class="panel prose offline"><h1 lang="en" dir="ltr">You are offline</h1><p lang="en" dir="ltr">This page needs a connection. The pages and articles you opened before still open:</p>
+  <h2 lang="ur" dir="rtl">آپ آف لائن ہیں</h2><p lang="ur" dir="rtl">اس صفحے کے لیے انٹرنیٹ درکار ہے۔ جو صفحات اور مضامین آپ پہلے کھول چکے ہیں وہ اب بھی کھل سکتے ہیں:</p>
+  <ul data-kept></ul><p><button type="button" class="button" data-again>Try again <span lang="ur">· دوبارہ کوشش کریں</span></button></p></section></Page>))
+
 publicRoutes.get('/announcements', async (c) => {
   const items = await all<Announcement>(c.env.DB, 'SELECT * FROM announcements ORDER BY published_at DESC, id DESC LIMIT 100')
   return c.html(<Page c={c} title={t('Announcements')}><div class="page-head"><h1>{t('Announcements')}</h1></div><div class="panel">{items.length ? <News items={items} heading="h2" /> : <p>{t('There are no announcements yet.')}</p>}</div></Page>)

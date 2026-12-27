@@ -141,6 +141,10 @@ A person can have several roles. Nobody sees their own paper as an editor, and a
 - **More languages**: 11 machine translations, made in the reader's browser by [Bergamot](https://github.com/browsermt/bergamot-translator), the free engine of Firefox Translations, with Mozilla's language files (both MPL 2.0). No key, no fee, no limit, and no text leaves the browser. Only public pages offer it. Names, citations, references and DOIs stay as they are. `npm run languages` fetches the files (about 230 MB) into `public/languages`, checks them against `dev/languages.json`, and is part of `npm run deploy`. To add a language, add its files there, its name in `src/lib/front.ts` and its menu words in `public/translate.js`.
 - **Visits** in the footer: arrivals from outside the site, without robots, editors or administrators. Only a number for each day is stored. See `src/lib/front.ts`.
 
+## Installable app
+
+The site is a progressive web app: `/manifest.webmanifest` (`src/routes/feeds.ts`), icons in `public/app`, and the service worker `public/sw.js`. The network always comes first, so a new version is seen at once. Without a connection, the last 80 public pages and 20 PDFs that a reader opened still open, and other addresses show `/offline`. The server decides what may be kept (`mayKeep` in `src/lib/front.ts`, header `x-offline`): never a page of someone who is signed in, and never a manuscript or review. To switch the service worker off, publish a `sw.js` that calls `self.registration.unregister()`.
+
 ## Submission and review
 
 - **Submission** has five steps and starts with the file. The author's browser reads a DOCX or PDF file (`public/autofill.js`) and fills in the title, abstract, keywords, references and statements that are still empty. Authors are not guessed, and DOC files cannot be read.

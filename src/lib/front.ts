@@ -8,6 +8,10 @@ import { date, fill, inPakistan, links } from './text'
 export const isPublic = (path: string) => !/^\/(editor|guest|publisher\/office|dashboard|submit|submissions|reviews|production|files|drafts|profile|practice|setup|login|logout|register|forgot|reset|verify|check-email|certificates|logo|ror|robots)(\/|$)/.test(path)
 const isFile = (path: string) => /\.\w+$|\/(pdf|ris|bib|jats|cite|cover)$|^\/oai/.test(path)
 
+/** What a browser may keep for reading without a connection: public pages without anyone's name on them, and published files. */
+export const mayKeep = (c: C) => c.req.method === 'GET' && !c.get('practice') && [...new URL(c.req.url).searchParams.keys()].every((k) => k === 'lang')
+  && (/^\/article\/\d+\/pdf$/.test(c.req.path) || (!c.get('user') && /^\/(|issues(\/\d+(\/cover)?)?|article\/\d+|p\/[\w-]+|board|calls|announcements(\/\d+)?|publisher|integrity\/\d+)$/.test(c.req.path)))
+
 export interface Item { text: string; link: string | null }
 export interface Front { ticker: Item[]; visits: { total: number; today: number; since: string } | null }
 

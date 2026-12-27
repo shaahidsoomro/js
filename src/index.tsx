@@ -40,7 +40,7 @@ import { alerts } from './routes/alerts'
 import { guests } from './routes/guests'
 import { addressOf, isRole, practiceEnv, REAL_ONLY } from './lib/practice'
 import { isEditor, origin } from './lib/access'
-import { countVisit, frontOf, frontQueries, isVisit } from './lib/front'
+import { countVisit, frontOf, frontQueries, isVisit, mayKeep } from './lib/front'
 import { sendAlerts } from './lib/alerts'
 import { publishDue } from './lib/publish'
 import { daily } from './daily'
@@ -100,6 +100,7 @@ app.use(async (c, next) => {
   await next()
   await record(c)
   if (c.res.status === 200 && c.res.headers.get('content-type')?.startsWith('text/html') && isVisit(c)) c.executionCtx.waitUntil(countVisit(c))
+  if (c.res.status === 200 && mayKeep(c)) c.header('x-offline', '1')
   // Pages differ by who is signed in; files and feeds set their own rule
   if (role) c.header('cache-control', 'private, no-store')
   else if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')

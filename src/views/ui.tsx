@@ -64,7 +64,7 @@ const Languages: FC<{ c: C }> = ({ c }) => <dialog id="languages" aria-labelledb
   <h3>{t('Machine translation')}</h3><ul class="language-list">{Object.entries(LANGUAGES).map(([code, name]) => <li><button type="button" class="button quiet" lang={code} data-language={code}>{name}</button></li>)}</ul>
   <p class="muted">{t('Your browser makes the translation, and the text you read is not sent anywhere. The first time, it downloads a language file of 15 to 40 MB. PDF files are not translated.')}</p><form method="dialog"><button class="button quiet">{t('Close')}</button></form></dialog>
 /** Phrases the browser script shows. */
-const PHRASES = ['Reading the file…', 'Nothing was changed, because these fields are filled in already.', 'The details could not be read from this file. Please fill them in yourself.', 'Filled in from your file. Please check:', 'Chosen:', 'Choose the right one:', 'Nothing was found. Try the full English name, or leave the ROR ID empty.', 'Draft saved at {time}.', 'The draft could not be saved. Please keep a copy of your text.', 'Delete this draft and start again?', 'The file is larger than 1 MB.', 'Copied', 'Copy failed', 'Please wait…', 'Author', 'Showing {shown} of {total}', 'The citation could not be loaded. Please try again.', 'The connection failed. Nothing you typed was lost; please try again.']
+const PHRASES = ['You are offline. Pages and articles you opened before can still be read.', 'You are online again.', 'Reading the file…', 'Nothing was changed, because these fields are filled in already.', 'The details could not be read from this file. Please fill them in yourself.', 'Filled in from your file. Please check:', 'Chosen:', 'Choose the right one:', 'Nothing was found. Try the full English name, or leave the ROR ID empty.', 'Draft saved at {time}.', 'The draft could not be saved. Please keep a copy of your text.', 'Delete this draft and start again?', 'The file is larger than 1 MB.', 'Copied', 'Copy failed', 'Please wait…', 'Author', 'Showing {shown} of {total}', 'The citation could not be loaded. Please try again.', 'The connection failed. Nothing you typed was lost; please try again.']
 
 export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: string; head?: Child; citing?: boolean }>> = ({ c, title, description, head, citing, children }) => {
   const s = c.get('settings')
@@ -88,6 +88,8 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
         {s.launched !== '1' && <meta name="robots" content="noindex" />}
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="alternate" type="application/rss+xml" title={`${s.name}: new articles`} href="/rss.xml" />
+        <link rel="manifest" href="/manifest.webmanifest" /><link rel="apple-touch-icon" href="/app/apple-180.png" />
+        <meta name="theme-color" content="#000000" /><meta name="apple-mobile-web-app-title" content={s.acronym || s.name} />
         <link rel="stylesheet" href="/site.css" />
         <script src="/prefs.js"></script>
         <script src="/site.js" type="module"></script>
@@ -168,6 +170,8 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
             </dl></address></div>
           </div>
           {front?.visits && <dl class="visits"><div><dt>{t('Visits')}</dt><dd>{number(front.visits.total)}</dd></div><div><dt>{t('Today')}</dt><dd>{number(front.visits.today)}</dd></div><div><dt>{t('Counted since')}</dt><dd><When at={front.visits.since} /></dd></div></dl>}
+          <div class="app-offer" hidden data-app><p>{t('Keep the journal on your home screen. Articles you have opened can be read without a connection.')}</p><button type="button" class="button">{t('Install the app')}</button>
+            <p hidden data-app-ios>{t('On an iPhone or iPad, open this page in Safari, press Share, and choose “Add to Home Screen”.')}</p></div>
           <div class="footer-base"><span dir="ltr" translate="no">© {new Date().getUTCFullYear()} {s.publisher}{s.licence_name && <>{' · '}{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</>}</span><span>{t('Designed, Developed, and Maintained by')} <a href="https://www.mentisera.pk" rel="noopener" dir="ltr" translate="no">MENTISERA</a></span></div>
         </div></footer>
       </body>

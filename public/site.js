@@ -467,3 +467,52 @@ all('[data-scan]').forEach((box) => {
   })
 })
 all('[data-print]').forEach((b) => b.addEventListener('click', () => print()))
+
+// The app: opens public pages without a connection, and can be installed
+navigator.serviceWorker?.register('/sw.js').catch(() => { /* the site works without it */ })
+const offer = document.querySelector('[data-app]')
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone
+if (offer && !installed) {
+  const [button, ios] = [offer.querySelector('button'), offer.querySelector('[data-app-ios]')]
+  let ask
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; offer.hidden = false })
+  addEventListener('appinstalled', () => { offer.hidden = true })
+  // Apple has no question to show, only a menu
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) offer.hidden = false
+  button.addEventListener('click', async () => {
+    if (!ask) { ios.hidden = false; return }
+    ask.prompt()
+    // The question can be shown once
+    await ask.userChoice
+    ask = null
+    offer.hidden = true
+  })
+}
+const line = document.createElement('p')
+line.className = 'connection'
+line.setAttribute('role', 'status')
+document.body.append(line)
+let away
+const connection = () => {
+  if (navigator.onLine) { line.textContent = away ? say('You are online again.') : ''; if (away) setTimeout(() => { if (navigator.onLine) line.textContent = '' }, 4000) } else line.textContent = say('You are offline. Pages and articles you opened before can still be read.')
+  away = !navigator.onLine
+}
+for (const x of ['online', 'offline']) addEventListener(x, connection)
+connection()
+
+// The page without a connection lists what was kept
+const keptList = document.querySelector('[data-kept]')
+if (keptList) {
+  document.querySelector('[data-again]').addEventListener('click', () => location.reload())
+  addEventListener('online', () => { if (location.pathname !== '/offline') location.reload() })
+  const store = await self.caches?.open('journal-pages-1').catch(() => null)
+  for (const request of (await store?.keys() ?? []).reverse().slice(0, 40)) {
+    const answer = await store.match(request)
+    if (!answer?.headers.get('content-type')?.startsWith('text/html')) continue
+    const title = new DOMParser().parseFromString(await answer.text(), 'text/html').title.split(' | ')[0]
+    const link = Object.assign(document.createElement('a'), { href: request.url, textContent: title, dir: 'auto' })
+    const item = document.createElement('li')
+    item.append(link)
+    keptList.append(item)
+  }
+}

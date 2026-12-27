@@ -11,6 +11,19 @@ const tag = (name: string, value: string) => (value ? `<${name}>${xml(value)}</$
 feeds.get('/robots.txt', (c) => c.text(c.get('settings').launched === '1'
   ? `User-agent: *\nDisallow: /editor\nDisallow: /dashboard\nDisallow: /search?\nSitemap: ${origin(c)}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n'))
 
+/** Makes the site installable as an app. */
+feeds.get('/manifest.webmanifest', (c) => {
+  const s = c.get('settings')
+  const page = (name: string, url: string) => ({ name, url, icons: [{ src: '/app/icon-192.png', sizes: '192x192', type: 'image/png' }] })
+  return c.body(JSON.stringify({
+    id: '/', start_url: '/', scope: '/', display: 'standalone', lang: 'en', dir: 'ltr', categories: ['education', 'books'],
+    name: s.name, short_name: s.acronym || s.name, description: `Open-access journal published by the ${s.publisher}.`, theme_color: '#000000', background_color: '#00c3f2',
+    icons: [...[192, 512].map((n) => ({ src: `/app/icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any' })), { src: '/app/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
+    screenshots: [{ src: '/app/screen-wide.png', sizes: '1280x720', type: 'image/png', form_factor: 'wide', label: 'Homepage' }, { src: '/app/screen-narrow.png', sizes: '540x960', type: 'image/png', form_factor: 'narrow', label: 'Homepage on a phone' }],
+    shortcuts: [page('Current issue', '/current'), page('Search articles', '/search'), page('Your dashboard', '/dashboard'), ...(s.accepting === '1' ? [page('Submit a manuscript', '/submit')] : [])],
+  }), 200, { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'public, max-age=3600' })
+})
+
 feeds.get('/sitemap.xml', async (c) => {
   const base = origin(c)
   const [items, issues, news] = await Promise.all([
