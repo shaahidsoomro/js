@@ -3,6 +3,12 @@
  * To change a wording, edit the right-hand side. test/language.test.ts reports missing phrases.
  */
 export const UR: Record<string, string> = {
+  // Footer
+  'Journal desk': 'جریدے کا دفتر',
+  'General inquiries': 'عمومی معلومات',
+  'Landline': 'لینڈ لائن',
+  'Office address': 'دفتر کا پتہ',
+  'Contact': 'رابطہ',
   // Submission, kinds of review and ORCID
   '"{value}" is not a valid ROR ID.': '«{value}» درست ROR نمبر نہیں ہے۔',
   'This review is in your ORCID record.': 'یہ جائزہ آپ کے ORCID ریکارڈ میں موجود ہے۔',

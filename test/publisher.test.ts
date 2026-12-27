@@ -45,7 +45,6 @@ describe('publisher', () => {
     await officer.post('/publisher/office/details', { publisher_legal: 'X' }, 403)
   })
   it('keeps the details, opens them to readers when asked, and fills in applications', async () => {
-    await new Client().get('/publisher', 404)
     const details = { publisher_legal: 'The Association <Regd.>', publisher_registration: 'No. 123', publisher_country: 'Pakistan', publisher_founded: '1999', publisher_memberships: 'World Council | https://council.example\nLocal Forum', publisher_officers: 'Ayesha Example | President', publisher_policies: '' }
     await chief.post('/publisher/office/details', details)
     await new Client().get('/publisher', 404)

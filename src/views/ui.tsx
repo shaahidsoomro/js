@@ -62,6 +62,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
   const user = c.get('user')
   const path = c.req.path
   const plugins = active(s)
+  const footerPages = (fits: (slug: string) => boolean) => c.get('pages').filter((p) => fits(p.slug)).map((p) => <li><a href={`/p/${p.slug}`}>{pageTitle(p)}</a></li>)
   const notice = NOTICES[c.req.query('ok') ?? '']
   const practice = c.get('practice')
   const undo = c.req.query('undo') ?? ''
@@ -129,27 +130,31 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
         {citing && <CiteDialog />}
         <footer class="footer"><div class="wrap">
           <div class="footer-grid">
-            <div>
+            <div class="footer-about">
               <svg class="logo" role="img" aria-label="Pakistan Anthropological Association"><use href="/brand.svg#logo" /></svg>
               <h2 lang="en">{s.name}</h2>
-              <p>{t('Published by')}{' '}<a href={safeUrl(s.publisher_url ?? '') ?? '/'}>{s.publisher}</a></p>
+              {(s.issn_online || s.issn_print) && <p dir="ltr">{[s.issn_online && `ISSN ${s.issn_online} (online)`, s.issn_print && `ISSN ${s.issn_print} (print)`].filter(Boolean).join(' · ')}</p>}
+              <p>{t('Published by')}{' '}<a href={safeUrl(s.publisher_url ?? '') ?? '/'}>{s.publisher}{s.publisher_short && ` (${s.publisher_short})`}</a></p>
+              {s.publisher_registration && <p class="small" dir="auto">{s.publisher_registration}</p>}
               {plugins.map((p) => p.footer?.(s))}
-              {s.licence_name && <p>{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</p>}
             </div>
             <nav aria-label={t('Read')}><h2>{t('Read')}</h2><ul class="bare">
-              <li><a href="/current">{t('Current issue')}</a></li><li><a href="/issues">{t('Archive')}</a></li><li><a href="/search">{t('Search')}</a></li><li><a href="/alerts">{t('New issues by email')}</a></li><li><a href="/rss.xml">{t('RSS feed')}</a></li>{s.publisher_page === '1' && <li><a href="/publisher">{t('About the publisher')}</a></li>}
+              <li><a href="/current">{t('Current issue')}</a></li><li><a href="/issues">{t('Archive')}</a></li><li><a href="/announcements">{t('Announcements')}</a></li><li><a href="/search">{t('Search')}</a></li><li><a href="/alerts">{t('New issues by email')}</a></li><li><a href="/rss.xml">{t('RSS feed')}</a></li>
             </ul></nav>
             <nav aria-label={t('Publish')}><h2>{t('Publish')}</h2><ul class="bare">
-              <li><a href="/submit">{t('Submit a manuscript')}</a></li><li><a href="/calls">{t('Calls for papers')}</a></li>
-              {c.get('pages').map((p) => <li><a href={`/p/${p.slug}`}>{pageTitle(p)}</a></li>)}
+              <li><a href="/submit">{t('Submit a manuscript')}</a></li><li><a href="/calls">{t('Calls for papers')}</a></li>{footerPages((slug) => slug === 'guidelines')}
             </ul></nav>
-            <div><h2>{t('Editorial office')}</h2>
-              {s.address && <p class="keep">{s.address}</p>}
-              {s.phone && <p><a dir="ltr" href={`tel:${s.phone.replace(/[^+\d]/g, '')}`}>{s.phone}</a></p>}
-              {s.contact_email ? <p><a href={`mailto:${s.contact_email}`}>{s.contact_email}</a></p> : <p><a href="/board">{t('Editorial board')}</a></p>}
-            </div>
+            <nav aria-label={t('About')}><h2>{t('About')}</h2><ul class="bare">
+              {footerPages((slug) => slug !== 'guidelines')}<li><a href="/board">{t('Editorial board')}</a></li>{s.publisher_page === '1' && <li><a href="/publisher">{t('About the publisher')}</a></li>}
+            </ul></nav>
+            <div class="footer-contact"><h2>{t('Contact')}</h2><address><dl>
+              {s.contact_email && <div><dt>{t('Journal desk')}</dt><dd><a href={`mailto:${s.contact_email}`}>{s.contact_email}</a></dd></div>}
+              {s.publisher_email && <div><dt>{t('General inquiries')}</dt><dd><a href={`mailto:${s.publisher_email}`}>{s.publisher_email}</a></dd></div>}
+              {s.phone && <div><dt>{t('Landline')}</dt><dd><a dir="ltr" href={`tel:${s.phone.replace(/[^+\d]/g, '')}`}>{s.phone}</a></dd></div>}
+              {s.address && <div><dt>{t('Office address')}</dt><dd class="keep" dir="auto">{s.address.split('\n').filter((l) => l.trim() !== s.publisher).join('\n').split(/(\S+-\d\S*)/).map((x, i) => (i % 2 ? <span class="whole">{x}</span> : x))}</dd></div>}
+            </dl></address></div>
           </div>
-          <div class="footer-base"><span>© {new Date().getUTCFullYear()} {s.publisher}</span><span>{t('Designed, Developed, and Maintained by')} <strong dir="ltr">MENTISERA</strong> <a href="https://www.mentisera.pk" rel="noopener" dir="ltr">www.mentisera.pk</a></span></div>
+          <div class="footer-base"><span dir="ltr">© {new Date().getUTCFullYear()} {s.publisher}{s.licence_name && <>{' · '}{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</>}</span><span>{t('Designed, Developed, and Maintained by')} <a href="https://www.mentisera.pk" rel="noopener" dir="ltr">MENTISERA</a></span></div>
         </div></footer>
       </body>
     </html></>

@@ -9,7 +9,12 @@ const NAMES = { cert_chief: 'Dr. Chief One', cert_official: 'Prof. Official', ce
 describe('footer', () => {
   it('names who made the site', async () => {
     await prepare()
-    expect(await new Client().get('/')).toMatch(/Maintained by <strong dir="ltr">MENTISERA<\/strong> <a href="https:\/\/www\.mentisera\.pk"/)
+    expect(await new Client().get('/')).toMatch(/Maintained by <a href="https:\/\/www\.mentisera\.pk"[^>]*>MENTISERA<\/a>/)
+  })
+  it('names the publisher and how to reach it', async () => {
+    const page = await new Client().get('/')
+    for (const x of ['Pakistan Anthropological Association (PAA)</a>', 'https://pakanthro.org/about', 'mailto:journal@pakanthro.org"', 'mailto:info@pakanthro.org', 'tel:+92512765174', 'Office No. 7 &amp; 9', 'certificate no. CRRFA/ICT/428 of 2025', 'href="/publisher"']) expect(page).toContain(x)
+    expect(await new Client().get('/publisher')).toContain('info@pakanthro.org')
   })
 })
 

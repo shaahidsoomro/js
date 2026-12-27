@@ -28,11 +28,11 @@ publisher.get('/publisher', (c) => {
   const s = c.get('settings')
   const open = s.publisher_page === '1'
   if (!open && !c.get('user')?.is_admin) throw new UserError('This page was not found.', 404)
-  const rows = ([['Legal name', s.publisher_legal || s.publisher], ['Type of organization', s.publisher_kind], ['Founded', s.publisher_founded], ['Registration', s.publisher_registration], ['Country of the publisher', s.publisher_country], ['Address', s.address], ['Telephone', s.phone], ['Email', s.publisher_email || s.contact_email]] as const).filter(([, v]) => v)
+  const rows = ([['Legal name', s.publisher_legal || s.publisher], ['Type of organization', s.publisher_kind], ['Founded', s.publisher_founded], ['Registration', s.publisher_registration], ['Country of the publisher', s.publisher_country], ['Address', s.address], ['Telephone', s.phone], ['Journal desk', s.contact_email], ['General inquiries', s.publisher_email]] as const).filter(([, v]) => v)
   const Links: FC<{ items: [string, string?][] }> = ({ items }) => <ul>{items.map(([name, link]) => <li dir="auto">{link && /^https?:\/\//.test(link) ? <a href={link} rel="noopener noreferrer">{name}</a> : <>{name}{link && `, ${link}`}</>}</li>)}</ul>
   const officers = lines(s.publisher_officers), members = lines(s.publisher_memberships), policies = lines(s.publisher_policies)
-  // t('Legal name') t('Type of organization') t('Founded') t('Registration') t('Country of the publisher') t('Address') t('Telephone') t('Email')
-  return c.html(<Page c={c} title={t('About the publisher')} description={s.publisher_about || s.publisher}><article class="panel"><h1>{s.publisher}</h1>{!open && <p class="warning">{t('Only administrators see this page until it is opened to readers.')}</p>}
+  // t('Legal name') t('Type of organization') t('Founded') t('Registration') t('Country of the publisher') t('Address') t('Telephone') t('Journal desk') t('General inquiries')
+  return c.html(<Page c={c} title={t('About the publisher')} description={s.publisher_about || s.publisher}><article class="panel"><h1>{s.publisher}{s.publisher_short && ` (${s.publisher_short})`}</h1>{!open && <p class="warning">{t('Only administrators see this page until it is opened to readers.')}</p>}
     {s.publisher_about && <p class="keep prose" dir="auto">{s.publisher_about}</p>}
     <dl class="facts prose">{rows.map(([k, v]) => <div><dt>{t(k)}</dt><dd class="keep" dir="auto">{v}</dd></div>)}{s.publisher_url && <div><dt>{t('Website')}</dt><dd><a href={s.publisher_url}>{s.publisher_url.replace(/^https?:\/\/|\/$/g, '')}</a></dd></div>}</dl>
     {officers.length > 0 && <><h2>{t('Office holders')}</h2><ul class="entries bare">{officers.map(([name, role]) => <li><strong dir="auto">{name}</strong>{role && <p class="muted" dir="auto">{role}</p>}</li>)}</ul></>}
@@ -90,10 +90,11 @@ publisher.get('/publisher/office', async (c) => {
 const listed = (label: string) => (v: string) => { for (const [name, , extra] of v.split('\n').filter((l) => l.trim()).map((l) => l.split('|'))) if (!name?.trim() || extra !== undefined) throw new UserError(`${label}: write one on each line, as in the example.`); return v }
 /** Kept with the settings. Name, website, address and telephone are journal settings already, and are changed there. */
 const DETAILS: { key: string; label: string; hint?: string; rows?: number; max?: number; check?: (v: string) => string }[] = [
+  { key: 'publisher_short', label: 'Abbreviation', max: 20, hint: 'Shown in brackets after the name.' },
   { key: 'publisher_legal', label: 'Legal name', hint: 'Exactly as on the registration certificate.' }, { key: 'publisher_kind', label: 'Type of organization', hint: 'For example: registered non-profit society' },
   { key: 'publisher_founded', label: 'Founded', max: 4, hint: 'The year.', check: (v) => (v ? String(integer(v, 'Founded', 1800, new Date().getUTCFullYear())) : '') },
   { key: 'publisher_registration', label: 'Registration', rows: 2, hint: 'Under which law, with which office, and the number.' }, { key: 'publisher_country', label: 'Country', hint: 'Where it is registered and works.' },
-  { key: 'publisher_email', label: 'Email of the publisher', hint: 'Left empty, the journal’s contact email is shown.', check: (v) => (v ? email(v) : '') }, { key: 'publisher_about', label: 'About the publisher', rows: 5, max: 3000 },
+  { key: 'publisher_email', label: 'Email for general inquiries', hint: 'Shown in the footer, next to the journal’s own address.', check: (v) => (v ? email(v) : '') }, { key: 'publisher_about', label: 'About the publisher', rows: 5, max: 3000 },
   { key: 'publisher_officers', label: 'Office holders', rows: 4, max: 3000, hint: 'One per line: Name | Office. Ask them first, because readers can see it.', check: listed('Office holders') },
   { key: 'publisher_memberships', label: 'Memberships', rows: 3, max: 3000, hint: 'One per line: Organization | https://address. Only what is in force today.', check: listed('Memberships') },
   { key: 'publisher_policies', label: 'Policies of the publisher', rows: 3, max: 3000, hint: 'One per line: Name | https://address. The policies of the journal are added by themselves.', check: (v) => { listed('Policies of the publisher')(v); for (const [, link] of lines(v)) webUrl(link ?? ''); return v } },
@@ -101,7 +102,7 @@ const DETAILS: { key: string; label: string; hint?: string; rows?: number; max?:
 publisher.get('/publisher/office/details', (c) => {
   const s = c.get('settings')
   const admin = !!me(c).is_admin
-  const fixed = ([['Name', s.publisher], ['Website', s.publisher_url], ['Address', s.address], ['Telephone', s.phone]] as const)
+  const fixed = ([['Name', s.publisher], ['Website', s.publisher_url], ['Address', s.address], ['Telephone', s.phone], ['Journal desk', s.contact_email]] as const)
   return c.html(<Frame c={c} title="Publisher details"><div class="page-head"><div><h1>Publisher details</h1><p class="muted">{s.publisher_page === '1' ? <>Readers see them on the page <a href="/publisher">About the publisher</a>.</> : 'Readers do not see them yet.'}</p></div></div>
     <section class="panel"><h2>From the settings</h2><dl class="facts prose">{fixed.map(([k, v]) => <div><dt>{k}</dt><dd class="keep">{v || 'Missing'}</dd></div>)}</dl>{admin && <p><a href="/editor/settings#f-publisher">Change them in Settings</a></p>}</section>
     {admin ? <form method="post" class="panel fields"><h2>Details</h2>{DETAILS.map((d) => <Field label={d.label} name={d.key} value={s[d.key]} rows={d.rows} max={d.max ?? 500} hint={d.hint} optional />)}<Check name="publisher_page" checked={s.publisher_page === '1'} label="Show these details to readers, on the page About the publisher" /><div class="row"><button class="button">Save</button><a class="button quiet" href="/publisher">See the page</a></div></form>
