@@ -16,6 +16,7 @@ const ACTIONS: [RegExp, string][] = [
   [/^\/editor\/undo\//, 'A change was undone'], [/^\/editor\/trash\/(\d+)\/restore$/, 'Restored from the trash (entry $1)'], [/^\/editor\/trash\/(\d+)\/delete$/, 'Deleted for good (trash entry $1)'],
   [/^\/editor\/certificates$/, 'Signers or pictures of certificates changed'], [/^\/editor\/logos$/, 'Logos changed'], [/^\/editor\/review-form/, 'Review form changed'], [/^\/editor\/doi\/(\d+)$/, 'DOI of submission $1 sent to Crossref'],
   [/^\/editor\/indexing\/dois/, 'DOIs assigned, sent or checked'], [/^\/editor\/indexing\/packs\/([\w-]+)$/, 'Answers of application pack $1 changed'], [/^\/editor\/indexing\/issn$/, 'ISSN looked up'], [/^\/editor\/health/, 'Setup step marked'],
+  [/^\/editor\/integrity\/(\d+)\/publish$/, 'Integrity report $1 published'], [/^\/editor\/integrity\/(\d+)\/hide$/, 'Integrity report $1 taken off the website'],
   [/^\/publisher\/office\/details$/, 'Publisher details changed'], [/^\/publisher\/office\/documents$/, 'Publisher document added'], [/^\/publisher\/office\/documents\/(\d+)\/renew$/, 'Publisher document $1 renewed'], [/^\/publisher\/office\/documents\/(\d+)\/delete$/, 'Publisher document $1 deleted'], [/^\/publisher\/office\/documents\/(\d+)$/, 'Publisher document $1 changed'],
   [/^\/editor\/payments\//, ''],
 ]

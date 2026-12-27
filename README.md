@@ -128,6 +128,22 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 - **ORCID credit** is a plugin. It needs ORCID membership (`npx wrangler secret put ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET`), an ISSN and the publisher's ROR ID. Register `https://<your address>/orcid/return` as the redirect address. The record shows the journal and the year, never the paper.
 - **Activity log** (`/editor/log`, administrators) lists every change in the office and every step of a submission, and downloads as CSV. An administrator does not see entries about papers they wrote.
 
+## Research integrity
+
+An editor sees hints here, never verdicts. Authors and reviewers do not see any of it.
+
+- **Integrity checks** (on the page of a submission): “Check the manuscript” reads a DOCX or PDF in the editor's browser (`public/integrity.js`). The manuscript goes to no other service. The page then shows
+  - passages shared with other manuscripts that were checked before, and whether these are still open at the same time. Only samples of the text are kept (table `prints`)
+  - signs of AI-written text: phrases a chatbot left behind, typical words, even sentence length. There is no score, because no program can tell who wrote a text
+  - pictures that are the same, turned or mirrored, regions copied within a photograph, and editing programs named in the file. Smooth areas and cropped copies can be missed; natural repetition can be reported
+  - signs of a paper mill, each with what it means and a harmless reason for it
+  - reference lists that favour one author, journal or reviewer
+- **Reviewers** (`/editor/reviewers`, then a name): what is unusual about an account, and how an editor confirmed who it is. Conflicts of interest appear when you invite someone.
+- **Integrity cases** (`/editor/cases`): one confidential file for each concern, with steps, letters, evidence and a timeline that cannot be changed in the site. Evidence keeps its SHA-256 fingerprint, which is compared at every download. A case can be restricted, and kept from a person of the office; authors of the paper never see it, even as administrators. A submission with a case cannot be deleted.
+- **Integrity report** (`/editor/integrity`, also in the publisher office): numbers for a year, without names. Kinds and ends of cases below three are shown as “fewer than 3”, and are left out when there were fewer than three cases in all. An administrator can publish a year for readers.
+
+The steps are in `src/lib/cope.ts`, in the journal's own words, and link to the guidance of COPE. Following this guidance is not membership of COPE; do not claim membership or show its logo without it. Texts sent to other journals can only be found by a similarity service such as Crossref Similarity Check, which is not included.
+
 ## Production
 
 An accepted article passes through copyediting, the author's check, typesetting, the author's proof approval, and only then can it join an issue. Give people the *Copyeditor* role under **People** and assign them on the submission page. Editors can also do each step themselves, repeat it or skip it.

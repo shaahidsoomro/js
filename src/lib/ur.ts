@@ -3,6 +3,7 @@
  * To change a wording, edit the right-hand side. test/language.test.ts reports missing phrases.
  */
 export const UR: Record<string, string> = {
+  'Integrity report': 'تحقیقی دیانت کی رپورٹ',
   // Footer
   'Journal desk': 'جریدے کا دفتر',
   'General inquiries': 'عمومی معلومات',

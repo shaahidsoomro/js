@@ -254,6 +254,8 @@ dialog::backdrop { background: rgb(0 0 0 / 65%); }
 dialog h2 { margin-bottom: 1rem; }
 #cite-output { min-height: 5rem; margin: 1rem 0; padding: 1rem; background: var(--inset); border-radius: 8px; overflow-wrap: anywhere; }
 
+.evidence { max-width: 100%; border: 1px solid var(--line); } .whole-file { overflow-wrap: anywhere; font-size: .8rem; } .steps-list { padding-inline-start: 1.5rem; } .steps-list li { padding-inline-start: .3rem; }
+
 /* Footer */
 .footer { color: rgb(255 255 255 / 86%); background: url("river.svg") repeat-x top / auto 1.7rem, #000; border-top: .55rem solid #000; }
 .footer .wrap { padding-block: 4rem 1.5rem; } .footer .logo { display: block; width: min(100%, 15rem); aspect-ratio: 668 / 158; margin-bottom: 1.25rem; color: #fff; }

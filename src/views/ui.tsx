@@ -145,7 +145,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               <li><a href="/submit">{t('Submit a manuscript')}</a></li><li><a href="/calls">{t('Calls for papers')}</a></li>{footerPages((slug) => slug === 'guidelines')}
             </ul></nav>
             <nav aria-label={t('About')}><h2>{t('About')}</h2><ul class="bare">
-              {footerPages((slug) => slug !== 'guidelines')}<li><a href="/board">{t('Editorial board')}</a></li>{s.publisher_page === '1' && <li><a href="/publisher">{t('About the publisher')}</a></li>}
+              {footerPages((slug) => slug !== 'guidelines')}<li><a href="/board">{t('Editorial board')}</a></li>{s.publisher_page === '1' && <li><a href="/publisher">{t('About the publisher')}</a></li>}{s.integrity_year && <li><a href={`/integrity/${s.integrity_year}`}>{t('Integrity report')}</a></li>}
             </ul></nav>
             <div class="footer-contact"><h2>{t('Contact')}</h2><address><dl>
               {s.contact_email && <div><dt>{t('Journal desk')}</dt><dd><a href={`mailto:${s.contact_email}`}>{s.contact_email}</a></dd></div>}

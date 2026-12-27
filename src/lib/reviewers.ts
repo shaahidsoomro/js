@@ -1,6 +1,7 @@
 // What the journal knows about its reviewers: work in hand, how they answer, and possible conflicts with a paper.
 import type { Author, Submission, User } from '../types'
 import { all, now } from './db'
+import { freeMail } from './scan'
 
 export interface Known extends User {
   active: number; done: number; declined: number; silent: number; on_time: number; days: number | null; last: string | null
@@ -29,12 +30,15 @@ export const knownFor = async (db: D1Database, viewer: User, s: Submission, user
 const plain = (v: string) => v.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 /** "Department of History, Example University" and "Example University" are one place. */
 const places = (v: string) => v.split(/[,;\n]/).map(plain).filter((x) => x.length > 5 && !/^(department|dept|faculty|school|institute|centre|center|division) of /.test(x) && !/^(pakistan|islamabad|karachi|lahore|peshawar|quetta|hyderabad|rawalpindi|united kingdom|united states)$/.test(x))
+/** The institution in an email address: its last parts, without free services and addresses for examples. */
+const workplace = (email: string) => { const host = email.split('@')[1] ?? ''; return freeMail(email) || /(^|\.)example\.(com|org|net)$|\.(invalid|test)$/.test(host) ? '' : host.split('.').slice(/\.(edu|ac|com|org|gov|net)\.[a-z]{2}$/.test(host) ? -3 : -2).join('.') }
 /** Reasons why this person may not be independent. They are hints for the editor, who decides. */
 export function conflictsOf(r: Known, authors: Author[]) {
   const stated = plain(r.conflicts)
   const mine = places(r.affiliation)
   return [
     ...(r.refused ? ['declined this paper because of a conflict'] : []), ...(r.together ? ['has written with an author'] : []),
+    ...(authors.some((a) => a.email !== r.email && workplace(a.email) && workplace(a.email) === workplace(r.email)) ? ['email address at the same institution as an author'] : []),
     ...(authors.some((a) => places(a.affiliation).some((p) => mine.includes(p))) ? ['same institution as an author'] : []),
     ...(stated && authors.some((a) => stated.includes(plain(`${a.given_name} ${a.family_name}`)) || places(a.affiliation).some((p) => stated.includes(p))) ? ['named an author or institution as a conflict'] : []),
   ]

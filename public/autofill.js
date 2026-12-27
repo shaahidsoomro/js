@@ -11,7 +11,7 @@ const LABELS = [
   ['other', 'introduction|background|literature review|review of literature|theoretical framework|conceptual framework|methods?|methodology|materials and methods|results|findings|discussion|results and discussion|analysis|conclusions?|recommendations|limitations|acknowledge?ments?|authors?.? contributions?|appendi(?:x|ces)|notes|declarations|تعارف|مقدمہ|طریقہ کار|نتائج|بحث|حاصل بحث|اظہار تشکر'],
 ].map(([key, words]) => [key, new RegExp(`${START}(?:${words})\\s*(?:[:：.۔—–-]\\s*|$)`, 'iu')])
 /** A heading of its own, or a label with its text on the same line. */
-const labelled = (t) => {
+export const labelled = (t) => {
   for (const [key, pattern] of LABELS) { const m = pattern.exec(t); if (m) return { key, rest: t.slice(m[0].length).trim() } }
   return null
 }
@@ -56,27 +56,31 @@ export function parse(paragraphs) {
 // ---------- Word: a ZIP archive of XML ----------
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const MAX = 40 * 1024 * 1024
-async function unpack(buffer, wanted) {
+/** The files of a ZIP archive whose names fit, as bytes. */
+export async function unzip(buffer, wanted) {
+  const found = []
   const v = new DataView(buffer)
   let end = buffer.byteLength - 22
   while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--
   if (end < 0) throw new Error('This is not a DOCX file.')
   for (let at = v.getUint32(end + 16, true), left = v.getUint16(end + 10, true); left > 0; left--) {
     const [name, extra, note] = [28, 30, 32].map((o) => v.getUint16(at + o, true))
-    if (new TextDecoder().decode(new Uint8Array(buffer, at + 46, name)) === wanted) {
+    const called = new TextDecoder().decode(new Uint8Array(buffer, at + 46, name))
+    if (wanted.test(called)) {
       const from = v.getUint32(at + 42, true)
       const start = from + 30 + v.getUint16(from + 26, true) + v.getUint16(from + 28, true)
       const data = new Uint8Array(buffer, start, v.getUint32(at + 20, true))
       if (v.getUint32(at + 24, true) > MAX) throw new Error('The file is too large when unpacked.')
-      if (v.getUint16(at + 10, true) === 0) return new TextDecoder().decode(data)
-      return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
+      found.push({ name: called, bytes: v.getUint16(at + 10, true) === 0 ? data : new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) })
     }
     at += 46 + name + extra + note
   }
-  throw new Error('This is not a Word document.')
+  return found
 }
-async function word(buffer) {
-  const xml = new DOMParser().parseFromString(await unpack(buffer, 'word/document.xml'), 'application/xml')
+export async function word(buffer) {
+  const [main] = await unzip(buffer, /^word\/document\.xml$/)
+  if (!main) throw new Error('This is not a Word document.')
+  const xml = new DOMParser().parseFromString(new TextDecoder().decode(main.bytes), 'application/xml')
   return [...xml.getElementsByTagNameNS(W, 'p')].flatMap((p) => {
     const style = p.getElementsByTagNameNS(W, 'pStyle')[0]?.getAttributeNS(W, 'val') ?? ''
     const s = Math.max(0, ...[...p.getElementsByTagNameNS(W, 'sz')].map((x) => Number(x.getAttributeNS(W, 'val')) / 2))
@@ -87,7 +91,8 @@ async function word(buffer) {
 }
 
 // ---------- PDF ----------
-async function pdf(buffer) {
+/** `each` may look at every page. */
+export async function pdf(buffer, each) {
   const address = '/pdfjs/pdf.min.mjs'
   const pdfjs = await import(address)
   pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs'
@@ -97,7 +102,9 @@ async function pdf(buffer) {
   for (let n = 1; n <= Math.min(file.numPages, 80); n++) {
     let last = null
     const page = []
-    for (const item of (await (await file.getPage(n)).getTextContent()).items) {
+    const sheet = await file.getPage(n)
+    if (each) await each(sheet, pdfjs)
+    for (const item of (await sheet.getTextContent()).items) {
       if (!item.str?.trim()) { if (last && item.str) last.t += ' '; continue }
       const s = Math.hypot(item.transform[2], item.transform[3])
       const [x, y] = [item.transform[4], item.transform[5]]

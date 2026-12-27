@@ -36,6 +36,7 @@ import { AdviceList, adviceOf, cancel, inReview, changeType, invite, InviteForm,
 import { forAuthor, inLetters, isReviewType, REVIEW_TYPES } from '../lib/review'
 import { reviewersFor } from '../lib/reviewers'
 import { PreviewNote } from './public'
+import { casesDue, IntegrityCard } from './integrity'
 
 export const editor = new Hono<App>()
 editor.use('/editor', editorOnly)
@@ -49,14 +50,14 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const s = c.get('settings')
   const on = (id: string) => active(s).some((p) => p.id === id)
   const mine = '(s.submitter_id = ? OR EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?))'
-  const [paying, refused, setup, advised, dated, broken, papers] = await Promise.all([
+  const [paying, refused, setup, advised, dated, broken, papers, cases] = await Promise.all([
     on('fees') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM payments p JOIN submissions s ON s.id = p.submission_id WHERE p.status IN ('sent', 'waiver_requested') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id) : null,
     on('crossref') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM doi_deposits d JOIN submissions s ON s.id = d.submission_id WHERE d.status = 'failed' AND NOT ${mine}`, me(c).id, me(c).email) : null,
     me(c).is_admin && !c.get('practice') ? inspect(c.env, s, box) : null,
     one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(DISTINCT s.id) AS n FROM advice a JOIN submissions s ON s.id = a.submission_id AND s.round = a.round WHERE s.status IN ('submitted', 'in_review') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id),
     db.prepare("SELECT * FROM issues WHERE published_at IS NULL AND (publish_at IS NOT NULL OR publish_error <> '')").all<Issue>().then((r) => r.results),
     one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM doi_checks k JOIN submissions s ON s.id = k.submission_id AND s.doi = k.doi WHERE k.state IN ('missing', 'elsewhere') AND s.status = 'published'"),
-    me(c).is_admin ? documentsFor(db, true) : [],
+    me(c).is_admin ? documentsFor(db, true) : [], casesDue(c),
   ])
   // The list shows the latest change first. What another editor handles is their work, but an administrator still sees when it is late
   const open = all.filter((x) => !x.mine).reverse()
@@ -68,6 +69,7 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const some = (one: string, many: string) => (n: number) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
   const review = rows.filter((x) => x.status === 'in_review')
   for (const i of dated.filter((x) => x.publish_error)) tasks.push({ title: `${issueName(i)} was not published on its date`, text: i.publish_error!, action: 'Put it right', link: `/editor/issues/${i.id}/publish?step=3`, urgent: true })
+  if (cases.length) tasks.push({ title: some('integrity case needs its next step', 'integrity cases need their next step')(cases.length), text: 'An answer was due, or it is time to go on.', action: 'Open the case', link: cases.length === 1 ? `/editor/cases/${cases[0]!.id}` : '/editor/cases', urgent: true })
   const ending = papers.filter((d) => d.current && stageOf(d))
   if (ending.length) tasks.push({ title: some('document has to be renewed', 'documents have to be renewed')(ending.length), text: `First: ${ending[0]!.title}.`, action: 'See it', link: '/publisher/office/documents', urgent: ending.some((d) => stageOf(d) > 1) })
   if (broken?.n) tasks.push({ title: some('DOI does not lead to its article', 'DOIs do not lead to their articles')(broken.n), text: 'Readers who follow such a link do not find the article.', action: 'See which', link: '/editor/indexing/dois' })
@@ -158,6 +160,7 @@ editor.get('/editor/submissions/:id', async (c) => {
       <Reviews base={`/editor/submissions/${s.id}`} reviews={reviews} certify />
       <AdviceList s={s} advice={advice} use={inReview(s)} />
       {checks && <Checks {...checks} />}
+      <IntegrityCard c={c} s={s} />
       {inReview(s) && <TypeForm s={s} base={`/editor/submissions/${s.id}`} asked={reviews.length > 0} />}
       {inReview(s) && <InviteForm c={c} base={`/editor/submissions/${s.id}`} s={s} authors={authors} reviewers={reviewers} asked={asked === 'invite'} />}
       {inReview(s) && <form method="post" action={`/editor/submissions/${s.id}/decide`} class="panel fields" data-confirm="Send this decision to the author?" data-draft={`decision-${s.id}-${s.round}`} data-go={Object.hasOwn(DECISIONS, asked) ? '' : undefined}><h2>Decision</h2><DraftNote draft={draft} />
@@ -237,6 +240,7 @@ editor.post('/editor/submissions/:id/reviews/:review/cancel', async (c) => { con
 
 editor.post('/editor/submissions/:id/delete', adminOnly, async (c) => {
   const s = await handled(c)
+  if (await one(c.env.DB, 'SELECT 1 FROM cases WHERE submission_id = ?', s.id)) throw new UserError('An integrity case belongs to this submission, so it has to stay.', 409)
   if (!canDiscard(s)) throw new UserError('Only new, declined and withdrawn submissions can be deleted.', 409)
   return c.redirect(`/editor?ok=trashed&undo=${await discard(c, 'submission', s.id, s.title)}`, 303)
 })
@@ -542,7 +546,7 @@ editor.get('/editor/emails', async (c) => {
   const [wording, changed, readers] = await Promise.all([wordings(c.env.DB), all<{ key: string }>(c.env.DB, 'SELECT key FROM messages'), one<{ n: number; asked: number }>(c.env.DB, 'SELECT COUNT(confirmed_at) AS n, COUNT(*) - COUNT(confirmed_at) AS asked FROM subscribers')])
   const keys = Object.keys(MESSAGES) as MessageKey[]
   return c.html(<Office c={c} title="Emails"><div class="page-head"><div><h1>Emails</h1><p class="muted">Every message the journal sends, in the Association's design. Open one to see it or change its wording.</p></div></div>
-    {[...new Set(keys.map((k) => MESSAGES[k].group))].map((group) => <section class="panel"><h2>{group === 'Accounts' ? group : `To ${group.toLowerCase()}`}</h2>{group === 'Readers' && <p>{readers!.n} {readers!.n === 1 ? 'reader gets' : 'readers get'} new issues by email{readers!.asked > 0 && `, and ${readers!.asked} ${readers!.asked === 1 ? 'has' : 'have'} not confirmed yet`}. Readers sign up <a href="/alerts">on the site</a>. Up to {DAILY_ALERTS} emails about a new issue leave in a day, after all other mail.</p>}<ul class="bare entries">
+    {[...new Set(keys.map((k) => MESSAGES[k].group))].map((group) => <section class="panel"><h2>{group === 'Accounts' || group === 'Integrity' ? group : `To ${group.toLowerCase()}`}</h2>{group === 'Readers' && <p>{readers!.n} {readers!.n === 1 ? 'reader gets' : 'readers get'} new issues by email{readers!.asked > 0 && `, and ${readers!.asked} ${readers!.asked === 1 ? 'has' : 'have'} not confirmed yet`}. Readers sign up <a href="/alerts">on the site</a>. Up to {DAILY_ALERTS} emails about a new issue leave in a day, after all other mail.</p>}<ul class="bare entries">
       {keys.filter((k) => MESSAGES[k].group === group).map((k) => <li><h3><a class="title-link" href={`/editor/emails/${k}`}>{MESSAGES[k].name}</a> {changed.some((x) => x.key === k) && <span class="status act">Changed</span>}</h3><p class="muted">{wording(k).subject}</p></li>)}</ul></section>)}</Office>)
 })
 editor.get('/editor/emails/:key', async (c) => {

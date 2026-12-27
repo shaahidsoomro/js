@@ -387,4 +387,25 @@ if (checks.length) (async () => {
     if (box.dataset.auto) await run()
   }
 })()
+// Integrity checks: the browser reads the manuscript, and the site keeps the findings
+all('[data-scan]').forEach((box) => {
+  const button = box.querySelector('[data-scan-start]')
+  const status = box.querySelector('[role=status]')
+  button.hidden = false
+  status.textContent = ''
+  button.addEventListener('click', async () => {
+    button.disabled = true
+    const tell = (x) => { status.textContent = x }
+    try {
+      tell('Opening the file…')
+      const { scan } = await import('/integrity.js')
+      const file = await fetch(`/files/${box.dataset.file}`)
+      if (!file.ok) throw new Error('The file could not be opened.')
+      const found = await scan(await file.arrayBuffer(), box.dataset.name, tell)
+      const r = await fetch(box.dataset.scan, { method: 'POST', body: new URLSearchParams({ file: box.dataset.file, found: JSON.stringify(found) }), headers: { 'x-form': '1' } })
+      if (!r.ok) throw new Error((await r.json()).error)
+      location.reload()
+    } catch (e) { tell(`The manuscript could not be checked. ${e.message}`); button.disabled = false }
+  })
+})
 all('[data-print]').forEach((b) => b.addEventListener('click', () => print()))

@@ -23,6 +23,7 @@ import { certificates } from './routes/certificates'
 import { logos } from './routes/logos'
 import { reviewTools } from './routes/reviewtools'
 import { log } from './routes/log'
+import { integrity } from './routes/integrity'
 import { record } from './lib/audit'
 import { identifiers } from './routes/identifiers'
 import { office } from './routes/office'
@@ -131,6 +132,7 @@ app.route('/', certificates)
 app.route('/', logos)
 app.route('/', reviewTools)
 app.route('/', log)
+app.route('/', integrity)
 // A plugin's pages exist only while it is on
 for (const p of PLUGINS) for (const r of p.routes?.routes ?? []) app.on(r.method, r.path, (c, next) => (active(c.get('settings')).includes(p) ? r.handler(c, next) : next()))
 

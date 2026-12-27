@@ -42,9 +42,9 @@ publisher.get('/publisher', (c) => {
 })
 
 // ---------- The publisher's office ----------
-const Frame: FC<PropsWithChildren<{ c: C; title: string }>> = ({ c, title, children }) => {
+export const Frame: FC<PropsWithChildren<{ c: C; title: string }>> = ({ c, title, children }) => {
   const u = me(c)
-  const tabs = [['/publisher/office', 'Progress'], ['/publisher/office/documents', 'Documents'], ['/publisher/office/details', 'Details']] as const
+  const tabs = [['/publisher/office', 'Progress'], ['/publisher/office/documents', 'Documents'], ['/publisher/office/details', 'Details'], ['/publisher/office/integrity', 'Integrity report']] as const
   const body = <><nav class="tabs" aria-label="Publisher">{tabs.map(([link, name]) => <a href={link} aria-current={(link === '/publisher/office' ? c.req.path === link : c.req.path.startsWith(link)) ? 'page' : undefined}>{name}</a>)}</nav>{children}</>
   // Only people of the editorial office have its search and tabs
   return u.is_admin || u.is_editor ? <Office c={c} title={title}>{body}</Office> : <Page c={c} title={title}>{body}</Page>

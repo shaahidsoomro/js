@@ -38,6 +38,7 @@ export async function similar(db: D1Database, s: Submission): Promise<Similar[]>
     const title = near.get(o.id) ?? 0
     const abstract = Math.max(...[s.abstract, s.abstract_alt].flatMap((m) => [overlap(m, o.abstract), overlap(m, o.abstract_alt)]))
     const why = [...(sameFile.has(o.id) ? ['the same file'] : []), ...(title >= TITLE ? [title > 0.99 ? 'the same title' : 'a very similar title'] : []), ...(abstract >= ABSTRACT ? [`${Math.round(abstract * 100)}% of the abstract in common`] : [])]
+    if (why.length && ['submitted', 'in_review', 'revisions', 'accepted', 'scheduled'].includes(o.status)) why.push('still open here at the same time')
     return why.length ? [{ id: o.id, title: o.title, status: o.status, why }] : []
   })
 }
@@ -77,7 +78,7 @@ export function references(refs: string): Reference[] {
 
 // ---------- Crossref ----------
 type Work = { DOI: string; title?: string[]; author?: { family?: string }[]; 'container-title'?: string[]; issued?: { 'date-parts'?: number[][] }; 'update-to'?: { DOI: string; type: string }[] }
-export interface Lookup { /** What was looked up, to notice later changes. */ of: string; elsewhere: { doi: string; title: string; where: string }[]; dois: Record<string, string>; checked: number; left: number }
+export interface Lookup { /** What was looked up, to notice later changes. */ of: string; elsewhere: { doi: string; title: string; where: string }[]; dois: Record<string, string>; checked: number; left: number; /** In which journals the works with a DOI appeared. */ journals?: Record<string, number> }
 export class LookupError extends Error {}
 
 const AT_ONCE = 30
@@ -109,7 +110,7 @@ export async function lookUp(s: Submission): Promise<Lookup> {
   for (let i = 0; i < dois.length; i += AT_ONCE) {
     const some = dois.slice(i, i + AT_ONCE)
     const filter = (name: string) => some.map((d) => `${name}:${encodeURIComponent(d)}`).join(',')
-    for (const w of await ask(`filter=${filter('doi')}&select=DOI,title&rows=${AT_ONCE}`)) known.set(w.DOI.toLowerCase(), w)
+    for (const w of await ask(`filter=${filter('doi')}&select=DOI,title,container-title&rows=${AT_ONCE}`)) known.set(w.DOI.toLowerCase(), w)
     for (const w of await ask(`filter=${filter('updates')}&select=DOI,update-to&rows=200`)) for (const u of w['update-to'] ?? []) {
       const label = SERIOUS[u.type.replace(/-/g, '_').toLowerCase()]
       const doi = u.DOI.toLowerCase()
@@ -130,8 +131,10 @@ export async function lookUp(s: Submission): Promise<Lookup> {
     const own = [...new Set(words(title.replace(/<[^>]+>/g, '')))]
     if (own.length > 2 && !found[doi] && own.filter((x) => inReference.has(x)).length / own.length < 0.5) found[doi] = `This DOI belongs to another work: “${title.slice(0, 200)}”.`
   }
+  const journals: Record<string, number> = {}
+  for (const w of known.values()) { const name = w['container-title']?.[0]; if (name) journals[name] = (journals[name] ?? 0) + 1 }
   const english = s.language === 'ur' && s.title_alt ? s.title_alt : s.title
   const elsewhere = (await ask(`query.bibliographic=${encodeURIComponent(english)}&select=DOI,title,container-title,issued&rows=10`)).filter((w) => likeness(w.title?.[0] ?? '', english) >= 0.8 && w.DOI.toLowerCase() !== s.doi.toLowerCase())
     .map((w) => ({ doi: w.DOI, title: w.title![0]!, where: [w['container-title']?.[0], w.issued?.['date-parts']?.[0]?.[0]].filter(Boolean).join(', ') }))
-  return { of: lookedUp(s), elsewhere, dois: found, checked: Math.min(all.length, dois.length), left: all.length - dois.length }
+  return { of: lookedUp(s), elsewhere, dois: found, checked: Math.min(all.length, dois.length), left: all.length - dois.length, journals: Object.fromEntries(Object.entries(journals).sort((a, b) => b[1] - a[1]).slice(0, 40)) }
 }

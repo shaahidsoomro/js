@@ -56,6 +56,13 @@ async function copy(env: Env, token: string, parent: string, f: FileRow) {
   await run(env.DB, 'UPDATE files SET backup_id = ?, backup_at = ? WHERE id = ?', id, now(), f.id)
 }
 
+async function copyEvidence(env: Env, token: string, parent: string, e: FileRow & { case_id: number }) {
+  const content = await env.FILES.get(e.r2_key, 'stream')
+  if (!content) throw new Error(`Evidence ${e.id} of case ${e.case_id} is missing from the site and has no copy.`)
+  const id = await upload(token, { name: `case-${e.case_id} ${e.id} ${e.name}`, parents: [parent], appProperties: { key: e.r2_key } }, e.mime, e.size, content.pipeThrough(new FixedLengthStream(e.size)))
+  await run(env.DB, 'UPDATE case_entries SET backup_id = ?, backup_at = ? WHERE id = ?', id, now(), e.id)
+}
+
 const report = (env: Env, e: unknown) => run(env.DB, 'UPDATE mailbox SET backup_error = ? WHERE id = 1', e instanceof Error ? e.message.slice(0, 300) : '')
 
 async function copyCover(env: Env, token: string, parent: string, i: Issue) {
@@ -84,12 +91,14 @@ export async function backup(env: Env) {
     WHERE id IN (SELECT id FROM issues WHERE cover_key <> '' AND cover_copy = '' AND cover_copy_at <= ? LIMIT 1) RETURNING *`, now())
   const documents = await all<FileRow & { title: string }>(env.DB, `UPDATE documents SET backup_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 minutes')
     WHERE id IN (SELECT id FROM documents WHERE backup_id = '' AND backup_at <= ? LIMIT 1) RETURNING *`, now())
-  if (!due.length && !covers.length && !documents.length) return
+  const evidence = await all<FileRow & { case_id: number }>(env.DB, `UPDATE case_entries SET backup_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 minutes')
+    WHERE id IN (SELECT id FROM case_entries WHERE kind = 'file' AND backup_id = '' AND backup_at <= ? LIMIT 1) RETURNING *`, now())
+  if (!due.length && !covers.length && !documents.length && !evidence.length) return
   let problem: unknown = null
   try {
     const token = await accessToken(env, box)
     const parent = await folder(env, token, box)
-    for (const work of [...due.map((f) => () => copy(env, token, parent, f)), ...covers.map((i) => () => copyCover(env, token, parent, i)), ...documents.map((d) => () => copyDocument(env, token, parent, d))]) {
+    for (const work of [...due.map((f) => () => copy(env, token, parent, f)), ...covers.map((i) => () => copyCover(env, token, parent, i)), ...documents.map((d) => () => copyDocument(env, token, parent, d)), ...evidence.map((e) => () => copyEvidence(env, token, parent, e))]) {
       try { await work() } catch (e) {
         problem ??= e
         // The folder was deleted in Drive, so the next attempt makes a new one
@@ -99,7 +108,7 @@ export async function backup(env: Env) {
   } catch (e) { problem = e }
   if (problem) console.error(problem)
   // An error stays visible until every file has its copy again
-  if (problem || !(await env.DB.prepare("SELECT 1 FROM files WHERE backup_id = '' UNION ALL SELECT 1 FROM issues WHERE cover_key <> '' AND cover_copy = '' UNION ALL SELECT 1 FROM documents WHERE backup_id = '' LIMIT 1").first())) await report(env, problem)
+  if (problem || !(await env.DB.prepare("SELECT 1 FROM files WHERE backup_id = '' UNION ALL SELECT 1 FROM issues WHERE cover_key <> '' AND cover_copy = '' UNION ALL SELECT 1 FROM documents WHERE backup_id = '' UNION ALL SELECT 1 FROM case_entries WHERE kind = 'file' AND backup_id = '' LIMIT 1").first())) await report(env, problem)
 }
 
 /** Once a day: a copy of the database. Older ones are deleted after 30 days. */
@@ -144,6 +153,7 @@ export async function checkBackup(env: Env) {
     // Google may list a new file late, so recent copies are left alone
     await run(env.DB, "UPDATE files SET backup_id = '', backup_at = '' WHERE backup_id <> '' AND backup_at < ? AND backup_id NOT IN (SELECT value FROM json_each(?))", new Date(Date.now() - 3_600_000).toISOString(), JSON.stringify(found))
     await run(env.DB, "UPDATE documents SET backup_id = '', backup_at = '' WHERE backup_id <> '' AND backup_at < ? AND backup_id NOT IN (SELECT value FROM json_each(?))", new Date(Date.now() - 3_600_000).toISOString(), JSON.stringify(found))
+    await run(env.DB, "UPDATE case_entries SET backup_id = '', backup_at = '' WHERE backup_id <> '' AND backup_at < ? AND backup_id NOT IN (SELECT value FROM json_each(?))", new Date(Date.now() - 3_600_000).toISOString(), JSON.stringify(found))
     await run(env.DB, "UPDATE issues SET cover_copy = '', cover_copy_at = '' WHERE cover_copy <> '' AND cover_copy_at < ? AND cover_copy NOT IN (SELECT value FROM json_each(?))", new Date(Date.now() - 3_600_000).toISOString(), JSON.stringify(found))
   } catch (e) {
     if ((e as { status?: number }).status === 404) await run(env.DB, "UPDATE mailbox SET backup_folder = '' WHERE id = 1")

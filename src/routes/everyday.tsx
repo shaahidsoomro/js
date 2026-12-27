@@ -34,6 +34,7 @@ interface Place { name: string; where: string; link: string; words?: string }
 /** Screens, settings, emails and plugins. Only what this person can open. */
 const places = (c: C): Place[] => [
   ...screens(c).map((x) => ({ name: x.name, where: 'Screen', link: x.link })),
+  { name: 'Integrity cases', where: 'Screen', link: '/editor/cases', words: 'cope ethics misconduct plagiarism complaint evidence' }, { name: 'Integrity report', where: 'Screen', link: '/editor/integrity', words: 'yearly annual ethics numbers' },
   { name: 'Reviewer database', where: 'Screen', link: '/editor/reviewers', words: 'interests workload response rate conflicts' }, { name: 'Questions for reviewers', where: 'Screen', link: '/editor/review-form', words: 'custom review form' },
   { name: 'Board', where: 'Screen', link: '/editor/stages', words: 'stages kanban drag' }, { name: 'New announcement', where: 'Screen', link: '/editor/announcements/new', words: 'news' }, { name: 'New letter', where: 'Screen', link: '/editor/letters/new' },
   ...PACKS.map((p) => ({ name: `${PACK_NAMES[p]} application pack`, where: 'Screen', link: `/editor/indexing/packs/${p}`, words: 'apply index membership' })), { name: 'DOIs of all articles', where: 'Screen', link: '/editor/indexing/dois', words: 'crossref backfill broken resolve' }, { name: 'Checks of the PDFs', where: 'Screen', link: '/editor/indexing/pdfs', words: 'google scholar' }, { name: 'Sample issue', where: 'Screen', link: '/editor/indexing/sample', words: 'issn' },
