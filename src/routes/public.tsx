@@ -8,6 +8,7 @@ import { countryName, id } from '../lib/form'
 import { countUse, homeMetrics, niceMaximum } from '../lib/metrics'
 import { lang, t } from '../lib/i18n'
 import { active } from '../plugins'
+import { jats } from '../lib/exports'
 import { fill, links, list, markup, number, plain } from '../lib/text'
 import { ArticleCard, Field, Mark, NOTICE_KINDS, Page, pageTitle, When, names, origin } from '../views/ui'
 import { DECLARATIONS, Statements } from '../views/submission'
@@ -204,7 +205,7 @@ publicRoutes.get('/article/:id', async (c) => {
           <div><dt>{t('Views')}</dt><dd>{number(a.views)}</dd></div><div><dt>{t('Downloads')}</dt><dd>{number(a.downloads)}</dd></div>
           {s.licence_name && <div><dt>{t('Licence')}</dt><dd>{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</dd></div>}
         </dl></section>
-        <section class="block"><h2>{t('Export')}</h2><ul><li><a href={`/article/${a.id}/ris`}>{t('RIS (EndNote, Zotero, Mendeley)')}</a></li><li><a href={`/article/${a.id}/bib`}>BibTeX</a></li></ul></section>
+        <section class="block"><h2>{t('Export')}</h2><ul><li><a href={`/article/${a.id}/ris`}>{t('RIS (EndNote, Zotero, Mendeley)')}</a></li><li><a href={`/article/${a.id}/bib`}>BibTeX</a></li><li><a href={`/article/${a.id}/jats`}>JATS XML</a></li></ul></section>
         {extras}
       </aside>
     </div>
@@ -228,6 +229,11 @@ publicRoutes.get('/article/:id/cite', async (c) => {
 publicRoutes.get('/article/:id/ris', async (c) => {
   const a = await article(c)
   return c.body(ris(a, c.get('settings'), `${origin(c)}/article/${a.id}`), 200, { 'content-type': 'application/x-research-info-systems; charset=utf-8', 'content-disposition': `attachment; filename="article-${a.id}.ris"` })
+})
+publicRoutes.get('/article/:id/jats', async (c) => {
+  const a = await article(c)
+  const notices = a.notice ? await all<Notice>(c.env.DB, 'SELECT * FROM notices WHERE submission_id = ? ORDER BY id DESC', a.id) : []
+  return c.body(jats(a, c.get('settings'), notices, origin(c)), 200, { 'content-type': 'application/xml; charset=utf-8', 'content-disposition': `attachment; filename="article-${a.id}.xml"` })
 })
 publicRoutes.get('/article/:id/bib', async (c) => {
   const a = await article(c)

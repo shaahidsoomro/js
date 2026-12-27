@@ -16,7 +16,7 @@ const NOTICES: Record<string, string> = {
   example: 'An example is on its way to your address.',
   saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
   accepted: 'Thank you for agreeing to review. The manuscript is available below.', declined: 'Thank you for letting us know.', reviewed: 'Thank you. Your review has been sent to the editor.',
-  invited: 'The invitation is on its way.', reminded: 'The reminder is on its way.', decided: 'The decision is recorded and the author will be notified.', cancelled: 'The review has been cancelled.', scheduled: 'The article is scheduled.',
+  invited: 'The invitation is on its way.', reminded: 'The reminder is on its way.', lookedup: 'The title and references were looked up.', decided: 'The decision is recorded and the author will be notified.', cancelled: 'The review has been cancelled.', scheduled: 'The article is scheduled.',
   published: 'The issue is published.', live: 'The article is published.', stagesent: 'Thank you. The file or answer has been sent.', paymentsent: 'Thank you. The editorial office will check this and reply by email.', queued: 'The DOI is waiting to be registered.', verified: 'Your email address is confirmed. You can now sign in.', password: 'Your password is changed. Please sign in.', welcome: 'You are the first administrator. Please complete the journal settings.',
 }
 

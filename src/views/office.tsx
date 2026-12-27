@@ -5,7 +5,7 @@ import { Page } from './ui'
 
 /** The frame of every page in the editorial office. */
 export const Office: FC<PropsWithChildren<{ c: C; title: string }>> = ({ c, title, children }) => {
-  const tabs: [string, string][] = [['/editor', 'Submissions'], ['/editor/issues', 'Issues'], ['/editor/content', 'Content'], ['/editor/letters', 'Letters'], ...(me(c).is_admin ? [['/editor/users', 'People'], ['/editor/emails', 'Emails'], ['/editor/plugins', 'Plugins'], ['/editor/settings', 'Settings'], ['/editor/health', 'Setup and health']] as [string, string][] : [])]
+  const tabs: [string, string][] = [['/editor', 'Submissions'], ['/editor/issues', 'Issues'], ['/editor/content', 'Content'], ['/editor/letters', 'Letters'], ['/editor/indexing', 'Indexing'], ...(me(c).is_admin ? [['/editor/users', 'People'], ['/editor/emails', 'Emails'], ['/editor/plugins', 'Plugins'], ['/editor/settings', 'Settings'], ['/editor/health', 'Setup and health']] as [string, string][] : [])]
   const current = tabs.findLast(([p]) => c.req.path === p || c.req.path.startsWith(`${p}/`))?.[0]
   return <Page c={c} title={title}><nav class="tabs" aria-label="Editorial office">{tabs.map(([p, l]) => <a href={p} aria-current={p === current ? 'page' : undefined}>{l}</a>)}</nav>{children}</Page>
 }

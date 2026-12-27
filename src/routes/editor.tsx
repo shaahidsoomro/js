@@ -19,6 +19,7 @@ import { drafted, draftOf, dropDraft } from '../lib/drafts'
 import { lateReview, reminder } from '../lib/reminders'
 import { Office, type Task, Tasks } from '../views/office'
 import { DraftNote } from './drafts'
+import { Checks, checksOf } from './indexing'
 import { DECISIONS, letters } from './office'
 import { turnOff } from './twostep'
 import { active, PLUGINS } from '../plugins'
@@ -121,6 +122,7 @@ editor.get('/editor/submissions/:id', async (c) => {
     all<Notice>(db, 'SELECT * FROM notices WHERE submission_id = ? ORDER BY id DESC', s.id),
   ])
   const [draft, templates] = inReview(s) ? await Promise.all([draftOf(c, `decision-${s.id}-${s.round}`), letters(db)]) : [null, []]
+  const checks = inReview(s) || s.status === 'revisions' || s.status === 'accepted' ? await checksOf(db, s) : null
   const authors = people.get(s.id) ?? []
   const completed = new Set(reviews.filter((r) => r.status === 'completed').map((r) => r.reviewer_id)).size
   const production = ['accepted', 'scheduled', 'published'].includes(s.status)
@@ -133,6 +135,7 @@ editor.get('/editor/submissions/:id', async (c) => {
           {r.status === 'completed' && <details><summary>Read review</summary><h3>For the author</h3><p class="keep prose">{r.comments_author}</p>{r.comments_editor && <><h3>Confidential</h3><p class="keep prose">{r.comments_editor}</p></>}{r.file_id && <p><a href={`/files/${r.file_id}`}>Attachment</a></p>}</details>}
         </li>)}</ul> : <p class="muted">No reviewers yet.</p>}
       </section>
+      {checks && <Checks {...checks} />}
       {inReview(s) && <form method="post" action={`/editor/submissions/${s.id}/invite`} class="panel fields"><h2>Invite a reviewer</h2>
         <Field label="Reviewer" name="reviewer" optional options={[['', 'Someone new (enter details below)'], ...reviewers.map((r) => [r.id, `${r.family_name}, ${r.given_name}${r.affiliation && `, ${r.affiliation}`}${r.active ? ` (${r.active} open)` : ''}`] as const)]} />
         <div class="pair"><Field label="Given name" name="given_name" optional max={100} /><Field label="Family name" name="family_name" optional max={100} /><Field label="Email" name="email" type="email" optional /></div>

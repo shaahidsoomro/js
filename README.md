@@ -92,6 +92,13 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 
 An accepted article passes through copyediting, the author's check, typesetting, the author's proof approval, and only then can it join an issue. Give people the *Copyeditor* role under **People** and assign them on the submission page. Editors can also do each step themselves, repeat it or skip it.
 
+## Indexing and checks
+
+- **Editorial office > Indexing** shows how ready the journal is for Google Scholar, DOAJ, HEC category Y and Scopus. The rules are in `src/lib/readiness.ts`, with their sources and the date they were read; update both when the indexes change them
+- **DOAJ:** the same page makes the XML file that DOAJ accepts for upload. It needs an ISSN
+- **JATS:** every published article offers its record as JATS XML 1.1 (details, declarations, notices and references, not the full text)
+- **Checks on a submission:** the page compares the file and title with other submissions, and the abstract with those that share an author, the file or a similar title. It also looks for missing years, repeats and broken DOIs in the references. *Look up with Crossref* also finds earlier publication of the same title, DOIs that do not exist or belong to another work, and retracted works. It sends only the title and the DOIs. This is not a similarity check of the full text, which needs a paid service such as iThenticate
+
 ## Plugins
 
 Administrators switch these on under **Editorial office > Plugins**.

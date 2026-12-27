@@ -29,6 +29,7 @@ export async function storeFile(c: C, value: unknown, submission: number, kind: 
       throw new UserError('The names saved inside this file could not be removed. Please open it, save it again as DOCX or PDF without a password or comments, and choose the new file.')
     }
   }
+  const digest = kind === 'manuscript' ? Buffer.from(await crypto.subtle.digest('SHA-256', content)).toString('hex') : ''
   const key = `submissions/${submission}/${crypto.randomUUID()}.${extension}`
   try {
     await c.env.FILES.put(key, content)
@@ -36,8 +37,8 @@ export async function storeFile(c: C, value: unknown, submission: number, kind: 
     console.error(e)
     throw new UserError(t('The file could not be stored. Please try again later, or write to the editorial office.'), 503)
   }
-  return c.env.DB.prepare('INSERT INTO files (submission_id, kind, round, r2_key, name, mime, size, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(submission, kind, round, key, value.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120), mime, content.byteLength, c.get('user')?.id ?? null, now())
+  return c.env.DB.prepare('INSERT INTO files (submission_id, kind, round, r2_key, name, mime, size, uploaded_by, created_at, digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(submission, kind, round, key, value.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120), mime, content.byteLength, c.get('user')?.id ?? null, now(), digest)
 }
 
 /** Send a stored file. `anonymous` replaces the uploaded name, which can identify its author. */
