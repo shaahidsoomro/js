@@ -25,8 +25,17 @@ export async function own(c: C) {
   if (!s) throw new UserError('This submission was not found.', 404)
   return s
 }
-/** Mail for every editor who is not an author of the submission. */
-export async function mailEditors(c: C, s: Pick<Submission, 'id' | 'submitter_id'>, key: MessageKey, details: Record<string, string>) {
-  const editors = await all<User>(c.env.DB, 'SELECT * FROM users u WHERE is_editor = 1 AND disabled = 0 AND id <> ? AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = ? AND a.email = u.email)', s.submitter_id, s.id)
-  return editors.map((e) => mail(c.env.DB, e, key, details, `${origin(c)}/editor/submissions/${s.id}`))
+/** SQL for people (u) who may handle a submission (s): active editors who are not its authors. */
+const MAY = `u.is_editor = 1 AND u.disabled = 0 AND u.id <> s.submitter_id AND NOT EXISTS (SELECT 1 FROM authors x WHERE x.submission_id = s.id AND x.email = u.email)`
+/** SQL for the editor of a submission (s). Empty once that person can no longer handle it, so it goes back to all editors. */
+export const HANDLER = `(SELECT u.id FROM users u WHERE u.id = s.editor_id AND ${MAY})`
+export const editorsFor = (db: D1Database, submission: number) => all<User & { handles: number }>(db, `SELECT u.*, COALESCE(u.id = s.editor_id, 0) AS handles FROM submissions s JOIN users u ON ${MAY} WHERE s.id = ? ORDER BY u.family_name, u.given_name`, submission)
+/** Who is told about a submission: its own editor, or every editor while it has none. */
+export async function toldAbout(db: D1Database, submission: number) {
+  const editors = await editorsFor(db, submission)
+  const own = editors.filter((e) => e.handles)
+  return own.length ? own : editors
+}
+export async function mailEditors(c: C, s: Pick<Submission, 'id'>, key: MessageKey, details: Record<string, string>) {
+  return (await toldAbout(c.env.DB, s.id)).map((e) => mail(c.env.DB, e, key, details, `${origin(c)}/editor/submissions/${s.id}`))
 }

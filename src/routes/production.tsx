@@ -2,7 +2,7 @@
 import { Hono } from 'hono'
 import type { FC } from 'hono/jsx'
 import { type App, type C, type FileRow, type Stage, type Submission, type User, UserError } from '../types'
-import { handled, isAuthor, isEditor, mailEditors, origin, own } from '../lib/access'
+import { handled, isAuthor, isEditor, mailEditors, origin, own, toldAbout } from '../lib/access'
 import { editorOnly, me, signedIn } from '../lib/auth'
 import { all, authorsOf, commit, logEvent, moveStage, now, one } from '../lib/db'
 import { ACCEPT, storeFile } from '../lib/files'
@@ -89,9 +89,11 @@ production.post('/production/:id/reply', async (c) => {
   const file = !proof && f.file instanceof File && f.file.size ? [await storeFile(c, f.file, s.id, 'copyedit', s.round)] : []
   const done = proof && !note
   const [, staff] = await people(c, s)
+  // A copyeditor who already hears about this as an editor gets one message
+  const twice = staff && (await toldAbout(db, s.id)).some((e) => e.id === staff.id)
   const news = done ? 'has approved the proof' : proof ? 'has sent corrections to the proof' : 'has checked the copyedited file'
   await commit(db, [moveStage(db, s.id, [s.stage], done ? 'ready' : 'typesetting'), ...file, ...addNote(db, s, me(c).id, note), logEvent(db, s.id, me(c).id, `Author ${news}`),
-    ...await mailEditors(c, s, 'author_answer', { title: s.title, answer: news }), ...(staff && !staff.is_editor ? [mail(db, staff, 'author_answer', { title: s.title, answer: news }, `${origin(c)}/production/${s.id}`)] : [])])
+    ...await mailEditors(c, s, 'author_answer', { title: s.title, answer: news }), ...(staff && !twice ? [mail(db, staff, 'author_answer', { title: s.title, answer: news }, `${origin(c)}/production/${s.id}`)] : [])])
   return c.redirect(`/submissions/${s.id}?ok=stagesent`, 303)
 })
 

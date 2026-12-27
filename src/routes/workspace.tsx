@@ -80,7 +80,7 @@ workspace.post('/submit', async (c) => {
     await run(db, 'DELETE FROM submissions WHERE id = ?', created.id)
     throw e
   }
-  const notices = await mailEditors(c, { id: created.id, submitter_id: u.id }, 'new_submission', { title: v.title })
+  const notices = await mailEditors(c, created, 'new_submission', { title: v.title })
   if (notices.length) await db.batch(notices)
   return c.redirect(`/submissions/${created.id}?ok=sent`, 303)
 })
@@ -158,7 +158,7 @@ workspace.post('/reviews/:id/reply', async (c) => {
   const accept = text(await readForm(c), 'reply', 'Your reply') === 'accept'
   const changed = await run(c.env.DB, "UPDATE reviews SET status = ? WHERE id = ? AND status = 'invited'", accept ? 'accepted' : 'declined', r.id)
   if (!changed) throw new UserError('You have already replied to this invitation.', 409)
-  await c.env.DB.batch([logEvent(c.env.DB, r.submission_id, me(c).id, accept ? 'Review invitation accepted' : 'Review invitation declined'), ...await mailEditors(c, { id: r.submission_id, submitter_id: 0 }, 'reviewer_answer', { title: r.title, answer: accept ? 'accepted' : 'declined' })])
+  await c.env.DB.batch([logEvent(c.env.DB, r.submission_id, me(c).id, accept ? 'Review invitation accepted' : 'Review invitation declined'), ...await mailEditors(c, { id: r.submission_id }, 'reviewer_answer', { title: r.title, answer: accept ? 'accepted' : 'declined' })])
   return c.redirect(accept ? `/reviews/${r.id}?ok=accepted` : '/dashboard?ok=declined', 303)
 })
 workspace.post('/reviews/:id/complete', async (c) => {
@@ -172,7 +172,7 @@ workspace.post('/reviews/:id/complete', async (c) => {
   let file: number | null = null
   if (f.file instanceof File && f.file.size) file = (await (await storeFile(c, f.file, r.submission_id, 'review', r.round)).run()).meta.last_row_id
   if (!(await run(db, "UPDATE reviews SET status = 'completed', recommendation = ?, comments_author = ?, comments_editor = ?, file_id = ?, completed_at = ? WHERE id = ? AND status = 'accepted'", recommendation, ...comments, file, now(), r.id))) throw new UserError('This review has already been sent or is no longer needed.', 409)
-  await db.batch([dropDraft(c, `review-${r.id}`), logEvent(db, r.submission_id, me(c).id, 'Review completed'), ...await mailEditors(c, { id: r.submission_id, submitter_id: 0 }, 'review_received', { title: r.title })])
+  await db.batch([dropDraft(c, `review-${r.id}`), logEvent(db, r.submission_id, me(c).id, 'Review completed'), ...await mailEditors(c, { id: r.submission_id }, 'review_received', { title: r.title })])
   return c.redirect(`/reviews/${r.id}?ok=reviewed`, 303)
 })
 

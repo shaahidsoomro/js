@@ -61,6 +61,7 @@ await run('INSERT INTO announcements (title, body, published_at) VALUES (?, ?, ?
 await run("INSERT INTO board (name, role, affiliation, position) VALUES ('Example Person', 'Editor-in-chief', 'Example University', 0), ('Sample Person', 'Associate editors', 'Sample Institute', 1)")
 await run("UPDATE users SET is_copyeditor = 1 WHERE email = 'copyeditor@example.org'")
 await run("UPDATE submissions SET stage = CASE status WHEN 'published' THEN 'ready' WHEN 'accepted' THEN 'copyediting' ELSE '' END")
+await run("UPDATE submissions SET editor_id = (SELECT id FROM users WHERE is_editor = 1 ORDER BY id LIMIT 1) WHERE status = 'in_review'")
 await run("UPDATE submissions SET staff_id = (SELECT id FROM users WHERE is_copyeditor = 1) WHERE status = 'accepted'")
 await run("UPDATE submissions SET language = 'ur', title_alt = title, abstract_alt = abstract, title = 'دستکاری کی شاگردی اور پوشیدہ علم کی منتقلی', abstract = 'یہ نمائشی متن ہے جو خلاصے کی جگہ دیا گیا ہے۔ اس میں ایک فرضی تحقیق، اس کا مقام، طریقۂ کار اور نتائج بیان کیے گئے ہیں۔' WHERE id = 5")
 console.log(`Demo content added. Accounts: admin@example.org, author@example.org, reviewer@example.org, copyeditor@example.org\nPassword for all: ${password}`)

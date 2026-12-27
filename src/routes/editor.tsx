@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { FC } from 'hono/jsx'
 import { type App, type C, type FileRow, type Issue, type Notice, type NoticeKind, type Review, type Settings, type Status, type Submission, type User, UserError } from '../types'
-import { handled, isAuthor } from '../lib/access'
+import { editorsFor, handled, HANDLER, isAuthor } from '../lib/access'
 import { adminOnly, editorOnly, issueToken, me, sameSecret, sessionProof } from '../lib/auth'
 import { all, authorsOf, commit, inDays, issueName, logEvent, move, now, one, reindex, run } from '../lib/db'
 import { storeFile } from '../lib/files'
@@ -21,7 +21,7 @@ import { lateReview, reminder } from '../lib/reminders'
 import { Office, type Task, Tasks } from '../views/office'
 import { DraftNote } from './drafts'
 import { Checks, checksOf } from './indexing'
-import { type Row, rowsOf, Views } from './stages'
+import { Handler, ownOnly, type Row, rowsOf, Views } from './stages'
 import { DECISIONS, letters } from './office'
 import { turnOff } from './twostep'
 import { active, PLUGINS } from '../plugins'
@@ -41,21 +41,22 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const on = (id: string) => active(s).some((p) => p.id === id)
   const mine = '(s.submitter_id = ? OR EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?))'
   const [paying, refused, setup] = await Promise.all([
-    on('fees') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM payments p JOIN submissions s ON s.id = p.submission_id WHERE p.status IN ('sent', 'waiver_requested') AND NOT ${mine}`, me(c).id, me(c).email) : null,
+    on('fees') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM payments p JOIN submissions s ON s.id = p.submission_id WHERE p.status IN ('sent', 'waiver_requested') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id) : null,
     on('crossref') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM doi_deposits d JOIN submissions s ON s.id = d.submission_id WHERE d.status = 'failed' AND NOT ${mine}`, me(c).id, me(c).email) : null,
     me(c).is_admin ? inspect(c.env, s, box) : null,
   ])
-  // The list shows the latest change first
-  const rows = all.filter((x) => !x.mine).reverse()
+  // The list shows the latest change first. What another editor handles is their work, but an administrator still sees when it is late
+  const open = all.filter((x) => !x.mine).reverse()
+  const rows = open.filter((x) => !x.handler || x.handler === me(c).id)
   const tasks: Task[] = []
   const add = (found: Row[], title: (n: number) => string, text: string, action: string, urgent = false) => {
     if (found.length) tasks.push({ title: title(found.length), text, action, urgent, link: `/editor/submissions/${found[0]!.id}` })
   }
   const some = (one: string, many: string) => (n: number) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
   const review = rows.filter((x) => x.status === 'in_review')
-  add(rows.filter((x) => x.late), some('manuscript has an overdue review', 'manuscripts have overdue reviews'), 'Send a reminder, or invite someone else.', 'See the reviews', true)
+  add((me(c).is_admin ? open : rows).filter((x) => x.late), some('manuscript has an overdue review', 'manuscripts have overdue reviews'), 'Send a reminder, or invite someone else.', 'See the reviews', true)
   add(review.filter((x) => !x.waiting && x.done >= 2), some('manuscript is ready for a decision', 'manuscripts are ready for a decision'), 'All its reviews have arrived.', 'Decide', true)
-  add(rows.filter((x) => x.status === 'submitted'), some('new submission', 'new submissions'), 'Read it, then invite reviewers or decide.', 'Read it')
+  add(rows.filter((x) => x.status === 'submitted'), some('new submission', 'new submissions'), 'Choose who handles it, then invite reviewers or decide.', 'Read it')
   add(review.filter((x) => !x.waiting && x.done < 2), some('manuscript has nobody reviewing it', 'manuscripts have nobody reviewing them'), 'It has fewer than two reviews for this round.', 'Invite a reviewer')
   if (paying?.n) tasks.push({ title: some('payment or waiver to check', 'payments or waivers to check')(paying.n), text: 'The author cannot go on until you answer.', action: 'Check it', link: `/editor/submissions/${paying.id}` })
   const accepted = rows.filter((x) => x.status === 'accepted')
@@ -77,26 +78,27 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
 editor.get('/editor', async (c) => {
   const db = c.env.DB
   const status = Object.hasOwn(STATUS, c.req.query('status') ?? '') ? (c.req.query('status') as Status) : null
+  const own = ownOnly(c)
   const [counts, rows, queue, box] = await Promise.all([
-    all<{ status: Status; n: number }>(db, 'SELECT status, COUNT(*) AS n FROM submissions GROUP BY status'),
-    rowsOf(c, status),
+    all<{ status: Status; n: number }>(db, `SELECT status, COUNT(*) AS n FROM submissions s ${own ? `WHERE ${HANDLER} = ?` : ''} GROUP BY status`, ...(own ? [me(c).id] : [])),
+    rowsOf(c, status, own),
     one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM outbox WHERE sent_at IS NULL'),
     mailbox(c.env),
   ])
   const n = (s: Status) => counts.find((x) => x.status === s)?.n ?? 0
-  const tasks = status ? [] : await tasksOf(c, rows, box)
+  const tasks = status || own ? [] : await tasksOf(c, rows, box)
   return c.html(<Office c={c} title="Editorial office">
     <div class="page-head"><h1>Submissions</h1></div>
     {(box ? box.last_error : !me(c).is_admin) && <p class="warning">{box ? `Email has stopped: ${box.last_error}` : 'Email is not set up yet, so nothing is being sent.'} {queue!.n} {queue!.n === 1 ? 'message is' : 'messages are'} waiting. An administrator can give people sign-in links under People.</p>}
     {!!me(c).is_admin && !me(c).totp_on && <p class="warning">Your account can open and change everything here, and only a password protects it. <a href="/profile/two-step">Turn on two-step sign-in</a></p>}
     {!!box?.backup && !!box.data_error && <p class="warning">The daily backup of the database has a problem: {box.data_error}</p>}
     {!!box?.backup_error && <p class="warning">The backup of uploaded files has a problem: {box.backup_error}</p>}
-    {!status && <Tasks tasks={tasks} />}
-    <Views board={false} />
-    <nav class="tabs" aria-label="Status"><a href="/editor" aria-current={status ? undefined : 'page'}>Active</a>{(Object.keys(STATUS) as Status[]).filter(n).map((s) => <a href={`/editor?status=${s}`} aria-current={status === s ? 'page' : undefined}>{STATUS[s][0]} ({n(s)})</a>)}</nav>
-    <div class="panel">{rows.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Reviews</th><th scope="col">Updated</th></tr></thead><tbody>
+    {!status && !own && <Tasks tasks={tasks} />}
+    <Views board={false} own={own} />
+    <nav class="tabs" aria-label="Status"><a href={own ? '/editor?mine=1' : '/editor'} aria-current={status ? undefined : 'page'}>Active</a>{(Object.keys(STATUS) as Status[]).filter(n).map((s) => <a href={`/editor?status=${s}${own ? '&mine=1' : ''}`} aria-current={status === s ? 'page' : undefined}>{STATUS[s][0]} ({n(s)})</a>)}</nav>
+    <div class="panel">{rows.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Editor</th><th scope="col">Reviews</th><th scope="col">Updated</th></tr></thead><tbody>
       {rows.map((s) => <tr><td class="mono">{s.id}</td><th scope="row">{s.mine ? <>{s.title}<br /><small class="muted">You are an author, so another editor handles this.</small></> : <a href={`/editor/submissions/${s.id}`}>{s.title}</a>}</th><td><StatusTag status={s.status} />{s.status === 'accepted' && s.stage && <><br /><small class="muted">{STAGES[s.stage]}</small></>}</td>
-        <td>{s.mine ? '' : <>{s.done} done, {s.waiting} open {s.late > 0 && <span class="status bad">{s.late} overdue</span>}</>}</td><td class="mono">{day(s.updated_at)}</td></tr>)}
+        <td>{s.mine ? '' : <Handler c={c} s={s} />}</td><td>{s.mine ? '' : <>{s.done} done, {s.waiting} open {s.late > 0 && <span class="status bad">{s.late} overdue</span>}</>}</td><td class="mono">{day(s.updated_at)}</td></tr>)}
     </tbody></table></div> : <p class="muted">Nothing here.</p>}</div>
   </Office>)
 })
@@ -107,7 +109,7 @@ const inReview = (s: Submission) => s.status === 'submitted' || s.status === 'in
 editor.get('/editor/submissions/:id', async (c) => {
   const s = await handled(c)
   const db = c.env.DB
-  const [people, section, files, reviews, decisions, events, reviewers, issues, submitter, notes, staff, panels, notices] = await Promise.all([
+  const [people, section, files, reviews, decisions, events, reviewers, issues, submitter, notes, staff, panels, notices, editors] = await Promise.all([
     authorsOf(db, [s.id]), one<{ title: string }>(db, 'SELECT title FROM sections WHERE id = ?', s.section_id), all<FileRow>(db, 'SELECT * FROM files WHERE submission_id = ? ORDER BY id', s.id),
     all<Review & { given_name: string; family_name: string }>(db, 'SELECT r.*, u.given_name, u.family_name FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? ORDER BY r.round DESC, r.id', s.id),
     all<{ round: number; decision: string; message: string; created_at: string }>(db, 'SELECT * FROM decisions WHERE submission_id = ? ORDER BY id DESC', s.id),
@@ -116,8 +118,9 @@ editor.get('/editor/submissions/:id', async (c) => {
       AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = ? AND a.email = u.email) AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = ? AND r.reviewer_id = u.id AND r.round = ?) ORDER BY u.family_name LIMIT 500`, s.submitter_id, s.id, s.id, s.round),
     all<Issue>(db, 'SELECT * FROM issues ORDER BY volume DESC, number DESC'), one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id),
     stageNotes(db, s.id), all<User>(db, 'SELECT * FROM users WHERE is_copyeditor = 1 AND disabled = 0 ORDER BY family_name'), Promise.all(active(c.get('settings')).map((p) => p.editorPanel?.(c, s))),
-    all<Notice>(db, 'SELECT * FROM notices WHERE submission_id = ? ORDER BY id DESC', s.id),
+    all<Notice>(db, 'SELECT * FROM notices WHERE submission_id = ? ORDER BY id DESC', s.id), editorsFor(db, s.id),
   ])
+  const handler = editors.find((e) => e.handles)
   const [draft, templates] = inReview(s) ? await Promise.all([draftOf(c, `decision-${s.id}-${s.round}`), letters(db)]) : [null, []]
   const checks = inReview(s) || s.status === 'revisions' || s.status === 'accepted' ? await checksOf(db, s) : null
   const authors = people.get(s.id) ?? []
@@ -125,6 +128,7 @@ editor.get('/editor/submissions/:id', async (c) => {
   const production = ['accepted', 'scheduled', 'published'].includes(s.status)
   return c.html(<Office c={c} title={s.title}>
     <div class="page-head"><div><h1 dir="auto">{s.title}</h1><p class="muted">Submission {s.id} · {section?.title} · round {s.round} · received <When at={s.submitted_at} /></p></div><StatusTag status={s.status} /></div>
+    {handler && handler.id !== me(c).id && <p class="warning">{handler.given_name} {handler.family_name} handles this submission. Please agree with them before you act on it.</p>}
     <div class="columns"><div class="stack">
       <section class="panel"><h2>Reviews</h2>
         {reviews.length ? <ul class="entries bare">{reviews.map((r) => <li>
@@ -158,6 +162,9 @@ editor.get('/editor/submissions/:id', async (c) => {
       <section class="panel prose"><h2>Abstract</h2><p class="keep" dir="auto">{s.abstract}</p>{s.title_alt && <><h3 dir="auto">{s.title_alt}</h3><p class="keep" dir="auto">{s.abstract_alt}</p></>}<p class="muted">{s.keywords}</p><h2>Declarations</h2><Statements s={s} />{s.note && <><h2>{s.round > 1 ? 'Response to the reviewers' : 'Note to the editor'}</h2><p class="keep">{s.note}</p></>}</section>
     </div>
     <aside class="side" aria-label="Submission details">
+      <section class="block"><h2>Editor</h2><div>{!handler && <p>No one handles this yet, so every editor gets its messages.</p>}
+        {!handler && editors.some((e) => e.id === me(c).id) && <form method="post" action={`/editor/submissions/${s.id}/editor`}><button class="button" name="editor" value={me(c).id}>I will handle this</button></form>}
+        <form method="post" action={`/editor/submissions/${s.id}/editor`} class={`fields ${handler ? '' : 'space'}`}><Field label="Handled by" name="editor" value={handler?.id ?? ''} optional options={[['', 'No one yet'], ...editors.map((e) => [e.id, `${e.given_name} ${e.family_name}`] as const)]} /><div><button class="button quiet">Save</button></div></form></div></section>
       <section class="block"><h2>Files</h2><div><Files files={files} /></div></section>
       <section class="block"><h2>Authors</h2><ul>{authors.map((a) => <li><strong>{a.given_name} {a.family_name}</strong><br /><a href={`mailto:${a.email}`}>{a.email}</a><br /><span class="muted">{a.affiliation}</span></li>)}<li class="muted">Sent by {submitter?.given_name} {submitter?.family_name}</li></ul></section>
       <a class="button quiet" href={`/editor/submissions/${s.id}/edit`}>Edit details</a>
@@ -181,6 +188,18 @@ editor.post('/editor/submissions/:id/edit', async (c) => {
   return back(c, s, 'saved')
 })
 
+editor.post('/editor/submissions/:id/editor', async (c) => {
+  const s = await handled(c)
+  const db = c.env.DB
+  const chosen = text(await readForm(c), 'editor', 'Editor', { optional: true })
+  const editors = await editorsFor(db, s.id)
+  const next = editors.find((e) => String(e.id) === chosen)
+  if (chosen && !next) throw new UserError('Please choose an editor from the list. Authors of a submission cannot handle it.')
+  if (next?.handles || (!next && !s.editor_id)) return back(c, s, 'saved')
+  await db.batch([db.prepare('UPDATE submissions SET editor_id = ? WHERE id = ?').bind(next?.id ?? null, s.id), logEvent(db, s.id, me(c).id, next ? `Editor: ${next.given_name} ${next.family_name}` : 'Editor removed'),
+    ...(next && next.id !== me(c).id ? [mail(db, next, 'handling', { title: s.title }, `${origin(c)}/editor/submissions/${s.id}`)] : [])])
+  return back(c, s, 'saved')
+})
 editor.post('/editor/submissions/:id/invite', async (c) => {
   const s = await handled(c)
   const f = await readForm(c)

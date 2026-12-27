@@ -34,7 +34,7 @@ export type Stage = '' | 'copyediting' | 'copyedit_author' | 'typesetting' | 'pr
 export interface Submission {
   id: number; submitter_id: number; section_id: number; issue_id: number | null; title: string; abstract: string
   keywords: string; refs: string; note: string; declarations: string; funding: string; conflicts: string; ethics: string; data_access: string; ai_use: string; status: Status; round: number; pages: string; doi: string
-  stage: Stage; staff_id: number | null; language: 'en' | 'ur'; title_alt: string; abstract_alt: string
+  stage: Stage; staff_id: number | null; /** See HANDLER: this person may no longer be able to handle it. */ editor_id: number | null; language: 'en' | 'ur'; title_alt: string; abstract_alt: string
   submitted_at: string; published_at: string | null; updated_at: string
 }
 export interface Author { id: number; submission_id: number; given_name: string; family_name: string; email: string; affiliation: string; country: string; orcid: string }

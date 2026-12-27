@@ -72,6 +72,8 @@ export const MESSAGES = define({
     body: 'Dear {name},\n\nThe editor has made a decision on "{title}", so your review is no longer needed.\n\nThank you for your help.' },
   new_submission: { group: 'Editors and copyeditors', name: 'New submission', details: ['title'], subject: 'New submission: {title}', button: 'Open the submission',
     body: 'Dear {name},\n\nA new manuscript was submitted: "{title}".' },
+  handling: { group: 'Editors and copyeditors', name: 'Assigned to an editor', details: ['title'], subject: 'You are the editor of: {title}', button: 'Open the submission',
+    body: 'Dear {name},\n\nYou have been chosen to handle the submission "{title}". Messages about it now come to you.\n\nIf you have a conflict of interest or cannot take it, please choose another editor on its page.' },
   revision: { group: 'Editors and copyeditors', name: 'Revision received', details: ['title'], subject: 'Revision received: {title}', button: 'Open the submission',
     body: 'Dear {name},\n\nA revised version of "{title}" has arrived.' },
   withdrawn: { group: 'Editors and copyeditors', name: 'Submission withdrawn', details: ['title'], subject: 'Withdrawn: {title}', button: 'Open the submission',
