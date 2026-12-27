@@ -4,7 +4,7 @@ import { inDays, one } from './db'
 
 export type Draft = { data: Record<string, string | string[]>; updated_at: string }
 /** Names a form: "submit", "review-12", "revision-7-1", "decision-7-2" (submission and round). */
-export const DRAFT_KEY = /^(submit|review-\d{1,15}|(revision|decision)-\d{1,15}-\d{1,4})$/
+export const DRAFT_KEY = /^(submit|review-\d{1,15}|(revision|decision|advice)-\d{1,15}-\d{1,4})$/
 export const KEPT_DAYS = 180
 
 export async function draftOf(c: C, key: string): Promise<Draft | null> {

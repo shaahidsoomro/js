@@ -1,7 +1,9 @@
 import { Hono } from 'hono'
 import { Indexing } from '../views/indexes'
 import type { FC } from 'hono/jsx'
-import { type App, type Article, type C, type FileRow, type Issue, type Notice, type PageLink, UserError } from '../types'
+import { type App, type Article, type C, type FileRow, type GuestEditor, type Issue, type Notice, type PageLink, UserError } from '../types'
+import { guestEditors, isEditor, openCalls } from '../lib/access'
+import { coverLink, sendCover } from '../lib/covers'
 import { bibtex, cite, firstPage, lastPage, ris, STYLES, type Style } from '../lib/cite'
 import { all, articles, issueName, matchQuery, now, one, publishedIssues } from '../lib/db'
 import { sendFile } from '../lib/files'
@@ -26,10 +28,10 @@ const article = async (c: C): Promise<Article> => {
 
 publicRoutes.get('/', async (c) => {
   const s = c.get('settings')
-  const [[issue], news, metrics] = await Promise.all([
+  const [[issue], news, metrics, calls] = await Promise.all([
     publishedIssues(c.env.DB),
     all<Announcement>(c.env.DB, 'SELECT * FROM announcements ORDER BY published_at DESC, id DESC LIMIT 3'),
-    homeMetrics(c.env.DB),
+    homeMetrics(c.env.DB), openCalls(c.env.DB),
   ])
   const contents = issue ? await articles(c.env.DB, 's.issue_id = ?', [issue.id]) : []
   const sections = [...new Set(contents.map((a) => a.section))]
@@ -58,10 +60,10 @@ publicRoutes.get('/', async (c) => {
         </div>
         <div class="edition">
           <span class="label">{issue ? t('Current issue') : t('First issue')}</span>
-          <div class="cover" aria-hidden="true">
+          {issue?.cover_key ? <Cover i={issue} /> : <div class="cover" aria-hidden="true">
             {s.issn_online && <span class="mono">{t('e-ISSN')}{' '}{s.issn_online}</span>}
             <strong lang="en">{s.name}</strong><Mark /><small>{issue ? issueName(issue) : s.publisher}</small>
-          </div>
+          </div>}
           {issue ? <><h2>{issueName(issue)}</h2><p>{t('Published')}{' '}<When at={issue.published_at!} /></p><a class="button" href={`/issues/${issue.id}`}>{t('Table of contents')}</a></>
             : <><h2>{t('In preparation')}</h2><p>{t('Articles will appear here when the first issue is published.')}</p></>}
         </div>
@@ -88,11 +90,13 @@ publicRoutes.get('/', async (c) => {
           <section class="block"><h2>{t('Journal details')}</h2><dl class="facts">
             {facts.filter(([, v]) => v).map(([k, v, url]) => <div><dt>{t(k)}</dt><dd>{url ? <a href={url}>{v}</a> : v}</dd></div>)}
           </dl></section>
+          {calls.length > 0 && <section class="block"><h2>{t('Calls for papers')}</h2><ul>{calls.slice(0, 3).map((i) => <li><a href={`/calls#call-${i.id}`} dir="auto">{i.title}</a><br /><small class="muted">{t('Until')}{' '}<When at={i.call_until!} /></small></li>)}</ul></section>}
           {(authorLinks.length > 0 || c.get('pages').length > 0) && <section class="block"><h2>{t('For authors')}</h2><ul>
             {c.get('pages').filter((p) => p.slug !== 'about' && p.slug !== 'privacy').map((p) => <li><a href={`/p/${p.slug}`}>{pageTitle(p)}</a></li>)}
             {authorLinks.map((l) => <li>{l.url ? <a href={l.url}>{l.label}</a> : l.label}</li>)}
             <li><a href="/register">{t('Create an account')}</a></li>
           </ul></section>}
+          <section class="block"><h2>{t('New issues by email')}</h2><div><p>{t('One email for each new issue, and nothing else.')}</p><a class="button quiet" href="/alerts">{t('Sign up')}</a></div></section>
           <Indexing accepted={indexing} planned={s.indexing_planned ?? ''} />
           {metrics.read.length > 0 && <section class="block"><h2>{t('Most read in 30 days')}</h2><ol class="ranked">
             {metrics.read.map((r) => <li><a href={`/article/${r.id}`} dir="auto">{r.title}</a><small>{number(r.views)} {t('views')} · {number(r.downloads)} {t('downloads')}</small></li>)}
@@ -148,16 +152,36 @@ publicRoutes.get('/current', async (c) => {
 publicRoutes.get('/issues', async (c) => {
   const issues = await all<Issue & { n: number }>(c.env.DB, "SELECT i.*, (SELECT COUNT(*) FROM submissions s WHERE s.issue_id = i.id AND s.status = 'published') AS n FROM issues i WHERE published_at IS NOT NULL ORDER BY volume DESC, number DESC")
   return c.html(<Page c={c} title={t('Archive')}><div class="page-head"><h1>{t('Archive')}</h1></div><div class="panel">
-    {issues.length ? <ul class="entries bare">{issues.map((i) => <li><h2><a class="title-link" href={`/issues/${i.id}`}>{issueName(i)}{i.title && `: ${i.title}`}</a></h2><p class="muted">{t('Published')}{' '}<When at={i.published_at!} /> · {i.n === 1 ? t('1 article') : t('{n} articles', { n: i.n })}</p></li>)}</ul> : <p>{t('No issue has been published yet.')}</p>}
+    {issues.length ? <ul class="entries bare">{issues.map((i) => <li class={i.cover_key ? 'with-cover' : undefined}>{i.cover_key && <Cover i={i} small />}<div><h2><a class="title-link" href={`/issues/${i.id}`}>{issueName(i)}{i.title && `: ${i.title}`}</a></h2><p class="muted">{t('Published')}{' '}<When at={i.published_at!} /> · {i.n === 1 ? t('1 article') : t('{n} articles', { n: i.n })}</p></div></li>)}</ul> : <p>{t('No issue has been published yet.')}</p>}
   </div></Page>)
 })
 
+/** The cover picture of an issue. The small one stands beside the issue's name, so it needs no words of its own. */
+const Cover: FC<{ i: Issue; small?: boolean }> = ({ i, small }) => <img class={`cover-image${small ? ' small' : ''}`} src={coverLink(i)} alt={small ? '' : i.cover_alt || t('Cover of {issue}', { issue: issueName(i) })} loading={small ? 'lazy' : undefined} />
+const Guests: FC<{ people: GuestEditor[] }> = ({ people }) => (people.length ? <p><strong>{people.length === 1 ? t('Guest editor:') : t('Guest editors:')}</strong>{' '}{people.map((g) => `${g.given_name} ${g.family_name}${g.affiliation && ` (${g.affiliation})`}`).join(', ')}</p> : null)
+
+publicRoutes.get('/issues/:id/cover', async (c) => {
+  const i = await one<Issue>(c.env.DB, "SELECT * FROM issues WHERE id = ? AND cover_key <> ''", id(c))
+  // Before publication only the office sees it
+  if (!i || !(i.published_at || (c.get('user') && isEditor(c.get('user')!)))) throw new UserError('This file was not found.', 404)
+  return sendCover(c, i)
+})
+
+publicRoutes.get('/calls', async (c) => {
+  const [calls, people] = await Promise.all([openCalls(c.env.DB), guestEditors(c.env.DB)])
+  const accepting = c.get('settings').accepting === '1'
+  return c.html(<Page c={c} title={t('Calls for papers')}><div class="page-head"><h1>{t('Calls for papers')}</h1></div>
+    {calls.length ? <div class="stack">{calls.map((i) => <section class="panel" id={`call-${i.id}`}><h2 dir="auto">{i.title}</h2><p class="muted">{t('Special issue')} · {t('Until')}{' '}<When at={i.call_until!} /></p><Guests people={people.filter((g) => g.issue_id === i.id)} />
+      {i.description && <div class="prose" dir="auto">{markup(i.description)}</div>}{accepting && <p><a class="button" href={`/submit?special=${i.id}`}>{t('Submit to this special issue')}</a></p>}</section>)}</div>
+      : <div class="panel"><p>{t('There is no open call at the moment. You can always submit to a regular issue.')}</p>{accepting && <p><a class="button" href="/submit">{t('Submit a manuscript')}</a></p>}</div>}</Page>)
+})
+
 /** An issue as readers see it. A preview links to the previews of its articles. */
-export const IssueView: FC<{ c: C; issue: Issue; contents: Article[]; preview?: boolean }> = ({ c, issue, contents, preview }) => <Page c={c} title={issueName(issue)} citing={!preview}>
+export const IssueView: FC<{ c: C; issue: Issue; contents: Article[]; guests: GuestEditor[]; preview?: boolean }> = ({ c, issue, contents, guests, preview }) => <Page c={c} title={issueName(issue)} citing={!preview}>
   {preview && <PreviewNote back={`/editor/issues/${issue.id}`} />}
   <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/issues">{t('Archive')}</a> / {issueName(issue)}</nav>
   <div class="page-head"><div><h1>{issue.title || issueName(issue)}</h1><p class="muted">{issue.title && `${issueName(issue)} · `}{t('Published')}{' '}<When at={issue.published_at ?? now()} /></p></div></div>
-  {issue.description && <div class="prose">{markup(issue.description)}</div>}
+  {(issue.cover_key || issue.description || guests.length > 0) && <div class={issue.cover_key ? 'with-cover issue-top' : 'issue-top'}>{issue.cover_key && <Cover i={issue} />}<div><Guests people={guests} />{issue.description && <div class="prose">{markup(issue.description)}</div>}</div></div>}
   <div class="stack">{[...new Set(contents.map((a) => a.section))].map((x) => <section><h2>{t(x)}</h2><ul class="cards">{contents.filter((a) => a.section === x).map((a) => <li><ArticleCard a={a} preview={preview} /></li>)}</ul></section>)}</div>
 </Page>
 /** Says that only the office sees this page. */
@@ -166,7 +190,7 @@ export const PreviewNote: FC<{ back?: string }> = ({ back }) => <p class="warnin
 publicRoutes.get('/issues/:id', async (c) => {
   const issue = await one<Issue>(c.env.DB, 'SELECT * FROM issues WHERE id = ? AND published_at IS NOT NULL', id(c))
   if (!issue) throw new UserError('This issue was not found.', 404)
-  return c.html(<IssueView c={c} issue={issue} contents={await articles(c.env.DB, 's.issue_id = ?', [issue.id])} />)
+  return c.html(<IssueView c={c} issue={issue} contents={await articles(c.env.DB, 's.issue_id = ?', [issue.id])} guests={await guestEditors(c.env.DB, issue.id)} />)
 })
 
 publicRoutes.get('/article/:id', async (c) => {

@@ -1,4 +1,5 @@
 import { raw } from 'hono/html'
+import type { Author } from '../types'
 import { locale, t } from './i18n'
 
 export const escape = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
@@ -9,6 +10,17 @@ export const date = (iso: string) => new Date(iso).toLocaleDateString(locale(), 
 /** Mail is always in English, whatever language the page that sends it is in. */
 export const mailDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 export const day = (iso: string) => iso.slice(0, 10)
+/** The journal works in Pakistan, which is five hours ahead of UTC all year. */
+const HOURS = '+05:00'
+export const moment = (iso: string) => `${new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi' }).replace(' at ', ', ')}, Pakistan time`
+/** A date and a time typed on the clock in Pakistan, or null when they are not real ones. */
+export function fromPakistan(date: string, time: string) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || !/^\d\d:\d\d$/.test(time)) return null
+  const at = new Date(`${date}T${time}:00${HOURS}`)
+  return Number.isNaN(at.getTime()) || inPakistan(at).date !== date ? null : at.toISOString()
+}
+export const inPakistan = (at: Date) => { const local = new Date(at.getTime() + 5 * 3_600_000).toISOString(); return { date: local.slice(0, 10), time: local.slice(11, 16) } }
+export const names = (authors: Pick<Author, 'given_name' | 'family_name'>[]) => authors.map((a) => `${a.given_name} ${a.family_name}`).join(', ')
 export const number = (n: number) => n.toLocaleString('en-GB')
 export const list = (s: string, separator: RegExp = /[;,\n]/) => s.split(separator).map((x) => x.trim()).filter(Boolean)
 const feeText = (s: Record<string, string>) => (s.plugin_fees === '1' && s.fees_amount

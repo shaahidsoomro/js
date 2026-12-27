@@ -1,7 +1,8 @@
-import { type C, type Submission, type User, UserError } from '../types'
+import { type C, type GuestEditor, type Issue, type Submission, type User, UserError } from '../types'
 import { me } from './auth'
 import { all, logEvent, one } from './db'
 import { id } from './form'
+import { inPakistan } from './text'
 import { mail } from './mail'
 import type { MessageKey } from './messages'
 
@@ -37,7 +38,30 @@ export async function toldAbout(db: D1Database, submission: number) {
   return own.length ? own : editors
 }
 export async function mailEditors(c: C, s: Pick<Submission, 'id'>, key: MessageKey, details: Record<string, string>) {
-  return (await toldAbout(c.env.DB, s.id)).map((e) => mail(c.env.DB, e, key, details, `${origin(c)}/editor/submissions/${s.id}`))
+  const editors = await toldAbout(c.env.DB, s.id)
+  return [...editors.map((e) => mail(c.env.DB, e, key, details, `${origin(c)}/editor/submissions/${s.id}`)), ...await mailGuests(c, s, key, details, editors)]
+}
+
+// ---------- Special issues ----------
+/** The submission named in the address, for a guest editor of the special issue it was sent for. */
+export async function guested(c: C) {
+  const s = await one<Submission>(c.env.DB, 'SELECT s.* FROM submissions s JOIN guest_editors g ON g.issue_id = s.special_id AND g.user_id = ? WHERE s.id = ?', me(c).id, id(c))
+  if (!s) throw new UserError('This submission was not found.', 404)
+  if (await isAuthor(c.env.DB, me(c), s)) throw new UserError('You are an author of this submission, so another editor must handle it.', 403)
+  return s
+}
+export const isGuest = async (db: D1Database, user: Pick<User, 'id'>, s: Pick<Submission, 'special_id'>) => !!s.special_id && !!(await one(db, 'SELECT 1 FROM guest_editors WHERE issue_id = ? AND user_id = ?', s.special_id, user.id))
+/** The guest editors of one issue, or of all. */
+export const guestEditors = (db: D1Database, issue?: number) => all<GuestEditor>(db, `SELECT g.issue_id, u.id, u.email, u.given_name, u.family_name, u.affiliation FROM guest_editors g JOIN users u ON u.id = g.user_id ${issue ? 'WHERE g.issue_id = ?' : ''} ORDER BY g.created_at, u.family_name`, ...(issue ? [issue] : []))
+/** Special issues that authors can send papers for today. */
+export const openCalls = (db: D1Database) => all<Issue>(db, "SELECT * FROM issues WHERE published_at IS NULL AND title <> '' AND call_until >= ? ORDER BY call_until, id", inPakistan(new Date()).date)
+/** What guest editors hear about the papers of their issue. The rest is the journal's own work. */
+const GUEST_NEWS: MessageKey[] = ['new_submission', 'revision', 'withdrawn', 'reviewer_answer', 'review_received']
+export async function mailGuests(c: C, s: Pick<Submission, 'id'>, key: MessageKey, details: Record<string, string>, told: Pick<User, 'id'>[] = []) {
+  if (!GUEST_NEWS.includes(key)) return []
+  const guests = await all<User>(c.env.DB, `SELECT u.* FROM submissions s JOIN guest_editors g ON g.issue_id = s.special_id JOIN users u ON u.id = g.user_id
+    WHERE s.id = ? AND u.disabled = 0 AND u.id <> s.submitter_id AND NOT EXISTS (SELECT 1 FROM authors x WHERE x.submission_id = s.id AND x.email = u.email)`, s.id)
+  return guests.filter((g) => !told.some((e) => e.id === g.id)).map((g) => mail(c.env.DB, g, key, details, `${origin(c)}/guest/papers/${s.id}`))
 }
 
 /**

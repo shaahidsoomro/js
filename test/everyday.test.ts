@@ -176,7 +176,7 @@ describe('everyday work', () => {
       await reader.get(`/issues/${issue}`, 404)
       await author.get(`/editor/submissions/${id}/preview`, 403)
       await ed.post(`${guide}/checked`)
-      expect(await ed.get(guide)).toContain('Publish this issue</button>')
+      expect(await ed.get(guide)).toContain('Publish this issue now</button>')
       await ed.post(guide)
       expect(await reader.get(`/article/${id}`)).toContain('The published one')
       expect(await ed.post(`${guide}/details`, { volume: '1', number: '1', year: '2026' }, 409)).toMatch(/already published/)
@@ -287,7 +287,7 @@ describe('everyday work', () => {
     const screens = ['/editor', '/editor/stages', '/editor/issues', '/editor/issues/1', '/editor/content', '/editor/pages/about', '/editor/announcements/new', '/editor/letters', '/editor/letters/new', '/editor/indexing', '/editor/users', '/editor/users/2', '/editor/emails', '/editor/emails/decision', '/editor/plugins', '/editor/settings', '/editor/health', '/editor/health/guide', '/editor/trash', '/editor/search', '/editor/practice', `/editor/submissions/${sub}`, `/editor/submissions/${sub}/edit`, '/profile', '/profile/two-step', '/dashboard']
     for (const path of screens) expect(await chief.get(path), path).toContain('Help with this page')
     expect(helpFor('/reviews/1') && helpFor('/production/1') && helpFor('/submit') && helpFor('/submissions/1')).toBeTruthy()
-    const own = HELP.filter(([p]) => !p.source.startsWith('^\\/editor')).flatMap(([, lines]) => lines)
+    const own = HELP.filter(([p]) => !/^\^\\\/(editor|guest)/.test(p.source)).flatMap(([, lines]) => lines)
     expect(own.filter((x) => !(x in UR))).toEqual([])
     expect(await author.get('/submit?lang=ur')).toContain('اس صفحے کے بارے میں مدد')
   })

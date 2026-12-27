@@ -40,11 +40,14 @@ export type Stage = '' | 'copyediting' | 'copyedit_author' | 'typesetting' | 'pr
 export interface Submission {
   id: number; submitter_id: number; section_id: number; issue_id: number | null; title: string; abstract: string
   keywords: string; refs: string; note: string; declarations: string; funding: string; conflicts: string; ethics: string; data_access: string; ai_use: string; status: Status; round: number; pages: string; doi: string
-  stage: Stage; staff_id: number | null; /** See HANDLER: this person may no longer be able to handle it. */ editor_id: number | null; language: 'en' | 'ur'; title_alt: string; abstract_alt: string
+  stage: Stage; staff_id: number | null; /** See HANDLER: this person may no longer be able to handle it. */ editor_id: number | null; /** The special issue it was sent for. */ special_id: number | null; language: 'en' | 'ur'; title_alt: string; abstract_alt: string
   submitted_at: string; published_at: string | null; updated_at: string
 }
 export interface Author { id: number; submission_id: number; given_name: string; family_name: string; email: string; affiliation: string; country: string; orcid: string }
-export interface Issue { id: number; volume: number; number: number; year: number; title: string; description: string; published_at: string | null; /** Where someone stopped in the steps for publishing it. */ step?: number }
+export interface Issue { id: number; volume: number; number: number; year: number; title: string; description: string; published_at: string | null; /** Where someone stopped in the steps for publishing it. */ step?: number
+  cover_key?: string; cover_alt?: string; cover_size?: number; cover_copy?: string
+  /** The date it is planned for, who asked for it, and why it did not work. */ publish_at?: string | null; publish_by?: number | null; publish_error?: string
+  /** The last day on which authors can send papers for this special issue. */ call_until?: string; /** See lib/alerts.ts. */ alert_next?: number | null }
 export interface FileRow { id: number; submission_id: number; kind: 'manuscript' | 'review' | 'copyedit' | 'galley' | 'receipt'; round: number; r2_key: string; name: string; mime: string; size: number; created_at: string; backup_id: string; backup_at: string }
 export interface Review {
   id: number; submission_id: number; reviewer_id: number; round: number; status: 'invited' | 'accepted' | 'declined' | 'completed' | 'cancelled'
@@ -53,6 +56,9 @@ export interface Review {
 
 /** A published article with what lists and citations need. */
 export interface Article extends Submission { section: string; issue: Issue; authors: Author[]; galley: number; views: number; downloads: number; /** The most serious notice. */ notice: NoticeKind | null }
+
+export type GuestEditor = Pick<User, 'id' | 'email' | 'given_name' | 'family_name' | 'affiliation'> & { issue_id: number }
+export interface Advice { id: number; submission_id: number; round: number; user_id: number; decision: 'accept' | 'revisions' | 'decline'; message: string; note: string; created_at: string }
 
 export type NoticeKind = 'correction' | 'concern' | 'retraction'
 export interface Notice { id: number; submission_id: number; kind: NoticeKind; body: string; created_at: string }

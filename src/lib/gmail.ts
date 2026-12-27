@@ -91,7 +91,7 @@ export function header(value: string) {
   return parts.map((p) => `=?UTF-8?B?${Buffer.from(p).toString('base64')}?=`).join('\r\n ')
 }
 
-export interface Message { from: string; name: string; to: string; replyTo?: string; subject: string; text: string; html: string }
+export interface Message { from: string; name: string; to: string; replyTo?: string; subject: string; text: string; html: string; /** Where mail programs take the person off a list, with one click. */ stop?: string }
 /** The text both ways, so that every mail program can show it. The logo travels inside, so nothing is loaded from a server. */
 function content(m: Message) {
   const wrap = (data: string) => data.replace(/.{76}/g, '$&\r\n')
@@ -110,6 +110,7 @@ export async function send(token: string, m: Message) {
   const name = /^[\x20-\x7e]*$/.test(m.name) ? `"${m.name.replace(/["\\]/g, '')}"` : header(m.name)
   const raw = [
     `From: ${name} <${plain(m.from)}>`, `To: <${plain(m.to)}>`, ...(m.replyTo ? [`Reply-To: <${plain(m.replyTo)}>`] : []), `Subject: ${header(m.subject)}`,
+    ...(m.stop && /^https:\/\/[\x21-\x7e]+$/.test(m.stop) ? [`List-Unsubscribe: <${m.stop}>`, 'List-Unsubscribe-Post: List-Unsubscribe=One-Click'] : []),
     'MIME-Version: 1.0', ...content(m),
   ].join('\r\n')
   const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {

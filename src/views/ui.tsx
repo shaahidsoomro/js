@@ -1,16 +1,17 @@
 import { raw } from 'hono/html'
 import type { Child, FC, PropsWithChildren } from 'hono/jsx'
-import type { Article, Author, C, NoticeKind, PageLink, Stage, Status } from '../types'
+import type { Article, C, NoticeKind, PageLink, Stage, Status } from '../types'
 import { STYLES } from '../lib/cite'
 import { issueName } from '../lib/db'
 import { type Lang, lang, LANGS, t } from '../lib/i18n'
-import { date, number, safeUrl } from '../lib/text'
+import { date, names, number, safeUrl } from '../lib/text'
 import { helpFor } from '../lib/help'
 import { ROLES } from '../lib/practice'
 import { UNDO_ID } from '../lib/undo'
 import { active } from '../plugins'
 
 export { origin } from '../lib/access'
+export { names }
 
 const NOTICES: Record<string, string> = {
   mailbox: 'The mailbox is connected. Waiting email is sent within a few minutes.', testmail: 'The test email is on its way. If it does not arrive within a few minutes, see Email below.',
@@ -21,7 +22,9 @@ const NOTICES: Record<string, string> = {
   saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
   accepted: 'Thank you for agreeing to review. The manuscript is available below.', declined: 'Thank you for letting us know.', reviewed: 'Thank you. Your review has been sent to the editor.',
   invited: 'The invitation leaves in ten minutes. Until then you can undo it.', reminded: 'The reminder is on its way.', lookedup: 'The title and references were looked up.', decided: 'The decision is recorded. The email to the author leaves in ten minutes, and until then you can undo it.', cancelled: 'The review has been cancelled. The email leaves in ten minutes.', scheduled: 'The article is scheduled.',
-  published: 'The issue is published.', live: 'The article is published.', stagesent: 'Thank you. The file or answer has been sent.', paymentsent: 'Thank you. The editorial office will check this and reply by email.', queued: 'The DOI is waiting to be registered.', verified: 'Your email address is confirmed. You can now sign in.', password: 'Your password is changed. Please sign in.', welcome: 'You are the first administrator. Please complete the journal settings.',
+  published: 'The issue is published.', planned: 'The date is set. The issue goes online by itself.', unplanned: 'The date is taken back. The issue stays hidden until you publish it.',
+  asked: 'The invitation is on its way.', cancelledreview: 'The review has been cancelled.', advised: 'Thank you. The journal’s editors have your recommendation.',
+  alertsent: 'Please look in your mailbox. If this address is not on the list yet, we have sent it a link to confirm.', alerton: 'Your address is confirmed. You will get an email when a new issue is published.', alertoff: 'Your address is deleted. You will get no more emails about new issues.', live: 'The article is published.', stagesent: 'Thank you. The file or answer has been sent.', paymentsent: 'Thank you. The editorial office will check this and reply by email.', queued: 'The DOI is waiting to be registered.', verified: 'Your email address is confirmed. You can now sign in.', password: 'Your password is changed. Please sign in.', welcome: 'You are the first administrator. Please complete the journal settings.',
 }
 
 /** The figures and the river from the Association's logo. */
@@ -84,7 +87,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               {s.issn_print && <span>p-ISSN: {s.issn_print}</span>}
             </div>
             <div class="row">
-              {!path.startsWith('/editor') && <LanguageLink c={c} />}
+              {!/^\/(editor|guest)\//.test(`${path}/`) && <LanguageLink c={c} />}
               <Switches />
               {user ? (
                 <>
@@ -128,10 +131,10 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               {s.licence_name && <p>{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</p>}
             </div>
             <nav aria-label={t('Read')}><h2>{t('Read')}</h2><ul class="bare">
-              <li><a href="/current">{t('Current issue')}</a></li><li><a href="/issues">{t('Archive')}</a></li><li><a href="/search">{t('Search')}</a></li><li><a href="/rss.xml">{t('RSS feed')}</a></li>
+              <li><a href="/current">{t('Current issue')}</a></li><li><a href="/issues">{t('Archive')}</a></li><li><a href="/search">{t('Search')}</a></li><li><a href="/alerts">{t('New issues by email')}</a></li><li><a href="/rss.xml">{t('RSS feed')}</a></li>
             </ul></nav>
             <nav aria-label={t('Publish')}><h2>{t('Publish')}</h2><ul class="bare">
-              <li><a href="/submit">{t('Submit a manuscript')}</a></li>
+              <li><a href="/submit">{t('Submit a manuscript')}</a></li><li><a href="/calls">{t('Calls for papers')}</a></li>
               {c.get('pages').map((p) => <li><a href={`/p/${p.slug}`}>{pageTitle(p)}</a></li>)}
             </ul></nav>
             <div><h2>{t('Editorial office')}</h2>
@@ -162,7 +165,6 @@ const CiteDialog = () => (
 
 export const NOTICE_KINDS: Record<NoticeKind, string> = { correction: 'Correction', concern: 'Expression of concern', retraction: 'Retraction' }
 export const pageTitle = (p: PageLink) => (lang() === 'ur' && p.title_ur) || p.title
-export const names = (authors: Author[]) => authors.map((a) => `${a.given_name} ${a.family_name}`).join(', ')
 
 export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: boolean; /** Links to the preview, for an article that readers cannot open yet. */ preview?: boolean }> = ({ a, heading: H = 'h3', showIssue, preview }) => (
   <article class="card">
@@ -186,7 +188,7 @@ export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: bo
 
 type FieldProps = { label: string; name: string; value?: string | number | null; hint?: Child; type?: string; optional?: boolean; max?: number; rows?: number; options?: readonly (readonly [string | number, string])[]; autocomplete?: string; accept?: string; id?: string; min?: number | string }
 export const Field: FC<FieldProps> = ({ label, name, value, hint, type = 'text', optional, max, rows, options, autocomplete, accept, id = `f-${name}`, min }) => {
-  if (type === 'file') hint = <>{t(accept === '.pdf' ? 'PDF, up to 1 MB.' : accept?.includes('.jpg') ? 'PDF, JPG or PNG, up to 1 MB.' : 'PDF, DOC or DOCX, up to 1 MB.')}{hint && ' '}{hint}</>
+  if (type === 'file') hint = <>{t(accept === '.pdf' ? 'PDF, up to 1 MB.' : accept?.includes('.webp') ? 'JPG, PNG or WebP, up to 1 MB.' : accept?.includes('.jpg') ? 'PDF, JPG or PNG, up to 1 MB.' : 'PDF, DOC or DOCX, up to 1 MB.')}{hint && ' '}{hint}</>
   const common = { id, name, required: !optional, 'aria-describedby': hint ? `${id}-hint` : undefined }
   return (
     <div class="field">

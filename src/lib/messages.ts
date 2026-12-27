@@ -3,7 +3,7 @@ import { escape } from './text'
 export interface Wording { subject: string; body: string; button: string }
 interface Message extends Wording {
   name: string
-  group: 'Accounts' | 'Authors' | 'Reviewers' | 'Editors and copyeditors'
+  group: 'Accounts' | 'Authors' | 'Reviewers' | 'Editors and copyeditors' | 'Readers'
   /** Details this message can mention, besides {name}, {journal} and {acronym}. */
   details: (keyof typeof DETAILS)[]
   /** Details that must stay in the text, because the message is useless without them. */
@@ -30,6 +30,9 @@ export const DETAILS = {
   notice: ['The type of notice: correction, expression of concern or retraction', 'correction'],
   items: ['The news since the last summary, each with its link', 'New submission: Listening to elders\nhttps://journal.pakanthro.org/editor/submissions/12\n\nReview received: Markets after dark\nhttps://journal.pakanthro.org/editor/submissions/9'],
   reference: ['Payment reference the author entered', 'HBL-204518'],
+  articles: ['The articles of the issue, each with its authors and link', 'Listening to elders: oral history as method and obligation\nAmina Example, Daniel Sample\nhttps://journal.pakanthro.org/article/12\n\nMarkets after dark\nSana Example\nhttps://journal.pakanthro.org/article/9'],
+  stop_link: ['Link that takes the reader off the list', 'https://journal.pakanthro.org/alerts/stop?token=example'],
+  recommendation: ['What the guest editor recommends', 'accept'],
 } as const
 
 const define = <K extends string>(m: Record<K, Message>) => m
@@ -95,6 +98,16 @@ export const MESSAGES = define({
     body: 'Dear {name},\n\nThe author of "{title}" has asked for a fee waiver.' },
   payment: { group: 'Editors and copyeditors', name: 'Payment to check', details: ['title', 'reference'], needs: ['reference'], subject: 'Payment to check: {title}', button: 'Open the submission',
     body: 'Dear {name},\n\nThe author of "{title}" reports a payment with reference {reference}. Please check it against the bank statement.' },
+  planned: { group: 'Editors and copyeditors', name: 'Issue planned for a date', details: ['issue', 'due', 'result'], needs: ['result'], subject: 'Your planned issue: {issue}', button: 'Open the issue',
+    body: 'Dear {name},\n\nYou planned {issue} for {due}.\n\n{result}' },
+  guest: { group: 'Editors and copyeditors', name: 'Guest editor invited', details: ['issue', 'password_link'], needs: ['password_link'], subject: 'You are a guest editor: {issue}', button: 'Open the special issue',
+    body: 'Dear {name},\n\nYou are now a guest editor of {issue} in {journal}.\n\nOn the journal website you can read the papers sent for this issue, invite reviewers and recommend decisions. An editor of the journal makes the final decision on each paper. Papers that you wrote yourself are handled by others.\n\nYou are new to our website, so please first choose a password here:\n{password_link}' },
+  advice: { group: 'Editors and copyeditors', name: 'Recommendation from a guest editor', details: ['title', 'recommendation'], needs: ['recommendation'], subject: 'Recommendation for: {title}', button: 'Open the submission',
+    body: 'Dear {name},\n\nA guest editor has sent a recommendation for "{title}": {recommendation}.\n\nPlease read it with the reviews, and then make the decision.' },
+  alert_confirm: { group: 'Readers', name: 'Confirm new issues by email', details: [], subject: 'Please confirm: new issues of {acronym} by email', button: 'Confirm my address',
+    body: 'Dear reader,\n\nSomeone, probably you, asked to get an email from {journal} when a new issue is published.\n\nPlease confirm that you want this. If you did not ask for it, do nothing: you will hear no more from us, and the address is deleted after seven days.' },
+  alert: { group: 'Readers', name: 'New issue', details: ['issue', 'articles', 'stop_link'], needs: ['stop_link'], subject: 'New issue: {issue}', button: 'Read the issue',
+    body: 'Dear reader,\n\nA new issue of {journal} is online: {issue}.\n\n{articles}\n\nYou get this email because you asked for new issues. To stop, open this address:\n{stop_link}' },
 })
 export type MessageKey = keyof typeof MESSAGES
 export const isMessage = (key: string): key is MessageKey => Object.hasOwn(MESSAGES, key)

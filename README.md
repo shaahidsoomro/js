@@ -13,8 +13,8 @@ A complete journal website that runs on Cloudflare: public site, submissions, do
 It runs on Cloudflare's free plan and your Google Workspace. Know their limits:
 
 - **Files:** 1 GB in total for the whole Cloudflare account. *Settings* shows how much the journal uses
-- **Email:** 2,000 a day for each Workspace mailbox (500 on a trial). Messages over the limit wait and are sent later
-- **Daily work and retries** (reminders, waiting email, DOI registration) start when someone visits the site, not at a fixed time
+- **Email:** 2,000 a day for each Workspace mailbox (500 on a trial). Messages over the limit wait and are sent later. Emails to readers about a new issue take at most 400 a day (`DAILY_ALERTS` in `src/lib/alerts.ts`)
+- **Daily work, planned issues and retries** (reminders, waiting email, DOI registration) start when someone visits the site, not at a fixed time
 - **Sign-in:** checking a password takes more processor time than the free plan allows for regular use. If people see Cloudflare error 1102 when signing in, move to Workers Paid and deploy again
 
 ## Put it online
@@ -122,6 +122,14 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 
 An accepted article passes through copyediting, the author's check, typesetting, the author's proof approval, and only then can it join an issue. Give people the *Copyeditor* role under **People** and assign them on the submission page. Editors can also do each step themselves, repeat it or skip it.
 
+### Issues
+
+- **Cover:** a JPG, PNG or WebP picture of up to 1 MB, with a description for people who cannot see it. Without a picture, readers see a cover in the journal's own design. Covers are part of the backup
+- **Publishing on a date:** the last step of *Publish this issue* publishes at once or on a date and time in Pakistan. The issue goes online with the first visit after that time. Until then the date can be changed or taken back. If an article is held back on the day, for example by an unpaid fee, nothing is published, the editor who set the date gets an email, and the office shows a card
+- **Special issues:** give the issue a title, add guest editors and a last day for papers on its page. Authors find the call at `/calls` and choose the issue when they submit. Readers see the names of the guest editors
+- **Guest editors** see the papers sent for their issue, invite and remind reviewers, and recommend a decision with a suggested letter. An editor of the journal decides. Guest editors cannot open the editorial office or their own papers
+- **New issues by email:** readers sign up at `/alerts`, confirm their address, and get one email for each new issue, with a link to leave the list. An article added to an issue that is already out sends no email. The number of readers is under **Editorial office > Emails**. See `src/lib/alerts.ts`
+
 ## Indexing and checks
 
 - **Homepage panel:** *Settings > Indexed and archived in* lists services that have accepted the journal, with a logo where `public/indexes.svg` has one. *Indexing in preparation* lists the others by name only, as not yet indexed. DOAJ and others do not allow their logo before acceptance
@@ -166,7 +174,7 @@ Readers, authors, reviewers and copyeditors can use the site in English or Urdu.
 - `npm run dev` starts the site at http://localhost:8787
 - `npm test` runs the tests in the Workers runtime; `npm run typecheck` checks types
 
-`src/routes` holds the pages by audience: `public`, `feeds` (OAI-PMH, RSS, sitemap), `account`, `workspace` (authors and reviewers), `production` (copyediting and proofs) and `editor`. `migrations` holds the database schema; add a new numbered file for each change, name it in `src/lib/version.ts`, and never edit one that has been applied.
+`src/routes` holds the pages by audience: `public`, `feeds` (OAI-PMH, RSS, sitemap), `account`, `workspace` (authors and reviewers), `production` (copyediting and proofs), `guests` (guest editors), `alerts` (readers) and `editor`. `migrations` holds the database schema; add a new numbered file for each change, name it in `src/lib/version.ts`, and never edit one that has been applied.
 
 ## Rules the code enforces
 
@@ -175,6 +183,7 @@ Readers, authors, reviewers and copyeditors can use the site in English or Urdu.
 - Authors see reviewers' comments only after a decision, and never see their names, confidential comments or attachments
 - Unpublished files are served only to people with a role in that submission
 - An article is published only after the author approves the proof, or an editor skips that step, and after any fee is paid or waived
+- A guest editor can open only the papers sent for their own special issue, without those they wrote, and cannot make a decision
 - A copyeditor can open only the accepted articles assigned to them
 - A retracted article stays online, and its title begins with RETRACTED on the site, in citations, in OAI-PMH and at Crossref
 - A DOI that is registered with Crossref cannot be changed

@@ -27,8 +27,12 @@ import { workspace } from './routes/workspace'
 import { everyday } from './routes/everyday'
 import { issues } from './routes/issues'
 import { practice } from './routes/practice'
+import { alerts } from './routes/alerts'
+import { guests } from './routes/guests'
 import { addressOf, isRole, practiceEnv, REAL_ONLY } from './lib/practice'
-import { isEditor } from './lib/access'
+import { isEditor, origin } from './lib/access'
+import { sendAlerts } from './lib/alerts'
+import { publishDue } from './lib/publish'
 import { daily } from './daily'
 import { Page } from './views/ui'
 
@@ -51,7 +55,7 @@ app.use(async (c, next) => {
 })
 app.use((c, next) => {
   // The editorial office is in English
-  if (/^\/(editor|setup)(\/|$)/.test(c.req.path)) return next()
+  if (/^\/(editor|guest|setup)(\/|$)/.test(c.req.path)) return next()
   const asked = c.req.query('lang') ?? ''
   const known = (v: string): v is Lang => Object.hasOwn(LANGS, v)
   if (known(asked)) setCookie(c, 'lang', asked, { path: '/', maxAge: 31_536_000, sameSite: 'Lax', secure: new URL(c.req.url).protocol === 'https:' })
@@ -88,11 +92,12 @@ app.use(async (c, next) => {
   else if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')
   if (c.get('settings').launched !== '1') c.header('x-robots-tag', 'noindex')
   // Practice mail is never sent, and practice files are never backed up
-  if (!role) c.executionCtx.waitUntil(background(c.env, c.get('settings'), c.req.method === 'POST' && c.res.status < 400 && !c.req.path.startsWith('/drafts/')))
+  if (role) c.executionCtx.waitUntil(publishDue(c).catch((e) => console.error(e)))
+  else c.executionCtx.waitUntil(background(c, c.req.method === 'POST' && c.res.status < 400 && !c.req.path.startsWith('/drafts/')))
 })
-// OAI-PMH harvesters post from other sites and change nothing
+// OAI-PMH harvesters post from other sites and change nothing. Mail programs post to leave the list of readers, with the secret in their link
 const guard = csrf()
-app.use((c, next) => (c.req.path === '/oai' ? next() : guard(c, next)))
+app.use((c, next) => (c.req.path === '/oai' || c.req.path === '/alerts/stop' ? next() : guard(c, next)))
 app.use(bodyLimit({ maxSize: 4 * 1024 * 1024, onError: () => { throw new UserError('The upload is too large. Files can be up to 1 MB.', 413) } }))
 
 app.route('/', publicRoutes)
@@ -106,6 +111,8 @@ app.route('/', production)
 app.route('/', practice)
 app.route('/', everyday)
 app.route('/', issues)
+app.route('/', guests)
+app.route('/', alerts)
 app.route('/', editor)
 app.route('/', office)
 app.route('/', stages)
@@ -131,7 +138,9 @@ app.onError((e, c) => {
  * Email, plugin queues and daily work, done after the answer is sent. There is no scheduler:
  * any visit starts what is due. Changing the saved time claims the work, so two visits cannot both do it.
  */
-const background = async (env: Env, settings: Settings, urgent: boolean) => {
+const background = async (c: C, urgent: boolean) => {
+  const env = c.env
+  const settings = c.get('settings')
   const claim = async (key: string, before: string, value: string) =>
     (settings[key] ?? '') < before && (await run(env.DB, 'UPDATE settings SET value = ? WHERE key = ? AND value < ?', value, key, before)) === 1
   const time = now()
@@ -141,7 +150,7 @@ const background = async (env: Env, settings: Settings, urgent: boolean) => {
     else if (await claim('last_data', time.slice(0, 10), time.slice(0, 10))) return await backupData(env)
     if (!(await claim('last_queue', new Date(Date.now() - 5 * 60_000).toISOString(), time)) && !urgent) return
   } catch (e) { return console.error(e) }
-  for (const work of [() => deliver(env), () => backup(env), ...active(settings).map((p) => () => p.tick?.(env, settings))]) {
+  for (const work of [() => publishDue(c), () => sendAlerts(env, origin(c)), () => deliver(env), () => backup(env), ...active(settings).map((p) => () => p.tick?.(env, settings))]) {
     try { await work() } catch (e) { console.error(e) }
   }
 }

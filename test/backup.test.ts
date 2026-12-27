@@ -142,6 +142,19 @@ describe('backup', () => {
     await backupData(env)
     expect(await chief.get('/editor')).toContain('Google Drive is full')
   })
+  it('copies the cover of an issue, brings it back, and deletes the copy with it', async () => {
+    const cover = () => env.DB.prepare('SELECT cover_key, cover_copy FROM issues WHERE id = 1').first<{ cover_key: string; cover_copy: string }>().then((x) => x!)
+    await chief.post('/editor/issues', { volume: '1', number: '1', year: '2026', title: '', description: '' })
+    await chief.post('/editor/issues/1/cover', { file: new File(['RIFF    WEBPriver'], 'c.webp') })
+    await vi.waitFor(async () => { await env.DB.prepare("UPDATE issues SET cover_copy_at = '' WHERE cover_copy = ''").run(); await backup(env); expect((await cover()).cover_copy).not.toBe('') })
+    const { cover_key: key, cover_copy: copy } = await cover()
+    expect(copies.get(copy)).toMatchObject({ body: 'RIFF    WEBPriver' })
+    await env.FILES.delete(key)
+    expect(await (await chief.fetch('/issues/1/cover')).text()).toBe('RIFF    WEBPriver')
+    expect(await env.FILES.get(key)).toBe('RIFF    WEBPriver')
+    await chief.post('/editor/issues/1/cover/remove')
+    expect(copies.has(copy)).toBe(false)
+  })
   it('finds its copies again after a disconnection', async () => {
     const before = await env.DB.prepare('SELECT backup_folder FROM mailbox').first('backup_folder')
     const kept = (await file())!.backup_id

@@ -1,7 +1,7 @@
 // Author and reviewer pages
 import { Hono } from 'hono'
-import { type App, type C, type FileRow, type Review, type Submission, UserError } from '../types'
-import { isAuthor, isEditor, mailEditors, own, placeBySection } from '../lib/access'
+import { type App, type C, type FileRow, type Issue, type Review, type Submission, UserError } from '../types'
+import { isAuthor, isEditor, isGuest, mailEditors, mailGuests, openCalls, own, placeBySection } from '../lib/access'
 import { me, signedIn } from '../lib/auth'
 import { all, authorsOf, commit, issueName, logEvent, move, now, one, publishedIssues, run } from '../lib/db'
 import { ACCEPT, sendFile, storeFile } from '../lib/files'
@@ -25,16 +25,18 @@ const OPEN = ['submitted', 'in_review', 'revisions'] as const
 
 workspace.get('/dashboard', async (c) => {
   const u = me(c)
-  const [mine, reviews, tasks, draft] = await Promise.all([
+  const [mine, reviews, tasks, draft, special] = await Promise.all([
     all<Submission>(c.env.DB, 'SELECT * FROM submissions WHERE submitter_id = ? ORDER BY updated_at DESC', u.id),
     all<Review & { title: string }>(c.env.DB, "SELECT r.*, s.title FROM reviews r JOIN submissions s ON s.id = r.submission_id WHERE r.reviewer_id = ? AND r.status <> 'cancelled' ORDER BY r.status IN ('invited', 'accepted') DESC, r.due_at DESC", u.id),
     u.is_copyeditor ? all<Submission>(c.env.DB, "SELECT * FROM submissions WHERE staff_id = ? AND status = 'accepted' ORDER BY stage IN ('copyediting', 'typesetting') DESC, updated_at", u.id) : [],
     draftOf(c, 'submit'),
+    all<Issue & { open: number }>(c.env.DB, "SELECT i.*, (SELECT COUNT(*) FROM submissions s WHERE s.special_id = i.id AND s.status IN ('submitted', 'in_review')) AS open FROM issues i JOIN guest_editors g ON g.issue_id = i.id WHERE g.user_id = ? ORDER BY i.published_at IS NULL DESC, i.id DESC", u.id),
   ])
   const label = { invited: ['Reply needed', 'act'], accepted: ['Review due', 'act'], completed: ['Completed', 'good'], declined: ['Declined', ''], cancelled: ['Cancelled', ''] } as const
   return c.html(<Page c={c} title={t('Dashboard')}>
     <div class="page-head"><h1>{t('Dashboard')}</h1>{c.get('settings').accepting === '1' && <a class="button" href="/submit">{t('New submission')}</a>}</div>
     {draft && <section class="panel"><h2>{t('Unfinished submission')}</h2><p dir="auto"><strong>{drafted(draft, 'title') || t('No title yet')}</strong></p><p class="muted">{t('Saved on')}{' '}<When at={draft.updated_at} /></p><p><a class="button" href="/submit">{t('Go on writing')}</a></p></section>}
+    {special.length > 0 && <section class="panel"><h2>{t('Special issues you edit')}</h2><ul class="entries bare">{special.map((i) => <li><a href={`/guest/${i.id}`} dir="auto">{i.title || issueName(i)}</a> {i.open > 0 && <span class="status act">{t('{n} under review', { n: i.open })}</span>}</li>)}</ul></section>}
     {reviews.length > 0 && <section class="panel"><h2>{t('Your reviews')}</h2><div class="scroll" tabindex={0} role="region" aria-label={t('Table')}><table><thead><tr><th scope="col">{t('Manuscript')}</th><th scope="col">{t('Status')}</th><th scope="col">{t('Due')}</th></tr></thead><tbody>
       {reviews.map((r) => <tr><th scope="row"><a href={`/reviews/${r.id}`} dir="auto">{r.title}</a></th><td><span class={`status ${label[r.status][1]}`}>{t(label[r.status][0])}</span></td><td class="mono">{day(r.due_at)}</td></tr>)}
     </tbody></table></div></section>}
@@ -50,9 +52,10 @@ const mustAccept = (c: C) => { if (c.get('settings').accepting !== '1') throw ne
 
 workspace.get('/submit', async (c) => {
   mustAccept(c)
-  const d = await draftOf(c, 'submit')
+  const [d, specials] = await Promise.all([draftOf(c, 'submit'), openCalls(c.env.DB)])
+  const asked = Number(c.req.query('special')) || null
   const value = (name: string) => drafted(d, name) ?? ''
-  const s = d ? { ...Object.fromEntries(['title', 'abstract', 'keywords', 'refs', 'title_alt', 'abstract_alt', ...DECLARATIONS.map(([k]) => k)].map((k) => [k, value(k)])), section_id: Number(value('section')), language: value('language') === 'ur' ? 'ur' as const : 'en' as const } : undefined
+  const s = d ? { ...Object.fromEntries(['title', 'abstract', 'keywords', 'refs', 'title_alt', 'abstract_alt', ...DECLARATIONS.map(([k]) => k)].map((k) => [k, value(k)])), section_id: Number(value('section')), special_id: asked ?? (Number(value('special')) || null), language: value('language') === 'ur' ? 'ur' as const : 'en' as const } : asked ? { special_id: asked } : undefined
   const column = (name: string, i: number) => draftedList(d, `author_${name}`)[i] ?? ''
   const authors = d ? draftedList(d, 'author_given').slice(0, 50).map((given_name, i) => ({ given_name, family_name: column('family', i), email: column('email', i), orcid: column('orcid', i), affiliation: column('affiliation', i), country: column('country', i) })) : []
   return c.html(<Page c={c} title={t('Submit a manuscript')}><div class="page-head"><h1>{t('Submit a manuscript')}</h1></div>
@@ -60,7 +63,7 @@ workspace.get('/submit', async (c) => {
       {/* The browser script turns the parts below into steps. Without it, this is one long form */}
       <input type="hidden" name="step" value={value('step') || '0'} />
       <div data-wizard-head hidden><p data-wizard-text id="wizard-text" tabindex={-1}>{t('Step {n} of {total}: {name}')}</p><progress value="0" max="4" aria-labelledby="wizard-text"></progress></div>
-      <SubmissionFields s={s} authors={authors.length ? authors : [me(c)]} sections={await openSections(c.env.DB)} />
+      <SubmissionFields s={s} authors={authors.length ? authors : [me(c)]} sections={await openSections(c.env.DB)} specials={specials} />
       <div class="fields" data-step={t('File and sending')}>
       <Field label={t('Manuscript file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text, because reviewers will read it. Names in the file’s properties, comments and tracked changes are removed for you.')} />
       <Field label={t('Note to the editor')} name="note" value={value('note')} rows={4} max={5000} optional hint={t('Reviewers do not see this.')} />
@@ -74,13 +77,13 @@ workspace.get('/submit', async (c) => {
 workspace.post('/submit', async (c) => {
   mustAccept(c)
   const f = await readForm(c)
-  const v = readSubmission(f, await openSections(c.env.DB))
+  const v = readSubmission(f, await openSections(c.env.DB), await openCalls(c.env.DB))
   const note = text(f, 'note', 'Note to the editor', { max: 5000, optional: true })
   if (f.original !== '1' || f.agreed !== '1') throw new UserError('Please confirm both statements at the end of the form.')
   const u = me(c)
   const db = c.env.DB
   // A number in the trash is not given out again, so that links to it stay right
-  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (id, submitter_id, section_id, title, abstract, keywords, refs, note, language, title_alt, abstract_alt, status, submitted_at, updated_at) VALUES ((SELECT MAX(COALESCE((SELECT MAX(id) FROM submissions), 0), COALESCE((SELECT MAX(item) FROM trash WHERE kind = 'submission'), 0)) + 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.title, v.abstract, v.keywords, v.refs, note, v.language, v.title_alt, v.abstract_alt, now(), now()))!
+  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (id, submitter_id, section_id, special_id, title, abstract, keywords, refs, note, language, title_alt, abstract_alt, status, submitted_at, updated_at) VALUES ((SELECT MAX(COALESCE((SELECT MAX(id) FROM submissions), 0), COALESCE((SELECT MAX(item) FROM trash WHERE kind = 'submission'), 0)) + 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.special, v.title, v.abstract, v.keywords, v.refs, note, v.language, v.title_alt, v.abstract_alt, now(), now()))!
   try {
     const file = await storeFile(c, f.file, created.id, 'manuscript', 1)
     await db.batch([...saveAuthors(db, created.id, v.authors), saveDeclarations(db, created.id, v.declared), file, dropDraft(c, 'submit'), logEvent(db, created.id, u.id, 'Submitted'),
@@ -90,7 +93,7 @@ workspace.post('/submit', async (c) => {
     throw e
   }
   const placed = await placeBySection(c, { id: created.id, title: v.title })
-  const notices = placed.length ? placed : await mailEditors(c, created, 'new_submission', { title: v.title })
+  const notices = placed.length ? [...placed, ...await mailGuests(c, created, 'new_submission', { title: v.title })] : await mailEditors(c, created, 'new_submission', { title: v.title })
   if (notices.length) await db.batch(notices)
   return c.redirect(`/submissions/${created.id}?ok=sent`, 303)
 })
@@ -195,6 +198,7 @@ workspace.get('/files/:id', async (c) => {
     if (await isAuthor(c.env.DB, u, s)) { if (s.submitter_id === u.id && file.kind !== 'review') return sendFile(c, file) }
     else if (isEditor(u)) return sendFile(c, file)
     else if (u.is_copyeditor && s.staff_id === u.id && (file.kind === 'copyedit' || file.kind === 'galley' || (file.kind === 'manuscript' && file.round === s.round))) return sendFile(c, file)
+    else if ((file.kind === 'manuscript' || file.kind === 'review') && await isGuest(c.env.DB, u, s)) return sendFile(c, file)
     else if (file.kind === 'manuscript' && await one(c.env.DB, "SELECT 1 FROM reviews WHERE submission_id = ? AND reviewer_id = ? AND round = ? AND status IN ('accepted', 'completed')", s.id, u.id, file.round)) return sendFile(c, file, { anonymous: true })
   }
   throw new UserError('This file was not found.', 404)

@@ -1,5 +1,6 @@
 import type { FC } from 'hono/jsx'
-import { type Author, type FileRow, type Submission, UserError } from '../types'
+import { type Author, type FileRow, type Issue, type Submission, UserError } from '../types'
+import { issueName } from '../lib/db'
 import { countries, country, email, orcid, type readForm, strings, text } from '../lib/form'
 import { day } from '../lib/text'
 import { lang, LANGS, t } from '../lib/i18n'
@@ -32,11 +33,12 @@ const AuthorRow: FC<{ a?: Partial<NewAuthor>; n: number }> = ({ a, n }) => (
   </fieldset>
 )
 
-export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<NewAuthor>[]; sections: { id: number; title: string; description: string }[] }> = ({ s, authors, sections }) => (
+export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<NewAuthor>[]; sections: { id: number; title: string; description: string }[]; specials?: Issue[] }> = ({ s, authors, sections, specials = [] }) => (
   <>
     <div class="fields" data-step={t('The article')}>
     <Field label={t('Section')} name="section" value={s?.section_id} options={sections.map((x) => [x.id, t(x.title)] as const)} />
     {sections.some((x) => x.description) && <details><summary>{t('About the sections')}</summary><dl class="facts prose">{sections.filter((x) => x.description).map((x) => <><dt><strong>{t(x.title)}</strong></dt><dd class="left">{t(x.description)}</dd></>)}</dl></details>}
+    {specials.length > 0 && <Field label={t('Special issue')} name="special" value={s?.special_id} optional options={[['', t('No, for a regular issue')], ...specials.map((i) => [i.id, i.title || issueName(i)] as const)]} />}
     <Field label={t('Language of the article')} name="language" value={s?.language ?? lang()} options={[['en', LANGS.en], ['ur', LANGS.ur]]} />
     <Field label={t('Title')} name="title" value={s?.title} max={400} />
     <Field label={t('Abstract')} name="abstract" value={s?.abstract} rows={9} max={6000} />
@@ -69,9 +71,11 @@ const AuthorRowTemplate = () => {
   )
 }
 
-export function readSubmission(f: Form, sections: { id: number }[]) {
+export function readSubmission(f: Form, sections: { id: number }[], specials: { id: number }[] = []) {
   const section = Number(text(f, 'section', 'Section'))
   if (!sections.some((s) => s.id === section)) throw new UserError('Please choose a section from the list.')
+  const special = Number(text(f, 'special', 'Special issue', { optional: true })) || null
+  if (special && !specials.some((i) => i.id === special)) throw new UserError('This special issue takes no more papers. Please choose another option.')
   const [given, family, mails, ids, places, nations] = ['given', 'family', 'email', 'orcid', 'affiliation', 'country'].map((k) => strings(f, `author_${k}`)) as [string[], string[], string[], string[], string[], string[]]
   if (!given.length || given.length > 50) throw new UserError('Please name between 1 and 50 authors.')
   const authors: NewAuthor[] = given.map((g, i) => {
@@ -84,7 +88,7 @@ export function readSubmission(f: Form, sections: { id: number }[]) {
   const translated = { title_alt: text(f, 'title_alt', 'Translated title', { max: 400, optional: true }).replace(/\s+/g, ' '), abstract_alt: text(f, 'abstract_alt', 'Translated abstract', { max: 6000, optional: true }) }
   // Indexes and Crossref need English
   if (language === 'ur' && !(translated.title_alt && translated.abstract_alt)) throw new UserError('Please add the title and abstract in English.')
-  return { section, language, ...translated, title: text(f, 'title', 'Title', { max: 400 }).replace(/\s+/g, ' '), abstract: text(f, 'abstract', 'Abstract', { max: 6000 }), keywords: text(f, 'keywords', 'Keywords', { max: 500 }), refs: text(f, 'refs', 'References', { max: 60000, optional: true }), declared: Object.fromEntries(DECLARATIONS.map(([k, label]) => [k, text(f, k, label, { max: 2000 })])) as Declarations, authors }
+  return { section, special, language, ...translated, title: text(f, 'title', 'Title', { max: 400 }).replace(/\s+/g, ' '), abstract: text(f, 'abstract', 'Abstract', { max: 6000 }), keywords: text(f, 'keywords', 'Keywords', { max: 500 }), refs: text(f, 'refs', 'References', { max: 60000, optional: true }), declared: Object.fromEntries(DECLARATIONS.map(([k, label]) => [k, text(f, k, label, { max: 2000 })])) as Declarations, authors }
 }
 
 export const saveDeclarations = (db: D1Database, submission: number, d: Declarations) =>

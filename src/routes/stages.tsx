@@ -13,7 +13,7 @@ export const stages = new Hono<App>()
 stages.use('/editor/stages', editorOnly)
 stages.use('/editor/stages/*', editorOnly)
 
-export type Row = Submission & { done: number; waiting: number; late: number; mine: number; /** The latest entry in its history. */ moved: string; staff: string | null; /** Its editor, while that person can handle it. */ handler: number | null; editor: string | null; issue: string | null }
+export type Row = Submission & { done: number; waiting: number; late: number; mine: number; /** The latest entry in its history. */ moved: string; staff: string | null; /** Its editor, while that person can handle it. */ handler: number | null; editor: string | null; issue: string | null; /** Guest editors of the special issue it was sent for. */ guests: number }
 export const MOST = 200
 /** Submissions with one status, or all that are still open, latest change first. `own`: only those the person handles. */
 export const rowsOf = (c: C, status: Status | null, own = false) => all<Row>(c.env.DB, `SELECT s.*,
@@ -22,7 +22,7 @@ export const rowsOf = (c: C, status: Status | null, own = false) => all<Row>(c.e
   (SELECT COUNT(*) FROM reviews r WHERE r.submission_id = s.id AND r.round = s.round AND r.status IN ('invited', 'accepted') AND r.due_at < ?) AS late,
   (s.submitter_id = ? OR EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?)) AS mine,
   COALESCE((SELECT MAX(created_at) FROM events e WHERE e.submission_id = s.id), s.updated_at) AS moved,
-  (SELECT given_name || ' ' || family_name FROM users u WHERE u.id = s.staff_id) AS staff, ${HANDLER} AS handler, (SELECT given_name || ' ' || family_name FROM users u WHERE u.id = s.editor_id) AS editor, (SELECT 'Vol. ' || volume || ' No. ' || number FROM issues i WHERE i.id = s.issue_id) AS issue
+  (SELECT given_name || ' ' || family_name FROM users u WHERE u.id = s.staff_id) AS staff, ${HANDLER} AS handler, (SELECT given_name || ' ' || family_name FROM users u WHERE u.id = s.editor_id) AS editor, (SELECT 'Vol. ' || volume || ' No. ' || number FROM issues i WHERE i.id = s.issue_id) AS issue, (SELECT COUNT(*) FROM guest_editors g WHERE g.issue_id = s.special_id) AS guests
   FROM submissions s WHERE ${status ? 's.status = ?' : "s.status NOT IN ('published', 'declined', 'withdrawn') AND ? IS NULL"} ${own ? `AND ${HANDLER} = ?` : ''} ORDER BY s.updated_at DESC LIMIT ${MOST}`, now(), me(c).id, me(c).email, status, ...(own ? [me(c).id] : []))
 /** Whether the page shows only the submissions this person handles. */
 export const ownOnly = (c: C) => c.req.query('mine') === '1'

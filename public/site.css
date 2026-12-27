@@ -198,6 +198,9 @@ fieldset { min-width: 0; margin: 0; padding: 1rem 1.1rem 1.1rem; border: 1px sol
 .edition .button { width: 100%; }
 .cover { --river: #fff; direction: ltr; display: flex; flex-direction: column; width: 10.5rem; min-height: 14.5rem; padding: 1rem .9rem .9rem 1.5rem; text-align: left; color: #000; background: linear-gradient(90deg, #000 .55rem, transparent .55rem), #00c3f2; border-radius: 4px 8px 8px 4px; box-shadow: 0 12px 24px rgb(0 40 55 / 28%); }
 .cover .mono { font-size: .62rem; font-weight: 600; } .cover strong { margin: .3rem 0 auto; font: 700 1.55rem/1 var(--display); } .cover small { padding-top: .7rem; font-size: .66rem; line-height: 1.35; font-weight: 700; } .cover .mark { width: 3.1rem; height: 4rem; margin-top: .6rem; }
+.cover-image { display: block; width: 10.5rem; max-width: 100%; height: auto; max-height: 18rem; object-fit: contain; border-radius: 3px; box-shadow: 0 10px 24px rgb(0 0 0 / 22%); } .cover-image.small { width: 5rem; max-height: 8rem; box-shadow: none; }
+.with-cover { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: flex-start; } .with-cover > div { flex: 1 1 16rem; min-width: 0; } .issue-top { margin-bottom: 1.75rem; }
+.cover-form { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 1.5rem; align-items: start; } @media (max-width: 40rem) { .cover-form { grid-template-columns: minmax(0, 1fr); } }
 .totals { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); margin: -2rem 1.8rem 0; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--ink); border-radius: 12px; box-shadow: var(--shadow); }
 .totals div, .tiles div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 1.1rem 1.5rem; }
 .totals div + div { border-inline-start: 1px solid var(--line); }

@@ -34,6 +34,7 @@ interface Place { name: string; where: string; link: string; words?: string }
 const places = (c: C): Place[] => [
   ...screens(c).map((x) => ({ name: x.name, where: 'Screen', link: x.link })),
   { name: 'Board', where: 'Screen', link: '/editor/stages', words: 'stages kanban drag' }, { name: 'New announcement', where: 'Screen', link: '/editor/announcements/new', words: 'news' }, { name: 'New letter', where: 'Screen', link: '/editor/letters/new' },
+  { name: 'Issue covers', where: 'Screen', link: '/editor/issues', words: 'picture image' }, { name: 'Publish on a date', where: 'Screen', link: '/editor/issues', words: 'schedule scheduled planned time' }, { name: 'Special issues, guest editors and calls for papers', where: 'Screen', link: '/editor/issues' },
   { name: 'Practice journal', where: 'Screen', link: '/editor/practice', words: 'sample demo training' }, { name: 'Your profile and summary emails', where: 'Screen', link: '/profile', words: 'digest daily weekly password' }, { name: 'Two-step sign-in', where: 'Screen', link: '/profile/two-step', words: 'security code phone' },
   ...(me(c).is_admin ? [
     { name: 'Setup guide', where: 'Screen', link: '/editor/health/guide', words: 'start launch checklist' },

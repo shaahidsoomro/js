@@ -1,4 +1,4 @@
-import type { Env, FileRow } from '../types'
+import type { Env, FileRow, Issue } from '../types'
 import { exportData } from './data'
 import { all, inDays, now, run } from './db'
 import { accessToken, type Mailbox, mailbox } from './gmail'
@@ -58,6 +58,14 @@ async function copy(env: Env, token: string, parent: string, f: FileRow) {
 
 const report = (env: Env, e: unknown) => run(env.DB, 'UPDATE mailbox SET backup_error = ? WHERE id = 1', e instanceof Error ? e.message.slice(0, 300) : '')
 
+async function copyCover(env: Env, token: string, parent: string, i: Issue) {
+  const content = await env.FILES.get(i.cover_key!, 'stream')
+  if (!content) throw new Error(`The cover of issue ${i.id} is missing from the site and has no copy.`)
+  const id = await upload(token, { name: `issue-${i.id} cover ${i.cover_key!.split('/').pop()}`, parents: [parent], appProperties: { key: i.cover_key } }, 'application/octet-stream', i.cover_size!, content.pipeThrough(new FixedLengthStream(i.cover_size!)))
+  // The picture may have been replaced in the meantime
+  if (!(await run(env.DB, 'UPDATE issues SET cover_copy = ?, cover_copy_at = ? WHERE id = ? AND cover_key = ?', id, now(), i.id, i.cover_key!))) await drive(token, `${DRIVE}/${id}`, { method: 'DELETE' })
+}
+
 /** Copy files that have no copy yet, a few at a time. */
 export async function backup(env: Env) {
   const box = await ready(env)
@@ -65,13 +73,15 @@ export async function backup(env: Env) {
   // Claiming a file moves its next attempt forward, so two visits do not both copy it
   const due = await all<FileRow>(env.DB, `UPDATE files SET backup_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 minutes')
     WHERE id IN (SELECT id FROM files WHERE backup_id = '' AND backup_at <= ? ORDER BY backup_at, id LIMIT 3) RETURNING *`, now())
-  if (!due.length) return
+  const covers = await all<Issue>(env.DB, `UPDATE issues SET cover_copy_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 minutes')
+    WHERE id IN (SELECT id FROM issues WHERE cover_key <> '' AND cover_copy = '' AND cover_copy_at <= ? LIMIT 1) RETURNING *`, now())
+  if (!due.length && !covers.length) return
   let problem: unknown = null
   try {
     const token = await accessToken(env, box)
     const parent = await folder(env, token, box)
-    for (const f of due) {
-      try { await copy(env, token, parent, f) } catch (e) {
+    for (const work of [...due.map((f) => () => copy(env, token, parent, f)), ...covers.map((i) => () => copyCover(env, token, parent, i))]) {
+      try { await work() } catch (e) {
         problem ??= e
         // The folder was deleted in Drive, so the next attempt makes a new one
         if ((e as { status?: number }).status === 404) { await run(env.DB, "UPDATE mailbox SET backup_folder = '' WHERE id = 1"); break }
@@ -80,7 +90,7 @@ export async function backup(env: Env) {
   } catch (e) { problem = e }
   if (problem) console.error(problem)
   // An error stays visible until every file has its copy again
-  if (problem || !(await env.DB.prepare("SELECT 1 FROM files WHERE backup_id = '' LIMIT 1").first())) await report(env, problem)
+  if (problem || !(await env.DB.prepare("SELECT 1 FROM files WHERE backup_id = '' UNION ALL SELECT 1 FROM issues WHERE cover_key <> '' AND cover_copy = '' LIMIT 1").first())) await report(env, problem)
 }
 
 /** Once a day: a copy of the database. Older ones are deleted after 30 days. */
@@ -124,6 +134,7 @@ export async function checkBackup(env: Env) {
     } while (page)
     // Google may list a new file late, so recent copies are left alone
     await run(env.DB, "UPDATE files SET backup_id = '', backup_at = '' WHERE backup_id <> '' AND backup_at < ? AND backup_id NOT IN (SELECT value FROM json_each(?))", new Date(Date.now() - 3_600_000).toISOString(), JSON.stringify(found))
+    await run(env.DB, "UPDATE issues SET cover_copy = '', cover_copy_at = '' WHERE cover_copy <> '' AND cover_copy_at < ? AND cover_copy NOT IN (SELECT value FROM json_each(?))", new Date(Date.now() - 3_600_000).toISOString(), JSON.stringify(found))
   } catch (e) {
     if ((e as { status?: number }).status === 404) await run(env.DB, "UPDATE mailbox SET backup_folder = '' WHERE id = 1")
     await report(env, e)

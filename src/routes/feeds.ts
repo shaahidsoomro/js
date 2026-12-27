@@ -17,7 +17,7 @@ feeds.get('/sitemap.xml', async (c) => {
     all<{ id: number; updated_at: string }>(c.env.DB, "SELECT id, updated_at FROM submissions WHERE status = 'published' ORDER BY id DESC LIMIT 40000"),
     all<{ id: number }>(c.env.DB, 'SELECT id FROM issues WHERE published_at IS NOT NULL'), all<{ id: number }>(c.env.DB, 'SELECT id FROM announcements LIMIT 5000'),
   ])
-  const urls = ['/', '/issues', '/board', '/announcements', ...c.get('pages').map((p) => `/p/${p.slug}`), ...issues.map((i) => `/issues/${i.id}`), ...news.map((n) => `/announcements/${n.id}`)].map((p) => `<url><loc>${xml(base + p)}</loc></url>`)
+  const urls = ['/', '/issues', '/board', '/announcements', '/calls', ...c.get('pages').map((p) => `/p/${p.slug}`), ...issues.map((i) => `/issues/${i.id}`), ...news.map((n) => `/announcements/${n.id}`)].map((p) => `<url><loc>${xml(base + p)}</loc></url>`)
   return send(c, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}${items.map((a) => `<url><loc>${xml(base)}/article/${a.id}</loc><lastmod>${a.updated_at.slice(0, 10)}</lastmod></url>`).join('')}</urlset>`)
 })
 

@@ -19,6 +19,7 @@ export async function daily(env: Env) {
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now()),
     db.prepare('DELETE FROM tokens WHERE expires_at < ?').bind(now()),
     db.prepare('DELETE FROM outbox WHERE sent_at < ?').bind(inDays(-30)),
+    db.prepare('DELETE FROM subscribers WHERE confirmed_at IS NULL AND asked_at < ?').bind(inDays(-7)),
   ])
   // Accounts that programs or typing mistakes left behind: made by the person themselves and never confirmed
   await db.prepare(`DELETE FROM users WHERE verified_at IS NULL AND created_at < ? AND (password_hash IS NOT NULL OR google_sub IS NOT NULL) AND is_admin = 0 AND is_editor = 0 AND is_copyeditor = 0

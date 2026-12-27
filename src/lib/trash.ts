@@ -1,6 +1,7 @@
-import { type C, type Env, type FileRow, type Submission, UserError } from '../types'
+import { type C, type Env, type FileRow, type Issue, type Submission, UserError } from '../types'
 import { me } from './auth'
 import { dropCopies } from './backup'
+import { dropCover } from './covers'
 import { all, inDays, now, one, run } from './db'
 import { insertRows, newUndo, undoable } from './undo'
 
@@ -10,7 +11,7 @@ const TABLES = { announcement: 'announcements', letter: 'letters', issue: 'issue
 export type TrashKind = keyof typeof TABLES
 export interface TrashItem { id: number; kind: TrashKind; item: number; name: string; data: string; deleted_at: string; by: string | null }
 /** What belongs to a submission. A table comes after those it points to. */
-const PARTS = ['authors', 'files', 'reviews', 'decisions', 'events', 'stage_notes', 'payments', 'lookups'] as const
+const PARTS = ['authors', 'files', 'reviews', 'decisions', 'events', 'stage_notes', 'payments', 'lookups', 'advice'] as const
 
 /** Move one thing to the trash. Returns the key that undoes it. */
 export async function discard(c: C, kind: TrashKind, id: number, label: string) {
@@ -20,6 +21,7 @@ export async function discard(c: C, kind: TrashKind, id: number, label: string) 
   if (!row) throw new UserError('This was deleted already.', 404)
   const parts: Record<string, Row[]> = {}
   if (kind === 'submission') (await db.batch<Row>(PARTS.map((t) => db.prepare(`SELECT * FROM ${t} WHERE submission_id = ?`).bind(id)))).forEach((r, i) => { parts[PARTS[i]!] = r.results })
+  if (kind === 'issue') parts.guest_editors = await all<Row>(db, 'SELECT * FROM guest_editors WHERE issue_id = ?', id)
   const undo = newUndo()
   const saved = (await one<{ id: number }>(db, 'INSERT INTO trash (kind, item, name, data, user_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id', kind, id, label.slice(0, 400), JSON.stringify({ row, parts }), me(c).id, now()))!
   try {
@@ -52,11 +54,11 @@ export async function restoreItem(db: D1Database, id: number) {
     await free('reviews', parts.reviews ?? [])
     for (const r of [...(parts.reviews ?? []), ...(parts.payments ?? [])]) if (files.has(r.file_id)) r.file_id = files.get(r.file_id)!
     // Nothing points to these, so they take new numbers
-    for (const t of ['authors', 'decisions', 'events', 'stage_notes']) for (const r of parts[t] ?? []) delete r.id
+    for (const t of ['authors', 'decisions', 'events', 'stage_notes', 'advice']) for (const r of parts[t] ?? []) delete r.id
     for (const rows of Object.values(parts)) for (const r of rows) r.submission_id = row.id!
   }
   try {
-    await db.batch([...insertRows(db, TABLES[x.kind], [row]), ...PARTS.flatMap((t) => insertRows(db, t, parts[t] ?? [])), db.prepare('DELETE FROM trash WHERE id = ?').bind(id)])
+    await db.batch([...insertRows(db, TABLES[x.kind], [row]), ...PARTS.flatMap((t) => insertRows(db, t, parts[t] ?? [])), ...insertRows(db, 'guest_editors', (parts.guest_editors ?? []).map((g) => ({ ...g, issue_id: row.id }))), db.prepare('DELETE FROM trash WHERE id = ?').bind(id)])
   } catch (e) {
     if (/constraint failed/i.test(String(e))) throw new UserError('This cannot be restored, because something it belongs to no longer exists.', 409)
     throw e
@@ -68,7 +70,9 @@ export async function restoreItem(db: D1Database, id: number) {
 export async function purge(env: Env, id?: number) {
   const items = await all<TrashItem>(env.DB, `SELECT * FROM trash WHERE ${id ? 'id = ?' : 'deleted_at < ?'} LIMIT 5`, id ?? inDays(-TRASH_DAYS))
   for (const x of items) {
-    const files = ((JSON.parse(x.data) as { parts?: { files?: FileRow[] } }).parts?.files ?? [])
+    const { row, parts } = JSON.parse(x.data) as { row?: Partial<Issue>; parts?: { files?: FileRow[] } }
+    const files = parts?.files ?? []
+    if (x.kind === 'issue' && row) await dropCover(env, row)
     await Promise.all(files.map((f) => env.FILES.delete(f.r2_key)))
     await dropCopies(env, files.map((f) => f.backup_id).filter(Boolean))
     await run(env.DB, 'DELETE FROM trash WHERE id = ?', x.id)

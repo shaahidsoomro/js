@@ -4,7 +4,7 @@ import { all, inDays, logEvent, now, one, run } from './db'
 
 type Value = string | number | null
 type Values = Record<string, Value>
-type Table = 'submissions' | 'reviews' | 'decisions' | 'payments' | 'pages' | 'announcements' | 'letters' | 'issues' | 'settings' | 'sections' | 'users' | 'board' | 'drafts' | 'files'
+type Table = 'submissions' | 'reviews' | 'decisions' | 'payments' | 'pages' | 'announcements' | 'letters' | 'issues' | 'settings' | 'sections' | 'users' | 'board' | 'drafts' | 'files' | 'guest_editors'
 /**
  * One step back. `where` finds the rows and also says how they must still look, so that a later change by
  * someone else is never overwritten: every `set`, `check` and `remove` has to find its row.

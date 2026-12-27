@@ -94,7 +94,7 @@ describe('from submission to publication', () => {
     await visitor.get(`/issues/${issue}`, 404)
     expect(await visitor.get('/search?q=kinship')).toContain('No articles match')
     await chief.post(`/editor/issues/${issue}/publish`)
-    await chief.post(`/editor/issues/${issue}/publish`, {}, 400)
+    await chief.post(`/editor/issues/${issue}/publish`, {}, 409)
   })
   it('shows the article to readers, search, harvesters and citation tools', async () => {
     const v = new Client()

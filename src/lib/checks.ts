@@ -18,8 +18,8 @@ const facts = (db: D1Database) => one<Facts>(db, `SELECT
   (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled = 0) AS admins, (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled = 0 AND totp_on = 0) AS open_admins,
   (SELECT COUNT(*) FROM users WHERE is_editor = 1 AND disabled = 0) AS editors, (SELECT COUNT(*) FROM users WHERE is_reviewer = 1 AND disabled = 0) AS reviewers, (SELECT COUNT(*) FROM users WHERE is_copyeditor = 1 AND disabled = 0) AS copyeditors,
   (SELECT COUNT(*) FROM board) AS board, (SELECT MAX(name) FROM d1_migrations) AS migration, (SELECT COUNT(*) FROM pages WHERE slug = 'archiving' AND published = 1) AS archiving,
-  (SELECT COUNT(*) FROM files) AS files, (SELECT COUNT(*) FROM files WHERE backup_id <> '') AS copied, (SELECT COALESCE(SUM(size), 0) FROM files) AS bytes,
-  (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND digest = '') AS waiting, (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND attempts >= 6) AS stuck, (SELECT MIN(created_at) FROM outbox WHERE sent_at IS NULL AND digest = '') AS oldest,
+  (SELECT COUNT(*) FROM files) + (SELECT COUNT(*) FROM issues WHERE cover_key <> '') AS files, (SELECT COUNT(*) FROM files WHERE backup_id <> '') + (SELECT COUNT(*) FROM issues WHERE cover_copy <> '') AS copied, (SELECT COALESCE(SUM(size), 0) FROM files) + (SELECT COALESCE(SUM(cover_size), 0) FROM issues) AS bytes,
+  (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND digest = '') AS waiting, (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND attempts >= 6) AS stuck, (SELECT MIN(created_at) FROM outbox WHERE sent_at IS NULL AND digest = '' AND template <> 'alert') AS oldest,
   (SELECT COUNT(*) FROM doi_deposits WHERE status = 'failed') AS doi_failed, (SELECT COUNT(*) FROM doi_deposits WHERE status = 'queued') AS doi_waiting, (SELECT COUNT(*) FROM submissions WHERE status = 'published' AND doi = '') AS no_doi,
   (SELECT COUNT(*) FROM reviews WHERE status IN ('invited', 'accepted') AND due_at < ?) AS overdue`, now())
 
