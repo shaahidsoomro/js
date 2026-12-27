@@ -108,4 +108,16 @@ describe('indexing', () => {
     expect(page).toContain('Missing: DOI')
     await author.get('/editor/indexing', 403)
   })
+
+  it('shows logos on the homepage only for services that accepted the journal', async () => {
+    const set = (key: string, value: string) => env.DB.prepare('UPDATE settings SET value = ? WHERE key = ?').bind(value, key).run()
+    const planned = await new Client().get('/')
+    expect(planned).toMatch(/id="indexing"[^]*do not index the journal yet[^]*DOAJ[^]*Scopus/)
+    expect(planned).not.toContain('/indexes.svg#')
+    await set('indexing', 'Scopus | https://www.scopus.com/sourceid/1')
+    const page = await new Client().get('/')
+    expect(page).toContain('/indexes.svg#scopus')
+    expect(page.match(/>Scopus</g)).toHaveLength(1)
+    await set('indexing', '')
+  })
 })

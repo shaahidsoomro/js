@@ -3,6 +3,7 @@
  * To change a wording, edit the right-hand side. test/language.test.ts reports missing phrases.
  */
 export const UR: Record<string, string> = {
+  Indexing: 'اشاریہ سازی', 'In preparation. These services do not index the journal yet:': 'تیاری جاری ہے۔ یہ خدمات ابھی جریدے کو اشاریہ بند نہیں کرتیں:',
   // Steps, help, summaries and the practice journal
   'The article': 'مضمون', Authors: 'مصنفین', 'References and declarations': 'حوالہ جات اور اقرار نامے', 'File and sending': 'فائل اور ارسال', 'Step {n} of {total}: {name}': 'مرحلہ {n} از {total}: {name}', 'Save and go on': 'محفوظ کر کے آگے بڑھیں', Back: 'واپس', 'Finish later': 'بعد میں مکمل کریں',
   'Unfinished submission': 'نامکمل مسودہ', 'No title yet': 'ابھی عنوان نہیں', 'Saved on': 'محفوظ کرنے کی تاریخ:', 'Go on writing': 'لکھنا جاری رکھیں', 'Your draft is saved. You can go on whenever you like.': 'آپ کا خاکہ محفوظ ہے۔ آپ جب چاہیں کام جاری رکھ سکتے ہیں۔',
@@ -36,7 +37,7 @@ export const UR: Record<string, string> = {
   'Search articles': 'مضامین میں تلاش', 'Title, author, keyword or DOI': 'عنوان، مصنف، کلیدی لفظ یا DOI', 'View all issues': 'تمام شمارے دیکھیں', 'About the journal': 'جریدے کے بارے میں',
   'First issue': 'پہلا شمارہ', 'e-ISSN': 'e-ISSN', Published: 'شائع شدہ', 'Table of contents': 'فہرستِ مضامین', 'In preparation': 'زیرِ تیاری',
   'Articles will appear here when the first issue is published.': 'پہلا شمارہ شائع ہونے پر مضامین یہاں نظر آئیں گے۔',
-  'Indexed and archived in': 'اشاریہ سازی اور محفوظ کاری', 'In this issue': 'اس شمارے میں', 'Filter by section': 'حصے کے لحاظ سے چھانٹیں', 'All sections': 'تمام حصے',
+  'In this issue': 'اس شمارے میں', 'Filter by section': 'حصے کے لحاظ سے چھانٹیں', 'All sections': 'تمام حصے',
   'View all': 'سب دیکھیں', 'There are no announcements yet.': 'ابھی کوئی اعلان نہیں ہے۔', 'Journal information': 'جریدے کی معلومات', 'Journal details': 'جریدے کے کوائف',
   Publisher: 'ناشر', Frequency: 'وقفۂ اشاعت', Licence: 'اجازت نامہ', Metadata: 'میٹا ڈیٹا', 'Publication fee': 'اشاعتی فیس',
   'Two issues per year': 'سال میں دو شمارے', 'Two issues per year (June and December)': 'سال میں دو شمارے (جون اور دسمبر)',

@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { Indexing } from '../views/indexes'
 import type { FC } from 'hono/jsx'
 import { type App, type Article, type C, type FileRow, type Issue, type Notice, type PageLink, UserError } from '../types'
 import { bibtex, cite, firstPage, lastPage, ris, STYLES, type Style } from '../lib/cite'
@@ -68,7 +69,6 @@ publicRoutes.get('/', async (c) => {
       {hasTotals && <dl class="totals">
         {([['Published articles', totals.articles], ['Published issues', totals.issues], ['Published authors', totals.authors], ['Author countries', totals.countries]] as const).map(([k, v]) => <div><dt>{t(k)}</dt><dd>{number(v)}</dd></div>)}
       </dl>}
-      {indexing.length > 0 && <section class="indexing"><h2>{t('Indexed and archived in')}</h2><ul class="bare row">{indexing.map((i) => <li>{i.url ? <a href={i.url}>{i.label}</a> : <span>{i.label}</span>}</li>)}</ul></section>}
 
       <div class="columns space">
         <div>
@@ -93,6 +93,7 @@ publicRoutes.get('/', async (c) => {
             {authorLinks.map((l) => <li>{l.url ? <a href={l.url}>{l.label}</a> : l.label}</li>)}
             <li><a href="/register">{t('Create an account')}</a></li>
           </ul></section>}
+          <Indexing accepted={indexing} planned={s.indexing_planned ?? ''} />
           {metrics.read.length > 0 && <section class="block"><h2>{t('Most read in 30 days')}</h2><ol class="ranked">
             {metrics.read.map((r) => <li><a href={`/article/${r.id}`} dir="auto">{r.title}</a><small>{number(r.views)} {t('views')} · {number(r.downloads)} {t('downloads')}</small></li>)}
           </ol></section>}

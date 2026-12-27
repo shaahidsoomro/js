@@ -83,7 +83,7 @@ ul.warning { padding-inline-start: 2.2rem; } .warning li + li { margin-top: .3re
 
 /* Urdu: Nastaliq letters stand much taller than Latin ones */
 :lang(ur) { line-height: 2.15; letter-spacing: 0 !important; }
-:lang(ur) :is(h1, h2, h3, h4, .edition h2, .title-alt, .steps li, .button, .bar a, .bar .link, .nav a, .tag, .status, .labels li, .switch button, .block > h2, .indexing h2, dt, summary):not(:lang(en)), :is(h1, h2, h3, p, a):lang(ur) { line-height: 2.05; }
+:lang(ur) :is(h1, h2, h3, h4, .edition h2, .title-alt, .steps li, .button, .bar a, .bar .link, .nav a, .tag, .status, .labels li, .switch button, .block > h2, dt, summary):not(:lang(en)), :is(h1, h2, h3, p, a):lang(ur) { line-height: 2.05; }
 :lang(ur) h1:not(:lang(en)), h1:lang(ur) { font-size: 1.85rem; } :lang(ur) h2:not(:lang(en)) { font-size: 1.45rem; } :lang(ur) .block > h2:not(:lang(en)) { font-size: 1rem; }
 :lang(ur) :is(input, select, textarea) { line-height: 1.9; } :lang(en) { line-height: 1.6; } :is(h1, h2):lang(en) { line-height: 1.1; } h3:lang(en), h1[dir=auto]:lang(en), .card h2:lang(en), .entries h2:lang(en) { line-height: 1.35; }
 [dir=rtl] .prose { max-width: none; }
@@ -202,9 +202,6 @@ fieldset { min-width: 0; margin: 0; padding: 1rem 1.1rem 1.1rem; border: 1px sol
 .totals div, .tiles div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 1.1rem 1.5rem; }
 .totals div + div { border-inline-start: 1px solid var(--line); }
 .totals dt, .tiles dt { font-size: .9rem; color: var(--muted); } .totals dd, .tiles dd { margin: 0; font: 700 2.7rem/1.1 var(--display); }
-.indexing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; margin-top: 1.75rem; padding: 1rem 1.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
-.indexing h2 { font: 600 .95rem var(--sans); color: var(--muted); }
-.indexing li > * { display: block; padding: .35rem .9rem; font-size: .9rem; font-weight: 600; color: var(--ink); text-decoration: none; background: var(--inset); border-radius: 8px; }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-bottom: 1rem; }
 .pill { padding: .25rem .9rem; font-weight: 600; color: var(--brand-text); text-decoration: none; background: var(--brand-soft); border-radius: 99px; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; }
@@ -328,3 +325,6 @@ progress::-webkit-progress-bar { background: var(--inset); } progress::-webkit-p
 .move { margin-top: .5rem; font-size: .88rem; } .move summary { font-weight: 600; color: var(--brand-text); } .move form { display: grid; gap: .4rem; margin-top: .5rem; }
 @media (max-width: 40rem) { .pick { grid-template-columns: 1fr; } .lights .row { justify-content: flex-start; } }
 .scroll { position: relative; }
+.indexes li { display: flex; align-items: center; gap: .75rem; }
+.index-logo { display: grid; flex: none; place-items: center; width: 2.5rem; height: 2.5rem; font-weight: 700; color: #000; background: #fff; border: 1px solid var(--line); border-radius: 8px; } .index-logo svg { width: 1.6rem; height: 1.6rem; }
+.block .planned { padding-bottom: 0; color: var(--muted); }

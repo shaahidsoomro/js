@@ -124,6 +124,7 @@ An accepted article passes through copyediting, the author's check, typesetting,
 
 ## Indexing and checks
 
+- **Homepage panel:** *Settings > Indexed and archived in* lists services that have accepted the journal, with a logo where `public/indexes.svg` has one. *Indexing in preparation* lists the others by name only, as not yet indexed. DOAJ and others do not allow their logo before acceptance
 - **Editorial office > Indexing** shows how ready the journal is for Google Scholar, DOAJ, HEC category Y and Scopus. The rules are in `src/lib/readiness.ts`, with their sources and the date they were read; update both when the indexes change them
 - **DOAJ:** the same page makes the XML file that DOAJ accepts for upload. It needs an ISSN
 - **JATS:** every published article offers its record as JATS XML 1.1 (details, declarations, notices and references, not the full text)
