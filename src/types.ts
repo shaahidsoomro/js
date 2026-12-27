@@ -36,7 +36,7 @@ export interface Submission {
 }
 export interface Author { id: number; submission_id: number; given_name: string; family_name: string; email: string; affiliation: string; country: string; orcid: string }
 export interface Issue { id: number; volume: number; number: number; year: number; title: string; description: string; published_at: string | null }
-export interface FileRow { id: number; submission_id: number; kind: 'manuscript' | 'review' | 'copyedit' | 'galley' | 'receipt'; round: number; r2_key: string; name: string; mime: string; size: number; created_at: string }
+export interface FileRow { id: number; submission_id: number; kind: 'manuscript' | 'review' | 'copyedit' | 'galley' | 'receipt'; round: number; r2_key: string; name: string; mime: string; size: number; created_at: string; backup_id: string; backup_at: string }
 export interface Review {
   id: number; submission_id: number; reviewer_id: number; round: number; status: 'invited' | 'accepted' | 'declined' | 'completed' | 'cancelled'
   due_at: string; recommendation: string | null; comments_author: string; comments_editor: string; file_id: number | null; completed_at: string | null

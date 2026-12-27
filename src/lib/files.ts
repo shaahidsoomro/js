@@ -1,4 +1,5 @@
 import { type C, type FileRow, UserError } from '../types'
+import { restore } from './backup'
 import { now } from './db'
 import { t } from './i18n'
 
@@ -35,7 +36,7 @@ export async function sendFile(c: C, file: FileRow, options: { anonymous?: boole
   // A key is never written twice, so it also identifies the content
   const etag = `"${file.r2_key.split('/').pop()}"`
   const fresh = options.inline !== undefined && (c.req.header('if-none-match') ?? '').split(',').some((x) => x.trim().replace(/^W\//, '') === etag)
-  const body = fresh ? null : await c.env.FILES.get(file.r2_key, 'arrayBuffer')
+  const body = fresh ? null : (await c.env.FILES.get(file.r2_key, 'arrayBuffer')) ?? (await restore(c.env, file))
   if (!fresh && !body) throw new UserError('This file is missing.', 404)
   const extension = file.name.split('.').pop()
   const name = options.inline ?? (options.anonymous ? `manuscript-${file.submission_id}-round-${file.round}.${extension}` : file.name)

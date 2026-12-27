@@ -11,6 +11,7 @@ export { origin } from '../lib/access'
 
 const NOTICES: Record<string, string> = {
   mailbox: 'The mailbox is connected. Waiting email is sent within a few minutes.', testmail: 'The test email is on its way. If it does not arrive within a few minutes, see Email below.',
+  backup: 'The backup is on. Files are copied a few at a time.', backingup: 'The backup has started. Reload this page in a moment to see the result.',
   example: 'An example is on its way to your address.',
   saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
   accepted: 'Thank you for agreeing to review. The manuscript is available below.', declined: 'Thank you for letting us know.', reviewed: 'Thank you. Your review has been sent to the editor.',

@@ -40,6 +40,15 @@ You need Node.js 22 or later, a Cloudflare account and a Google Workspace mailbo
 
 The site can only send, and only from that mailbox. The permission is stored encrypted. `MAIL_FROM` in `wrangler.jsonc` is the sender; if it is an alias, the mailbox must have it under Gmail's *Send mail as*. Changing the mailbox's password cancels the connection, so connect again afterwards. Until a mailbox is connected, messages wait in the queue, and administrators can give people password links under **People**.
 
+### Backup of uploaded files
+
+1. In the same Google Cloud project, enable the **Google Drive API**, and add the `drive.file` scope
+2. In **Editorial office > Settings > File storage**, choose *Turn on backup* and allow both permissions
+
+Every upload is then copied to a private folder in the Drive of that mailbox, within minutes. The site can see only the files it puts there. Once a day it looks for copies that have disappeared and makes them again. A file that is lost from the site is put back from its copy when someone opens it. Do not share the folder: it holds unpublished manuscripts, reviewers' files and names of authors.
+
+The backup holds files, not the database (submissions, reviews, accounts). Cloudflare can take the database back to any moment of the last 7 days on the free plan: `npx wrangler d1 time-travel restore jihss --timestamp=...`.
+
 ## Before launch
 
 - Apply for an ISSN

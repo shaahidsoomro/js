@@ -4,9 +4,11 @@ import { LOGO } from './logo'
 
 /** Permission to send, and to learn which mailbox agreed. It cannot read any mail. */
 const SCOPE = 'openid email https://www.googleapis.com/auth/gmail.send'
+/** Permission for files this site creates in Drive. It cannot see any other file. */
+const DRIVE = 'https://www.googleapis.com/auth/drive.file'
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 
-export interface Mailbox { address: string; token: string; connected_at: string; last_error: string }
+export interface Mailbox { address: string; token: string; connected_at: string; last_error: string; backup: number; backup_folder: string; backup_error: string }
 export const mailbox = (env: Env) => one<Mailbox>(env.DB, 'SELECT * FROM mailbox WHERE id = 1')
 /** Google refused the mailbox itself or its limit is reached, so no message can go out now. */
 export class MailboxError extends Error {}
@@ -26,8 +28,8 @@ async function open(env: Env, value: string) {
   }
 }
 
-export const consentUrl = (env: Env, back: string, state: string) => `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
-  client_id: env.GOOGLE_CLIENT_ID!, redirect_uri: back, response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent',
+export const consentUrl = (env: Env, back: string, state: string, backup: boolean) => `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
+  client_id: env.GOOGLE_CLIENT_ID!, redirect_uri: back, response_type: 'code', scope: backup ? `${SCOPE} ${DRIVE}` : SCOPE, access_type: 'offline', prompt: 'consent',
   state, login_hint: env.MAIL_FROM, hd: env.MAIL_FROM.split('@')[1] ?? '',
 })}`
 
@@ -36,7 +38,7 @@ const tokens = (env: Env, body: Record<string, string>) => fetch('https://oauth2
 })
 
 /** Finish connecting: exchange Google's code for a lasting permission and store it. */
-export async function connect(env: Env, code: string, back: string) {
+export async function connect(env: Env, code: string, back: string, wantsBackup: boolean) {
   const response = await tokens(env, { grant_type: 'authorization_code', code, redirect_uri: back })
   const answer = await response.json<{ refresh_token?: string; id_token?: string; scope?: string; error?: string }>().catch(() => ({ error: `error ${response.status}` }) as never)
   if (!response.ok) throw new UserError(`Google refused the connection (${answer.error ?? response.status}). Please check the client ID and secret, and try again.`)
@@ -45,8 +47,17 @@ export async function connect(env: Env, code: string, back: string) {
   const domain = env.MAIL_FROM.split('@')[1]
   if (!answer.refresh_token || !answer.scope?.split(' ').includes('https://www.googleapis.com/auth/gmail.send')) throw new UserError('Google did not give permission to send email. Please try again and tick that permission.')
   if (email.split('@')[1]?.toLowerCase() !== domain) throw new UserError(`Please sign in with a mailbox that ends in @${domain}.`)
-  await run(env.DB, `INSERT INTO mailbox (id, address, token, connected_at) VALUES (1, ?, ?, ?)
-    ON CONFLICT (id) DO UPDATE SET address = excluded.address, token = excluded.token, connected_at = excluded.connected_at, last_error = ''`, email.toLowerCase(), await seal(env, answer.refresh_token), now())
+  const backup = answer.scope.split(' ').includes(DRIVE)
+  if (wantsBackup && !backup) throw new UserError('Google did not give permission to store files. Please try again and tick the Google Drive permission.')
+  const address = email.toLowerCase()
+  const same = (await mailbox(env))?.address === address
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO mailbox (id, address, token, connected_at, backup) VALUES (1, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET address = excluded.address, token = excluded.token, connected_at = excluded.connected_at, backup = excluded.backup, last_error = '', backup_error = ''`).bind(address, await seal(env, answer.refresh_token), now(), backup ? 1 : 0),
+    // The site cannot reach copies in another account's Drive, so they are made again
+    ...(same ? [] : [env.DB.prepare("UPDATE mailbox SET backup_folder = ''"), env.DB.prepare("UPDATE files SET backup_id = '', backup_at = ''")]),
+    ...(backup ? [env.DB.prepare("UPDATE pages SET body = replace(body, 'Google Workspace delivers its email.', 'Google Workspace delivers its email and stores backup copies of uploaded files.') WHERE slug = 'privacy'")] : []),
+  ])
 }
 
 /** Forget the mailbox, and tell Google to cancel the permission. */

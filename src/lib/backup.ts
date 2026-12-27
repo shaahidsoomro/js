@@ -1,0 +1,117 @@
+import type { Env, FileRow } from '../types'
+import { all, now, run } from './db'
+import { accessToken, type Mailbox, mailbox } from './gmail'
+
+const DRIVE = 'https://www.googleapis.com/drive/v3/files'
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files'
+
+/** A call to Google Drive. A refusal becomes an error that an administrator can act on. */
+async function drive(token: string, url: string, init: RequestInit = {}) {
+  const response = await fetch(url, { ...init, headers: { ...init.headers as Record<string, string>, authorization: `Bearer ${token}` } })
+  if (response.ok) return response
+  const answer = await response.json<{ error?: { message?: string; errors?: { reason?: string }[] } }>().catch(() => null)
+  const reason = answer?.error?.errors?.[0]?.reason ?? ''
+  if (reason === 'accessNotConfigured') throw new Error('The Google Drive API is off. Enable it in the Google Cloud project, wait a few minutes, then choose "Back up now".')
+  if (reason === 'storageQuotaExceeded') throw new Error('Google Drive is full. Make room in the mailbox\'s Drive, then choose "Back up now".')
+  throw Object.assign(new Error(`Google Drive: ${answer?.error?.message?.slice(0, 200) || response.status}`), { status: response.status })
+}
+const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8' }, body: JSON.stringify(body) })
+const ready = async (env: Env) => {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return null
+  const box = await mailbox(env)
+  return box?.backup ? box : null
+}
+
+async function folder(env: Env, token: string, box: Mailbox) {
+  if (box.backup_folder) return box.backup_folder
+  const name = (await env.DB.prepare("SELECT value FROM settings WHERE key = 'acronym'").first<string>('value')) || 'Journal'
+  const { id } = await (await drive(token, `${DRIVE}?fields=id`, json({ name: `${name} file backup`, mimeType: 'application/vnd.google-apps.folder', description: 'Copies of files uploaded to the journal website. Keep this folder private: it holds unpublished manuscripts and names of authors.' }))).json<{ id: string }>()
+  // Another visit may have made one at the same moment. The first one saved wins
+  await run(env.DB, "UPDATE mailbox SET backup_folder = ? WHERE id = 1 AND backup_folder = ''", id)
+  return (await mailbox(env))!.backup_folder
+}
+
+async function copy(env: Env, token: string, parent: string, f: FileRow) {
+  const content = await env.FILES.get(f.r2_key, 'stream')
+  if (!content) throw new Error(`File ${f.id} of submission ${f.submission_id} is missing from the site and has no copy.`)
+  const start = await drive(token, `${UPLOAD}?uploadType=resumable&fields=id,size`, {
+    method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': f.mime, 'x-upload-content-length': String(f.size) },
+    // The key lets the copy be matched to its place on the site even without the database
+    body: JSON.stringify({ name: `submission-${f.submission_id} round-${f.round} ${f.kind} ${f.id} ${f.name}`, parents: [parent], appProperties: { key: f.r2_key } }),
+  })
+  const place = start.headers.get('location')
+  if (!place?.startsWith('https://www.googleapis.com/')) throw new Error('Google Drive did not accept the upload.')
+  // Passed on as it is read, so a large file never fills the memory
+  const { id, size } = await (await drive(token, place, { method: 'PUT', body: content.pipeThrough(new FixedLengthStream(f.size)) })).json<{ id: string; size: string }>()
+  if (!id || Number(size) !== f.size) throw new Error(`The copy of file ${f.id} is incomplete. It will be made again.`)
+  await run(env.DB, 'UPDATE files SET backup_id = ?, backup_at = ? WHERE id = ?', id, now(), f.id)
+}
+
+const report = (env: Env, e: unknown) => run(env.DB, 'UPDATE mailbox SET backup_error = ? WHERE id = 1', e instanceof Error ? e.message.slice(0, 300) : '')
+
+/** Copy files that have no copy yet, a few at a time. */
+export async function backup(env: Env) {
+  const box = await ready(env)
+  if (!box) return
+  // Claiming a file moves its next attempt forward, so two visits do not both copy it
+  const due = await all<FileRow>(env.DB, `UPDATE files SET backup_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+30 minutes')
+    WHERE id IN (SELECT id FROM files WHERE backup_id = '' AND backup_at <= ? ORDER BY backup_at, id LIMIT 3) RETURNING *`, now())
+  if (!due.length) return
+  let problem: unknown = null
+  try {
+    const token = await accessToken(env, box)
+    const parent = await folder(env, token, box)
+    for (const f of due) {
+      try { await copy(env, token, parent, f) } catch (e) {
+        problem ??= e
+        // The folder was deleted in Drive, so the next attempt makes a new one
+        if ((e as { status?: number }).status === 404) { await run(env.DB, "UPDATE mailbox SET backup_folder = '' WHERE id = 1"); break }
+      }
+    }
+  } catch (e) { problem = e }
+  if (problem) console.error(problem)
+  // An error stays visible until every file has its copy again
+  if (problem || !(await env.DB.prepare("SELECT 1 FROM files WHERE backup_id = '' LIMIT 1").first())) await report(env, problem)
+}
+
+/** Once a day: files whose copy has disappeared from the Drive folder are copied again. */
+export async function checkBackup(env: Env) {
+  const box = await ready(env)
+  if (!box?.backup_folder) return
+  try {
+    const token = await accessToken(env, box)
+    const found: string[] = []
+    let page = ''
+    const { trashed } = await (await drive(token, `${DRIVE}/${box.backup_folder}?fields=trashed`)).json<{ trashed: boolean }>()
+    // A new folder is made, and everything is copied into it
+    if (trashed) await run(env.DB, "UPDATE mailbox SET backup_folder = '' WHERE id = 1")
+    else do {
+      const query = new URLSearchParams({ q: `'${box.backup_folder}' in parents and trashed = false`, fields: 'nextPageToken, files(id)', pageSize: '1000', ...(page && { pageToken: page }) })
+      const answer = await (await drive(token, `${DRIVE}?${query}`)).json<{ files: { id: string }[]; nextPageToken?: string }>()
+      found.push(...answer.files.map((f) => f.id))
+      page = answer.nextPageToken ?? ''
+    } while (page)
+    // Google may list a new file late, so recent copies are left alone
+    await run(env.DB, "UPDATE files SET backup_id = '', backup_at = '' WHERE backup_id <> '' AND backup_at < ? AND backup_id NOT IN (SELECT value FROM json_each(?))", new Date(Date.now() - 3_600_000).toISOString(), JSON.stringify(found))
+  } catch (e) {
+    if ((e as { status?: number }).status === 404) await run(env.DB, "UPDATE mailbox SET backup_folder = '' WHERE id = 1")
+    await report(env, e)
+  }
+}
+
+/** Fetch a file that the site has lost, and put it back. Null when there is no usable copy. */
+export async function restore(env: Env, f: FileRow): Promise<ArrayBuffer | null> {
+  if (!f.backup_id) return null
+  try {
+    const box = await ready(env)
+    if (!box) return null
+    const content = await (await drive(await accessToken(env, box), `${DRIVE}/${encodeURIComponent(f.backup_id)}?alt=media`)).arrayBuffer()
+    if (content.byteLength !== f.size) throw new Error(`The copy of file ${f.id} has the wrong size.`)
+    await env.FILES.put(f.r2_key, content).catch((e) => console.error(e))
+    return content
+  } catch (e) {
+    console.error(e)
+    await report(env, e)
+    return null
+  }
+}

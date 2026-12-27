@@ -47,6 +47,7 @@ editor.get('/editor', async (c) => {
   return c.html(<Office c={c} title="Editorial office">
     <div class="page-head"><h1>Submissions</h1></div>
     {(!box || box.last_error) && <p class="warning">{box ? `Email has stopped: ${box.last_error}` : 'Email is not set up yet, so nothing is being sent.'} {queue!.n} {queue!.n === 1 ? 'message is' : 'messages are'} waiting. An administrator can give people sign-in links under People.</p>}
+    {!!box?.backup_error && <p class="warning">The backup of uploaded files has a problem: {box.backup_error}</p>}
     <nav class="tabs" aria-label="Status"><a href="/editor" aria-current={status ? undefined : 'page'}>Active</a>{(Object.keys(STATUS) as Status[]).filter(n).map((s) => <a href={`/editor?status=${s}`} aria-current={status === s ? 'page' : undefined}>{STATUS[s][0]} ({n(s)})</a>)}</nav>
     <div class="panel">{rows.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Reviews</th><th scope="col">Updated</th></tr></thead><tbody>
       {rows.map((s) => <tr><td class="mono">{s.id}</td><th scope="row">{s.mine ? <>{s.title}<br /><small class="muted">You are an author, so another editor handles this.</small></> : <a href={`/editor/submissions/${s.id}`}>{s.title}</a>}</th><td><StatusTag status={s.status} />{s.status === 'accepted' && s.stage && <><br /><small class="muted">{STAGES[s.stage]}</small></>}</td>
@@ -458,16 +459,20 @@ editor.post('/editor/emails/:key', async (c) => {
 const mailReturn = (c: C) => `${origin(c)}/editor/settings/mail/return`
 editor.get('/editor/settings', async (c) => {
   const s: Settings = c.get('settings')
-  const [box, stored, sections, queue] = await Promise.all([mailbox(c.env), one<{ bytes: number }>(c.env.DB, 'SELECT COALESCE(SUM(size), 0) AS bytes FROM files'), all<{ id: number; title: string; description: string; position: number; open: number }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, 'SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL ORDER BY id DESC LIMIT 20')])
+  const [box, stored, sections, queue] = await Promise.all([mailbox(c.env), one<{ bytes: number; n: number; copied: number }>(c.env.DB, "SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS n, COUNT(NULLIF(backup_id, '')) AS copied FROM files"), all<{ id: number; title: string; description: string; position: number; open: number }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, 'SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL ORDER BY id DESC LIMIT 20')])
   return c.html(<Office c={c} title="Settings"><div class="page-head"><h1>Settings</h1></div>
     <section class="panel"><h2>Email</h2>{box?.last_error && <p class="warning">Sending has stopped: {box.last_error}</p>}{!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET
       ? <p class="muted">To send email from Google Workspace, first add the secrets GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare. In Google, the redirect address is <span class="mono" style="overflow-wrap:anywhere">{mailReturn(c)}</span></p>
       : box ? <><p>Sending as {c.env.MAIL_FROM} through the Google mailbox {box.address}, connected on {day(box.connected_at)}.</p><div class="card-actions"><form method="post" action="/editor/settings/mail/test"><button class="button">Send me a test email</button></form><a class="button quiet" href="/editor/settings/mail/connect">Connect again</a><form method="post" action="/editor/settings/mail/disconnect"><button class="button quiet">Disconnect</button></form></div></>
         : <><p>Sign in with the Workspace mailbox that should send the journal's email. The site gets permission to send, and cannot read any mail.</p><p><a class="button" href="/editor/settings/mail/connect">Connect Google mailbox</a></p></>}</section>
+    <section class="panel"><h2>File storage</h2><p>{Math.ceil(stored!.bytes / 1_000_000)} MB used of 1,000 MB on Cloudflare's free plan. Other sites in the same Cloudflare account share this limit.</p>{stored!.bytes > 800_000_000 && <p class="warning">Storage is almost full. When it is full, uploads fail. Move to Workers Paid, or to R2 storage, before then.</p>}
+      <h3 class="space">Backup</h3>{box?.backup ? <>{box.backup_error && <p class="warning">{box.backup_error}</p>}<p>{stored!.copied} of {stored!.n} {stored!.n === 1 ? 'file is' : 'files are'} copied to the Google Drive of {box.address}. New files follow within minutes, and a file lost from this site is put back from its copy when someone opens it.</p>
+        <div class="card-actions"><form method="post" action="/editor/settings/backup/run"><button class="button">Back up now</button></form>{box.backup_folder && <a class="button quiet" href={`https://drive.google.com/drive/folders/${box.backup_folder}`} rel="noopener">Open the folder</a>}<form method="post" action="/editor/settings/backup/stop" data-confirm="Stop the backup? Copies already in Google Drive stay there, but new files will not be copied."><button class="button quiet">Turn off</button></form></div></>
+      : box ? <><p>Uploaded files have no backup. Turn it on to copy every file to a private folder in the Google Drive of {box.address}. The site can see only the files it puts there.</p><p><a class="button" href="/editor/settings/backup/connect">Turn on backup</a></p></>
+        : <p class="muted">Connect the Google mailbox first. Then uploaded files can be copied to its Google Drive.</p>}</section>
     <form method="post" class="panel fields">{SETTINGS.map((x) => <Field label={x.label} name={x.key} value={s[x.key]} rows={x.rows} max={2000} hint={x.hint} optional={!x.required} />)}
       <Check name="accepting" checked={s.accepting === '1'} label="Accept new submissions" /><Check name="launched" checked={s.launched === '1'} label="The journal is launched: let search engines list this site" /><div><button class="button">Save settings</button></div></form>
     <section class="panel"><h2>Sections</h2><div class="stack">{[...sections, { id: 0, title: '', description: '', position: sections.length + 1, open: 1 }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
-    <section class="panel"><h2>File storage</h2><p>{Math.ceil(stored!.bytes / 1_000_000)} MB used of 1,000 MB on Cloudflare's free plan. Other sites in the same Cloudflare account share this limit.</p>{stored!.bytes > 800_000_000 && <p class="warning">Storage is almost full. When it is full, uploads fail. Move to Workers Paid, or to R2 storage, before then.</p>}</section>
     <section class="panel"><h2>Waiting email</h2>{queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Subject</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{m.subject}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}</td><td>{m.last_error}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
 })
 editor.post('/editor/settings', async (c) => {
@@ -478,15 +483,30 @@ editor.post('/editor/settings', async (c) => {
 })
 editor.get('/editor/settings/mail/connect', async (c) => {
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) throw new UserError('Please add the Google secrets in Cloudflare first.')
-  return c.redirect(consentUrl(c.env, mailReturn(c), await sessionProof(c, 'mailbox')))
+  return c.redirect(consentUrl(c.env, mailReturn(c), await sessionProof(c, 'mailbox'), !!(await mailbox(c.env))?.backup))
+})
+editor.get('/editor/settings/backup/connect', async (c) => {
+  if (!(await mailbox(c.env))) throw new UserError('Please connect the Google mailbox first.')
+  return c.redirect(consentUrl(c.env, mailReturn(c), await sessionProof(c, 'backup'), true))
+})
+editor.post('/editor/settings/backup/run', async (c) => {
+  // The copying starts by itself once this answer is sent
+  await run(c.env.DB, "UPDATE files SET backup_at = '' WHERE backup_id = ''")
+  return c.redirect('/editor/settings?ok=backingup', 303)
+})
+editor.post('/editor/settings/backup/stop', async (c) => {
+  await run(c.env.DB, "UPDATE mailbox SET backup = 0, backup_error = ''")
+  return c.redirect('/editor/settings?ok=saved', 303)
 })
 editor.get('/editor/settings/mail/return', async (c) => {
-  if (!(await sameSecret(c.req.query('state') ?? '', await sessionProof(c, 'mailbox')))) throw new UserError('This request was refused. Please reload the page and try again.', 403)
+  const state = c.req.query('state') ?? ''
+  const wantsBackup = await sameSecret(state, await sessionProof(c, 'backup'))
+  if (!wantsBackup && !(await sameSecret(state, await sessionProof(c, 'mailbox')))) throw new UserError('This request was refused. Please reload the page and try again.', 403)
   if (!c.req.query('code')) throw new UserError('The mailbox was not connected, because Google permission was not given.')
-  await connect(c.env, c.req.query('code')!, mailReturn(c))
+  await connect(c.env, c.req.query('code')!, mailReturn(c), wantsBackup)
   // Send what was waiting, starting with the next page
   await c.env.DB.batch([c.env.DB.prepare('UPDATE outbox SET next_at = ? WHERE sent_at IS NULL').bind(now()), c.env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'last_queue'")])
-  return c.redirect('/editor/settings?ok=mailbox')
+  return c.redirect(`/editor/settings?ok=${wantsBackup ? 'backup' : 'mailbox'}`)
 })
 editor.post('/editor/settings/mail/test', async (c) => {
   await run(c.env.DB, "UPDATE outbox SET next_at = ? WHERE sent_at IS NULL AND attempts = 0", now())

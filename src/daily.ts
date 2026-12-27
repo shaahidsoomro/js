@@ -1,5 +1,6 @@
 import type { Env } from './types'
 import { all, inDays, now, one } from './lib/db'
+import { checkBackup } from './lib/backup'
 import { mail } from './lib/mail'
 import { mailDate } from './lib/text'
 
@@ -15,4 +16,5 @@ export async function daily(env: Env) {
     db.prepare('DELETE FROM tokens WHERE expires_at < ?').bind(now()),
     db.prepare('DELETE FROM outbox WHERE sent_at < ?').bind(inDays(-30)),
   ])
+  await checkBackup(env)
 }

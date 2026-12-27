@@ -8,6 +8,7 @@ import { type App, type C, type Env, type PageLink, type Settings, UserError } f
 import { currentUser } from './lib/auth'
 import { now, run } from './lib/db'
 import { type Lang, LANGS, t, withLang } from './lib/i18n'
+import { backup } from './lib/backup'
 import { deliver } from './lib/mail'
 import { active, PLUGINS } from './plugins'
 import { account } from './routes/account'
@@ -100,7 +101,7 @@ const background = async (env: Env, settings: Settings, urgent: boolean) => {
     if (await claim('last_daily', time.slice(0, 10), time.slice(0, 10))) await daily(env)
     if (!(await claim('last_queue', new Date(Date.now() - 5 * 60_000).toISOString(), time)) && !urgent) return
   } catch (e) { return console.error(e) }
-  for (const work of [() => deliver(env), ...active(settings).map((p) => () => p.tick?.(env, settings))]) {
+  for (const work of [() => deliver(env), () => backup(env), ...active(settings).map((p) => () => p.tick?.(env, settings))]) {
     try { await work() } catch (e) { console.error(e) }
   }
 }
