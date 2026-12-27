@@ -20,7 +20,7 @@ const NOTICES: Record<string, string> = {
   backup: 'The backup is on. Files are copied a few at a time.', backingup: 'The backup has started. Reload this page in a moment to see the result.',
   example: 'An example is on its way to your address.',
   trashed: 'It is in the trash, and can be restored for 30 days.', restored: 'It is back as it was.', purged: 'It is deleted for good.', undone: 'The change was undone.', moved: 'The submission has moved.', draft: 'Your draft is saved. You can go on whenever you like.',
-  document: 'The document is stored.', saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
+  document: 'The document is stored.', certified: 'The certificate is issued. The reviewer gets an email with a link to it.', saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
   accepted: 'Thank you for agreeing to review. The manuscript is available below.', declined: 'Thank you for letting us know.', reviewed: 'Thank you. Your review has been sent to the editor.',
   invited: 'The invitation leaves in ten minutes. Until then you can undo it.', reminded: 'The reminder is on its way.', lookedup: 'The title and references were looked up.', decided: 'The decision is recorded. The email to the author leaves in ten minutes, and until then you can undo it.', cancelled: 'The review has been cancelled. The email leaves in ten minutes.', scheduled: 'The article is scheduled.',
   published: 'The issue is published.', planned: 'The date is set. The issue goes online by itself.', unplanned: 'The date is taken back. The issue stays hidden until you publish it.',
@@ -190,7 +190,7 @@ export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: bo
 
 type FieldProps = { label: string; name: string; value?: string | number | null; hint?: Child; type?: string; optional?: boolean; max?: number; rows?: number; options?: readonly (readonly [string | number, string])[]; autocomplete?: string; accept?: string; id?: string; min?: number | string }
 export const Field: FC<FieldProps> = ({ label, name, value, hint, type = 'text', optional, max, rows, options, autocomplete, accept, id = `f-${name}`, min }) => {
-  if (type === 'file') hint = <>{t(accept === '.pdf' ? 'PDF, up to 1 MB.' : accept?.includes('.webp') ? 'JPG, PNG or WebP, up to 1 MB.' : accept?.includes('.jpg') && accept.includes('.doc') ? 'PDF, DOC, DOCX, JPG or PNG, up to 1 MB.' : accept?.includes('.jpg') ? 'PDF, JPG or PNG, up to 1 MB.' : 'PDF, DOC or DOCX, up to 1 MB.')}{hint && ' '}{hint}</>
+  if (type === 'file') hint = <>{t(accept === '.pdf' ? 'PDF, up to 1 MB.' : accept?.includes('.webp') ? 'JPG, PNG or WebP, up to 1 MB.' : accept === '.png,.jpg,.jpeg' ? 'PNG or JPG, up to 100 KB.' : accept?.includes('.jpg') && accept.includes('.doc') ? 'PDF, DOC, DOCX, JPG or PNG, up to 1 MB.' : accept?.includes('.jpg') ? 'PDF, JPG or PNG, up to 1 MB.' : 'PDF, DOC or DOCX, up to 1 MB.')}{hint && ' '}{hint}</>
   const common = { id, name, required: !optional, 'aria-describedby': hint ? `${id}-hint` : undefined }
   return (
     <div class="field">

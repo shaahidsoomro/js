@@ -153,7 +153,7 @@ editor.get('/editor/submissions/:id', async (c) => {
     {handler && handler.id !== me(c).id && <p class="warning">{handler.given_name} {handler.family_name} handles this submission. Please agree with them before you act on it.</p>}
     <div class="columns"><div class="stack">
       {special && <section class="panel"><h2>Special issue</h2><p>Sent for <a href={`/editor/issues/${special.id}`}>{issueName(special)}{special.title && `: ${special.title}`}</a>. {guests.length ? `Guest ${guests.length === 1 ? 'editor' : 'editors'}: ${names(guests)}. They can invite reviewers and recommend a decision. You make it.` : 'It has no guest editor.'}</p></section>}
-      <Reviews base={`/editor/submissions/${s.id}`} reviews={reviews} />
+      <Reviews base={`/editor/submissions/${s.id}`} reviews={reviews} certify />
       <AdviceList s={s} advice={advice} use={inReview(s)} />
       {checks && <Checks {...checks} />}
       {inReview(s) && <InviteForm c={c} base={`/editor/submissions/${s.id}`} reviewers={reviewers} asked={asked === 'invite'} />}

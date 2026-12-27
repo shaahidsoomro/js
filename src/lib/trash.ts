@@ -11,7 +11,7 @@ const TABLES = { announcement: 'announcements', letter: 'letters', issue: 'issue
 export type TrashKind = keyof typeof TABLES
 export interface TrashItem { id: number; kind: TrashKind; item: number; name: string; data: string; deleted_at: string; by: string | null }
 /** What belongs to a submission. A table comes after those it points to. */
-const PARTS = ['authors', 'files', 'reviews', 'decisions', 'events', 'stage_notes', 'payments', 'lookups', 'advice'] as const
+const PARTS = ['authors', 'files', 'reviews', 'decisions', 'events', 'stage_notes', 'payments', 'lookups', 'advice', 'certificates'] as const
 
 /** Move one thing to the trash. Returns the key that undoes it. */
 export async function discard(c: C, kind: TrashKind, id: number, label: string) {

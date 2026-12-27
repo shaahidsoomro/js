@@ -130,6 +130,12 @@ An accepted article passes through copyediting, the author's check, typesetting,
 - **Guest editors** see the papers sent for their issue, invite and remind reviewers, and recommend a decision with a suggested letter. An editor of the journal decides. Guest editors cannot open the editorial office or their own papers
 - **New issues by email:** readers sign up at `/alerts`, confirm their address, and get one email for each new issue, with a link to leave the list. An article added to an issue that is already out sends no email. The number of readers is under **Editorial office > Emails**. See `src/lib/alerts.ts`
 
+## Certificates for reviewers
+
+Under **Editorial office > Certificates**, an administrator says who signs, and adds the signatures and the seal. An editor then opens a submission and chooses *Certificate* next to a finished review. The reviewer gets an email with a link to a page that prints on one A4 sheet, or can be saved as a PDF. Only that reviewer and the editors can open it.
+
+The manuscript's title is withheld unless an editor chooses to print it, which is possible only after the final decision. A certificate keeps the names and signatures it was issued with, and its number is never used again. The code is in `src/routes/certificates.tsx`, with `public/certificate.css`.
+
 ## The publisher
 
 *Editorial office > Publisher* (`/publisher/office`, code in `src/routes/publisher.tsx` and `src/lib/documents.ts`) has three parts:

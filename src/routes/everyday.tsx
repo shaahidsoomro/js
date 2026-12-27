@@ -40,6 +40,7 @@ const places = (c: C): Place[] => [
   { name: 'Practice journal', where: 'Screen', link: '/editor/practice', words: 'sample demo training' }, { name: 'Your profile and summary emails', where: 'Screen', link: '/profile', words: 'digest daily weekly password' }, { name: 'Two-step sign-in', where: 'Screen', link: '/profile/two-step', words: 'security code phone' },
   ...(me(c).is_admin ? [
     { name: 'Publisher details', where: 'Screen', link: '/publisher/office/details', words: 'legal name registration membership officers' }, { name: 'Publisher documents', where: 'Screen', link: '/publisher/office/documents', words: 'vault legal agreement certificate expiry renew' }, { name: 'Numbers for the publisher', where: 'Screen', link: '/publisher/office', words: 'report statistics board meeting' },
+    { name: 'Certificates for reviewers', where: 'Screen', link: '/editor/certificates', words: 'signature seal reviewer thank recognition' },
     { name: 'Setup guide', where: 'Screen', link: '/editor/health/guide', words: 'start launch checklist' },
     ...SETTINGS.map((x) => ({ name: x.label, where: 'Setting', link: `/editor/settings#f-${x.key}`, words: x.hint })),
     ...['Email mailbox', 'Backup', 'File storage', 'Export', 'Sections', 'Accept new submissions', 'Launch the journal', 'Sign in with Google', 'Waiting email'].map((name) => ({ name, where: 'Setting', link: '/editor/settings' })),

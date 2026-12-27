@@ -27,7 +27,7 @@ workspace.get('/dashboard', async (c) => {
   const u = me(c)
   const [mine, reviews, tasks, draft, special] = await Promise.all([
     all<Submission>(c.env.DB, 'SELECT * FROM submissions WHERE submitter_id = ? ORDER BY updated_at DESC', u.id),
-    all<Review & { title: string }>(c.env.DB, "SELECT r.*, s.title FROM reviews r JOIN submissions s ON s.id = r.submission_id WHERE r.reviewer_id = ? AND r.status <> 'cancelled' ORDER BY r.status IN ('invited', 'accepted') DESC, r.due_at DESC", u.id),
+    all<Review & { title: string; certificate: number | null }>(c.env.DB, "SELECT r.*, s.title, (SELECT k.id FROM certificates k WHERE k.submission_id = r.submission_id AND k.reviewer_id = r.reviewer_id AND k.round = r.round) AS certificate FROM reviews r JOIN submissions s ON s.id = r.submission_id WHERE r.reviewer_id = ? AND r.status <> 'cancelled' ORDER BY r.status IN ('invited', 'accepted') DESC, r.due_at DESC", u.id),
     u.is_copyeditor ? all<Submission>(c.env.DB, "SELECT * FROM submissions WHERE staff_id = ? AND status = 'accepted' ORDER BY stage IN ('copyediting', 'typesetting') DESC, updated_at", u.id) : [],
     draftOf(c, 'submit'),
     all<Issue & { open: number }>(c.env.DB, "SELECT i.*, (SELECT COUNT(*) FROM submissions s WHERE s.special_id = i.id AND s.status IN ('submitted', 'in_review')) AS open FROM issues i JOIN guest_editors g ON g.issue_id = i.id WHERE g.user_id = ? ORDER BY i.published_at IS NULL DESC, i.id DESC", u.id),
@@ -39,7 +39,7 @@ workspace.get('/dashboard', async (c) => {
     {special.length > 0 && <section class="panel"><h2>{t('Special issues you edit')}</h2><ul class="entries bare">{special.map((i) => <li><a href={`/guest/${i.id}`} dir="auto">{i.title || issueName(i)}</a> {i.open > 0 && <span class="status act">{t('{n} under review', { n: i.open })}</span>}</li>)}</ul></section>}
     {!!u.is_publisher && <section class="panel"><h2>{t('Publisher office')}</h2><p>{t('The progress of the journal in numbers, and the publisher’s documents.')}</p><p><a class="button" href="/publisher/office">{t('Open the publisher office')}</a></p></section>}
     {reviews.length > 0 && <section class="panel"><h2>{t('Your reviews')}</h2><div class="scroll" tabindex={0} role="region" aria-label={t('Table')}><table><thead><tr><th scope="col">{t('Manuscript')}</th><th scope="col">{t('Status')}</th><th scope="col">{t('Due')}</th></tr></thead><tbody>
-      {reviews.map((r) => <tr><th scope="row"><a href={`/reviews/${r.id}`} dir="auto">{r.title}</a></th><td><span class={`status ${label[r.status][1]}`}>{t(label[r.status][0])}</span></td><td class="mono">{day(r.due_at)}</td></tr>)}
+      {reviews.map((r) => <tr><th scope="row"><a href={`/reviews/${r.id}`} dir="auto">{r.title}</a></th><td><span class={`status ${label[r.status][1]}`}>{t(label[r.status][0])}</span>{r.certificate && <> <a href={`/certificates/${r.certificate}`}>{t('Certificate')}<span class="sr">: {r.title}</span></a></>}</td><td class="mono">{day(r.due_at)}</td></tr>)}
     </tbody></table></div></section>}
     {tasks.length > 0 && <section class="panel"><h2>{t('Copyediting and proofs')}</h2><ul class="entries bare">{tasks.map((s) => <li><a href={`/production/${s.id}`} dir="auto">{s.title}</a> <span class={`status ${s.stage === 'copyediting' || s.stage === 'typesetting' ? 'act' : ''}`}>{t(STAGES[s.stage as keyof typeof STAGES])}</span></li>)}</ul></section>}
     <section class="panel"><h2>{t('Your submissions')}</h2>{mine.length ? <div class="scroll" tabindex={0} role="region" aria-label={t('Table')}><table><thead><tr><th scope="col">{t('Title')}</th><th scope="col">{t('Status')}</th><th scope="col">{t('Updated')}</th></tr></thead><tbody>
@@ -154,6 +154,7 @@ const assigned = async (c: C) => {
 workspace.get('/reviews/:id', async (c) => {
   const r = await assigned(c)
   const draft = r.status === 'accepted' ? await draftOf(c, `review-${r.id}`) : null
+  const certificate = r.status === 'completed' && await one<{ id: number }>(c.env.DB, 'SELECT id FROM certificates WHERE submission_id = ? AND reviewer_id = ? AND round = ?', r.submission_id, r.reviewer_id, r.round)
   const files = r.status === 'accepted' || r.status === 'completed' ? await all<FileRow>(c.env.DB, "SELECT * FROM files WHERE submission_id = ? AND kind = 'manuscript' AND round = ? ORDER BY id", r.submission_id, r.round) : []
   return c.html(<Page c={c} title={`Review: ${r.title}`}>
     <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/dashboard">{t('Dashboard')}</a></nav>
@@ -164,6 +165,7 @@ workspace.get('/reviews/:id', async (c) => {
     {r.status === 'accepted' && <form method="post" action={`/reviews/${r.id}/complete`} enctype="multipart/form-data" class="panel fields" data-draft={`review-${r.id}`}><h2>{t('Your review')}</h2><DraftNote draft={draft} file />
       <Field label={t('Recommendation')} name="recommendation" value={drafted(draft, 'recommendation')} options={[['', t('Choose…')], ...Object.entries(RECOMMENDATIONS).map(([k, v]) => [k, t(v)] as const)]} /><Field label={t('Comments for the author')} name="comments_author" value={drafted(draft, 'comments_author')} rows={10} max={30000} hint={t('The author can read these after the editor decides. Do not identify yourself.')} />
       <Field label={t('Confidential comments for the editor')} name="comments_editor" value={drafted(draft, 'comments_editor')} rows={4} max={10000} optional /><Field label={t('Attachment for the editor')} name="file" type="file" accept={ACCEPT} optional hint={t('Only editors can open this.')} /><div><button class="button">{t('Send review')}</button></div></form>}
+    {certificate && <section class="panel"><h2>{t('Certificate')}</h2><p>{t('The journal thanks you with a certificate for this review.')}</p><p><a class="button" href={`/certificates/${certificate.id}`}>{t('Open your certificate')}</a></p></section>}
     {r.status === 'completed' && <section class="panel prose"><h2>{t('Your review')}</h2><p><strong>{t(RECOMMENDATIONS[r.recommendation!]!)}</strong></p><p class="keep">{r.comments_author}</p>{r.comments_editor && <><h3>{t('For the editor')}</h3><p class="keep">{r.comments_editor}</p></>}</section>}
   </Page>)
 })

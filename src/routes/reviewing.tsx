@@ -14,20 +14,20 @@ import { DECISIONS } from './office'
 import { RECOMMENDATIONS } from './workspace'
 
 export const inReview = (s: Submission) => s.status === 'submitted' || s.status === 'in_review'
-type Listed = Review & { given_name: string; family_name: string }
+type Listed = Review & { certificate: number | null; given_name: string; family_name: string }
 type Reviewer = User & { active: number }
 export type Advised = Advice & { name: string }
 
-export const reviewsOf = (db: D1Database, s: Submission) => all<Listed>(db, 'SELECT r.*, u.given_name, u.family_name FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? ORDER BY r.round DESC, r.id', s.id)
+export const reviewsOf = (db: D1Database, s: Submission) => all<Listed>(db, 'SELECT r.*, u.given_name, u.family_name, (SELECT k.id FROM certificates k WHERE k.submission_id = r.submission_id AND k.reviewer_id = r.reviewer_id AND k.round = r.round) AS certificate FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? ORDER BY r.round DESC, r.id', s.id)
 /** People who may review this submission and have not been asked in this round. */
 export const reviewersFor = (db: D1Database, s: Submission) => all<Reviewer>(db, `SELECT u.*, (SELECT COUNT(*) FROM reviews r WHERE r.reviewer_id = u.id AND r.status IN ('invited', 'accepted')) AS active FROM users u WHERE u.is_reviewer = 1 AND u.disabled = 0 AND u.id <> ?
   AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = ? AND a.email = u.email) AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = ? AND r.reviewer_id = u.id AND r.round = ?)
   AND NOT EXISTS (SELECT 1 FROM guest_editors g WHERE g.issue_id = ? AND g.user_id = u.id) ORDER BY u.family_name LIMIT 500`, s.submitter_id, s.id, s.id, s.round, s.special_id)
 export const adviceOf = (db: D1Database, s: Submission) => all<Advised>(db, "SELECT a.*, u.given_name || ' ' || u.family_name AS name FROM advice a JOIN users u ON u.id = a.user_id WHERE a.submission_id = ? ORDER BY a.round DESC, a.id DESC", s.id)
 
-export const Reviews: FC<{ base: string; reviews: Listed[] }> = ({ base, reviews }) => <section class="panel"><h2>Reviews</h2>
+export const Reviews: FC<{ base: string; reviews: Listed[]; certify?: boolean }> = ({ base, reviews, certify }) => <section class="panel"><h2>Reviews</h2>
   {reviews.length ? <ul class="entries bare">{reviews.map((r) => <li>
-    <div class="row"><strong>{r.given_name} {r.family_name}</strong><span class="muted">round {r.round}</span><span class={`status ${r.status === 'completed' ? 'good' : r.status !== 'cancelled' && r.status !== 'declined' && r.due_at < now() ? 'bad' : ''}`}>{r.status === 'completed' ? RECOMMENDATIONS[r.recommendation!] : { invited: 'Invited', accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled' }[r.status]}</span>{(r.status === 'invited' || r.status === 'accepted') && <><span class="muted">due <When at={r.due_at} /></span><form method="post" action={`${base}/reviews/${r.id}/remind`}><button class="button quiet small">Remind<span class="sr">: {r.family_name}</span></button></form><form method="post" action={`${base}/reviews/${r.id}/cancel`} data-confirm="Cancel this review?"><button class="button danger small">Cancel</button></form></>}</div>
+    <div class="row"><strong>{r.given_name} {r.family_name}</strong><span class="muted">round {r.round}</span><span class={`status ${r.status === 'completed' ? 'good' : r.status !== 'cancelled' && r.status !== 'declined' && r.due_at < now() ? 'bad' : ''}`}>{r.status === 'completed' ? RECOMMENDATIONS[r.recommendation!] : { invited: 'Invited', accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled' }[r.status]}</span>{(r.status === 'invited' || r.status === 'accepted') && <><span class="muted">due <When at={r.due_at} /></span><form method="post" action={`${base}/reviews/${r.id}/remind`}><button class="button quiet small">Remind<span class="sr">: {r.family_name}</span></button></form><form method="post" action={`${base}/reviews/${r.id}/cancel`} data-confirm="Cancel this review?"><button class="button danger small">Cancel</button></form></>}{certify && r.status === 'completed' && <a class="button quiet small" href={`${base}/reviews/${r.id}/certificate`}>{r.certificate ? 'Certificate issued' : 'Certificate'}<span class="sr">: {r.family_name}, round {r.round}</span></a>}</div>
     {r.status === 'completed' && <details><summary>Read review</summary><h3>For the author</h3><p class="keep prose">{r.comments_author}</p>{r.comments_editor && <><h3>Confidential</h3><p class="keep prose">{r.comments_editor}</p></>}{r.file_id && <p><a href={`/files/${r.file_id}`}>Attachment</a></p>}</details>}
   </li>)}</ul> : <p class="muted">No reviewers yet.</p>}
 </section>

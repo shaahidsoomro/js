@@ -3,6 +3,7 @@
  * To change a wording, edit the right-hand side. test/language.test.ts reports missing phrases.
  */
 export const UR: Record<string, string> = {
+  'Certificate': 'سند', 'Open your certificate': 'اپنی سند کھولیں', 'The journal thanks you with a certificate for this review.': 'جریدہ اس جائزے پر آپ کا شکریہ ادا کرتے ہوئے سند پیش کرتا ہے۔',
   // The publisher
   'Publisher office': 'دفترِ ناشر', 'Open the publisher office': 'دفترِ ناشر کھولیں', 'About the publisher': 'ناشر کے بارے میں',
   'The progress of the journal in numbers, and the publisher’s documents.': 'اعداد میں جریدے کی پیش رفت، اور ناشر کی دستاویزات۔',
