@@ -21,6 +21,9 @@ import { indexing } from './routes/indexing'
 import { publisher } from './routes/publisher'
 import { certificates } from './routes/certificates'
 import { logos } from './routes/logos'
+import { reviewTools } from './routes/reviewtools'
+import { log } from './routes/log'
+import { record } from './lib/audit'
 import { identifiers } from './routes/identifiers'
 import { office } from './routes/office'
 import { stages } from './routes/stages'
@@ -91,6 +94,7 @@ app.use(async (c, next) => {
   c.set('user', role ? await one<User>(c.env.DB, 'SELECT * FROM users WHERE email = ? AND disabled = 0', addressOf(role)) : await currentUser(c))
   if (role && REAL_ONLY.test(c.req.path)) throw new UserError('This is not part of the practice journal. Leave it first.', 409)
   await next()
+  await record(c)
   // Pages differ by who is signed in; files and feeds set their own rule
   if (role) c.header('cache-control', 'private, no-store')
   else if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')
@@ -125,6 +129,8 @@ app.route('/', identifiers)
 app.route('/', publisher)
 app.route('/', certificates)
 app.route('/', logos)
+app.route('/', reviewTools)
+app.route('/', log)
 // A plugin's pages exist only while it is on
 for (const p of PLUGINS) for (const r of p.routes?.routes ?? []) app.on(r.method, r.path, (c, next) => (active(c.get('settings')).includes(p) ? r.handler(c, next) : next()))
 

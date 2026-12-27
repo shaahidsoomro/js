@@ -76,6 +76,8 @@ export async function purge(env: Env, id?: number) {
     await Promise.all(files.map((f) => env.FILES.delete(f.r2_key)))
     await dropCopies(env, files.map((f) => f.backup_id).filter(Boolean))
     await run(env.DB, 'DELETE FROM trash WHERE id = ?', x.id)
+    // Nobody asked for this now, so no request records it
+    if (!id) await run(env.DB, "INSERT INTO audit (name, action, created_at) VALUES ('The site itself', ?, ?)", `Deleted for good after ${TRASH_DAYS} days in the trash: ${x.kind} ${x.item}`, now())
   }
   return items.length
 }

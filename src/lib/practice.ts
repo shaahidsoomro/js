@@ -56,7 +56,7 @@ export const isFilled = async (env: Env) => !!(await env.PRACTICE!.prepare('SELE
 export async function fillPractice(real: Env) {
   const db = real.PRACTICE!
   const copy = async (table: string, columns: string) => all<Record<string, unknown>>(real.DB, `SELECT ${columns} FROM ${table}`)
-  const [settings, pages, sections, letters] = await Promise.all([copy('settings', 'key, value'), copy('pages', 'slug, title, body, title_ur, body_ur, position, published'), copy('sections', 'id, title, position, open, description'), copy('letters', 'id, name, decision, body')])
+  const [settings, pages, sections, letters, questions] = await Promise.all([copy('settings', 'key, value'), copy('pages', 'slug, title, body, title_ur, body_ur, position, published'), copy('sections', 'id, title, position, open, description'), copy('letters', 'id, name, decision, body'), copy('review_questions', '*')])
   const name = (settings.find((x) => x.key === 'name')?.value as string | undefined) ?? 'Journal'
   const values = settings.map(({ key, value }) => ({ key, value: key === 'name' ? `${name} (practice)` : key === 'launched' ? '0' : key === 'accepting' ? '1' : /^plugin_/.test(key as string) && key !== 'plugin_related' ? '0' : key === 'backup_folder' || /^(cert_.*_image|logo_.*)$/.test(key as string) ? '' : value }))
   const at = (days: number) => inDays(-days)
@@ -76,8 +76,8 @@ export async function fillPractice(real: Env) {
   const review = (submission_id: number, reviewer_id: number, status: string, due: number, recommendation: string | null = null) => ({ submission_id, reviewer_id, round: 1, status, due_at: at(due), recommendation, comments_author: recommendation ? 'Practice review: the material is rich. Please say more about how the people interviewed were chosen.' : '', comments_editor: recommendation ? 'Practice note: worth publishing after small changes.' : '', invited_at: at(due + 28), completed_at: recommendation ? at(due) : null })
   await db.batch([
     // The rest goes with the submissions and people it belongs to
-    ...['submissions', 'undo', 'trash', 'issues', 'subscribers', 'pack_facts', 'issn_checks', 'documents', 'certificate_images', 'logos', 'announcements', 'letters', 'messages', 'board', 'outbox', 'sections', 'users', 'pages', 'settings', 'article_search'].map((t) => db.prepare(`DELETE FROM ${t}`)),
-    ...insertRows(db, 'settings', values), ...insertRows(db, 'pages', pages), ...insertRows(db, 'sections', sections), ...insertRows(db, 'letters', letters), ...insertRows(db, 'users', people),
+    ...['submissions', 'undo', 'trash', 'issues', 'subscribers', 'pack_facts', 'issn_checks', 'documents', 'certificate_images', 'logos', 'review_questions', 'audit', 'announcements', 'letters', 'messages', 'board', 'outbox', 'sections', 'users', 'pages', 'settings', 'article_search'].map((t) => db.prepare(`DELETE FROM ${t}`)),
+    ...insertRows(db, 'settings', values), ...insertRows(db, 'pages', pages), ...insertRows(db, 'sections', sections), ...insertRows(db, 'letters', letters), ...insertRows(db, 'review_questions', questions), ...insertRows(db, 'users', people),
     ...insertRows(db, 'issues', [{ id: 1, volume: 1, number: 1, year: new Date().getUTCFullYear(), published_at: at(90) }, { id: 2, volume: 1, number: 2, year: new Date().getUTCFullYear(), published_at: null }]),
     ...insertRows(db, 'submissions', papers),
     ...insertRows(db, 'authors', papers.map((p) => ({ submission_id: p.id, position: 0, given_name: 'Practice', family_name: 'Author', email: addressOf('author'), affiliation: 'Example University', country: 'PK' }))),

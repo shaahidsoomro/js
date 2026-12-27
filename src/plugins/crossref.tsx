@@ -41,7 +41,7 @@ export function depositXml(a: Article, s: Settings, stamp: number) {
 <journal_issue>${published(a.issue.published_at!)}<journal_volume>${el('volume', a.issue.volume)}</journal_volume>${el('issue', a.issue.number)}</journal_issue>
 <journal_article publication_type="full_text" language="${a.language}">
 <titles>${a.language === 'ur' && a.title_alt ? `${el('title', a.title_alt)}<original_language_title language="ur">${xml(a.title)}</original_language_title>` : el('title', a.title)}</titles>
-<contributors>${a.authors.map((x, i) => `<person_name sequence="${i ? 'additional' : 'first'}" contributor_role="author">${el('given_name', x.given_name)}${el('surname', x.family_name)}${x.affiliation ? `<affiliations><institution>${el('institution_name', x.affiliation)}</institution></affiliations>` : ''}${x.orcid ? `<ORCID authenticated="false">https://orcid.org/${x.orcid}</ORCID>` : ''}</person_name>`).join('')}</contributors>
+<contributors>${a.authors.map((x, i) => `<person_name sequence="${i ? 'additional' : 'first'}" contributor_role="author">${el('given_name', x.given_name)}${el('surname', x.family_name)}${x.affiliation ? `<affiliations><institution>${el('institution_name', x.affiliation)}${x.ror ? `<institution_id type="ror">https://ror.org/${x.ror}</institution_id>` : ''}</institution></affiliations>` : ''}${x.orcid ? `<ORCID authenticated="false">https://orcid.org/${x.orcid}</ORCID>` : ''}</person_name>`).join('')}</contributors>
 ${abstract(a.abstract, a.language)}${abstract(a.abstract_alt, other)}
 ${published(a.published_at!)}
 ${firstPage(a.pages) ? `<pages>${el('first_page', firstPage(a.pages))}${el('last_page', lastPage(a.pages))}</pages>` : ''}

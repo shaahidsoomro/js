@@ -34,12 +34,14 @@ interface Place { name: string; where: string; link: string; words?: string }
 /** Screens, settings, emails and plugins. Only what this person can open. */
 const places = (c: C): Place[] => [
   ...screens(c).map((x) => ({ name: x.name, where: 'Screen', link: x.link })),
+  { name: 'Reviewer database', where: 'Screen', link: '/editor/reviewers', words: 'interests workload response rate conflicts' }, { name: 'Questions for reviewers', where: 'Screen', link: '/editor/review-form', words: 'custom review form' },
   { name: 'Board', where: 'Screen', link: '/editor/stages', words: 'stages kanban drag' }, { name: 'New announcement', where: 'Screen', link: '/editor/announcements/new', words: 'news' }, { name: 'New letter', where: 'Screen', link: '/editor/letters/new' },
   ...PACKS.map((p) => ({ name: `${PACK_NAMES[p]} application pack`, where: 'Screen', link: `/editor/indexing/packs/${p}`, words: 'apply index membership' })), { name: 'DOIs of all articles', where: 'Screen', link: '/editor/indexing/dois', words: 'crossref backfill broken resolve' }, { name: 'Checks of the PDFs', where: 'Screen', link: '/editor/indexing/pdfs', words: 'google scholar' }, { name: 'Sample issue', where: 'Screen', link: '/editor/indexing/sample', words: 'issn' },
   { name: 'Issue covers', where: 'Screen', link: '/editor/issues', words: 'picture image' }, { name: 'Publish on a date', where: 'Screen', link: '/editor/issues', words: 'schedule scheduled planned time' }, { name: 'Special issues, guest editors and calls for papers', where: 'Screen', link: '/editor/issues' },
   { name: 'Practice journal', where: 'Screen', link: '/editor/practice', words: 'sample demo training' }, { name: 'Your profile and summary emails', where: 'Screen', link: '/profile', words: 'digest daily weekly password' }, { name: 'Two-step sign-in', where: 'Screen', link: '/profile/two-step', words: 'security code phone' },
   ...(me(c).is_admin ? [
     { name: 'Publisher details', where: 'Screen', link: '/publisher/office/details', words: 'legal name registration membership officers' }, { name: 'Publisher documents', where: 'Screen', link: '/publisher/office/documents', words: 'vault legal agreement certificate expiry renew' }, { name: 'Numbers for the publisher', where: 'Screen', link: '/publisher/office', words: 'report statistics board meeting' },
+    { name: 'Activity log', where: 'Screen', link: '/editor/log', words: 'audit history actions export csv' },
     { name: 'Logos of the website and emails', where: 'Screen', link: '/editor/logos', words: 'header brand picture image upload' },
     { name: 'Certificates for reviewers', where: 'Screen', link: '/editor/certificates', words: 'signature seal reviewer thank recognition' },
     { name: 'Setup guide', where: 'Screen', link: '/editor/health/guide', words: 'start launch checklist' },

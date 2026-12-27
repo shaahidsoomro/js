@@ -219,7 +219,7 @@ export async function articlePage(c: C, a: Article, preview?: { pdf: string }) {
         <h1 lang={a.language} dir="auto">{a.title}</h1>
         {a.title_alt && <p class="title-alt" lang={other} dir="auto">{a.title_alt}</p>}
         {notices.map((n) => <section class={`record ${n.kind}`} id={`notice-${n.id}`}><h2>{t(NOTICE_KINDS[n.kind])}</h2><p class="muted"><When at={n.created_at} /></p><p class="keep prose" dir="auto">{n.body}</p></section>)}
-        <ul class="bare stack prose">{a.authors.map((x) => <li><strong>{x.given_name} {x.family_name}</strong>{x.orcid && <> · <a class="mono" href={`https://orcid.org/${x.orcid}`}>ORCID {x.orcid}</a></>}<br /><span class="muted">{[x.affiliation, countryName(x.country)].filter(Boolean).join(', ')}</span></li>)}</ul>
+        <ul class="bare stack prose">{a.authors.map((x) => <li><strong>{x.given_name} {x.family_name}</strong>{x.orcid && <> · <a class="mono" href={`https://orcid.org/${x.orcid}`}>ORCID {x.orcid}</a></>}<br /><span class="muted">{[x.affiliation, countryName(x.country)].filter(Boolean).join(', ')}</span>{x.ror && <> · <a class="mono" href={`https://ror.org/${x.ror}`}>ROR</a></>}</li>)}</ul>
         <div class="prose">
           <h2>{t('Abstract')}</h2><p class="keep" lang={a.language} dir="auto">{a.abstract}</p>{a.abstract_alt && <><h2 lang={other} dir="auto">{other === 'ur' ? 'خلاصہ' : 'Abstract'}</h2><p class="keep" lang={other} dir="auto">{a.abstract_alt}</p></>}
           {a.keywords && <><h2>{t('Keywords')}</h2><p dir="auto">{list(a.keywords).join('; ')}</p></>}

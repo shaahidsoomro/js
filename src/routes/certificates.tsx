@@ -2,13 +2,14 @@
 import { type Context, Hono } from 'hono'
 import { html } from 'hono/html'
 import type { FC } from 'hono/jsx'
-import { type App, type C, type Review, type Settings, type User, UserError } from '../types'
+import { type App, type C, type Review, type Settings, type Submission, type User, UserError } from '../types'
 import { handled, isAuthor, isEditor, origin } from '../lib/access'
 import { adminOnly, editorOnly, me, signedIn } from '../lib/auth'
 import { all, logEvent, now, one, run } from '../lib/db'
 import { countryName, id, readForm, text } from '../lib/form'
 import { IMAGE_ACCEPT, readImage } from '../lib/logos'
 import { mail, nameOf } from '../lib/mail'
+import { inLetters } from '../lib/review'
 import { inPakistan } from '../lib/text'
 import { Office } from '../views/office'
 import { Check, Field, When } from '../views/ui'
@@ -20,7 +21,7 @@ certificates.use('/editor/submissions/:id/reviews/:review/certificate/*', editor
 for (const p of ['/editor/certificates', '/editor/certificates/*']) certificates.use(p, adminOnly)
 
 interface Signers { chief: string; official: string; official_title: string; chief_image: number; official_image: number; seal_image: number; /** Certificates from before 28 December 2026 have none, and show the usual logo. */ logo_image?: number }
-interface Certificate { id: number; submission_id: number; reviewer_id: number; round: number; name: string; affiliation: string; title: string; completed_on: string; issued_on: string; signers: string }
+interface Certificate { id: number; submission_id: number; reviewer_id: number; round: number; name: string; affiliation: string; title: string; completed_on: string; issued_on: string; signers: string; review_type?: Submission['review_type'] }
 const IMAGES = [['logo_image', 'Logo'], ['chief_image', 'Signature of the editor-in-chief'], ['official_image', 'Signature of the second person'], ['seal_image', 'Seal of the association']] as const
 /** SQL: the pictures that a certificate (k) shows. */
 const SHOWN = IMAGES.map(([key]) => `json_extract(k.signers, '$.${key}')`).join(', ')
@@ -52,7 +53,7 @@ function sheet(c: C, k: Certificate, back: string, sample = false) {
         <header>{by.logo_image ? <div class="logo"><Picture image={by.logo_image} alt="Logo" /></div> : <svg class="logo" aria-hidden="true"><use href="/brand.svg#logo" /></svg>}<p class="association">{publisher}</p><p class="journal">{journal}</p><p class="access">Peer-Reviewed | Open Access</p></header>
         <div><h1>CERTIFICATE OF RECOGNITION</h1><p class="subtitle">Peer Review Service</p></div>
         <section class="body"><p>This is to certify that</p><p class="name" dir="auto">{k.name}</p>{k.affiliation && <p class="place" dir="auto">{k.affiliation}</p>}
-          <p class="text">has served as an independent peer reviewer for the {journal}, published by the {publisher}.</p><p class="text">In recognition of your rigorous, double-anonymized evaluation and constructive scholarly feedback on the following manuscript:</p>
+          <p class="text">has served as an independent peer reviewer for the {journal}, published by the {publisher}.</p><p class="text">In recognition of your rigorous{k.review_type === 'open' ? '' : `, ${inLetters(k.review_type ?? 'double').review_type}`} evaluation and constructive scholarly feedback on the following manuscript:</p>
           <div class="details"><p class="title"><span class="label">Manuscript Title:</span>{' '}{k.title ? <span dir="auto">"{k.title}"</span> : 'Withheld for confidentiality'}</p><div class="row"><p><span class="label">Submission ID:</span> {k.submission_id}</p><p><span class="label">Review Completed:</span> {long(k.completed_on)}</p></div></div>
           <p class="text">Your expertise and dedication uphold the academic integrity of the journal and advance scholarship in anthropology, its allied branches, and the integrative humanities and social sciences.</p></section>
         <section class="signing"><div><div class="sign"><Picture image={by.chief_image} alt={`Signature of ${by.chief}`} /></div><div class="line"></div><p class="who">{by.chief}</p><p>Editor-in-Chief</p><p>{journal}</p></div>
@@ -71,7 +72,7 @@ certificates.get('/certificates/images/:id', async (c) => {
 })
 certificates.get('/certificates/:id', async (c) => {
   const u = me(c)
-  const k = await one<Certificate & { submitter_id: number }>(c.env.DB, 'SELECT k.*, s.submitter_id FROM certificates k JOIN submissions s ON s.id = k.submission_id WHERE k.id = ?', id(c))
+  const k = await one<Certificate & { submitter_id: number }>(c.env.DB, 'SELECT k.*, s.submitter_id, s.review_type FROM certificates k JOIN submissions s ON s.id = k.submission_id WHERE k.id = ?', id(c))
   // An editor who wrote the paper must not learn who reviewed it
   const mine = k?.reviewer_id === u.id
   if (!k || (!mine && (!isEditor(u) || await isAuthor(c.env.DB, u, { id: k.submission_id, submitter_id: k.submitter_id })))) throw new UserError('This certificate was not found.', 404)
@@ -93,7 +94,7 @@ async function filled(c: C, { s, r, issued }: Awaited<ReturnType<typeof finished
   const f = await readForm(c)
   if (f.show_title === '1' && OPEN.includes(s.status)) throw new UserError('The title can be printed only after the final decision on the paper.')
   return { id: issued?.id ?? 0, submission_id: s.id, reviewer_id: r.reviewer_id, round: r.round, name: text(f, 'name', 'Name', { max: 160 }), affiliation: text(f, 'affiliation', 'Affiliation', { max: 300, optional: true }).replace(/\s+/g, ' '),
-    title: f.show_title === '1' ? s.title : '', completed_on: r.completed_at!.slice(0, 10), issued_on: issued?.issued_on ?? today(), signers: issued?.signers ?? JSON.stringify(signersOf(c.get('settings'))) }
+    review_type: s.review_type, title: f.show_title === '1' ? s.title : '', completed_on: r.completed_at!.slice(0, 10), issued_on: issued?.issued_on ?? today(), signers: issued?.signers ?? JSON.stringify(signersOf(c.get('settings'))) }
 }
 certificates.get('/editor/submissions/:id/reviews/:review/certificate', async (c) => {
   const { s, r, reviewer, issued, base } = await finished(c)

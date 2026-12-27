@@ -1,41 +1,54 @@
 // Inviting and following reviewers: the same work for the journal's editors and for guest editors of a special issue
 import type { FC } from 'hono/jsx'
-import { type Advice, type C, type Review, type Submission, type User, UserError } from '../types'
+import { type Advice, type Author, type C, type Review, type Submission, type User, UserError } from '../types'
 import { isAuthor, isGuest, origin } from '../lib/access'
 import { issueToken, me } from '../lib/auth'
-import { all, commit, inDays, logEvent, move, now, one, run } from '../lib/db'
+import { all, authorsOf, commit, inDays, logEvent, move, now, one, run } from '../lib/db'
 import { email, id, integer, readForm, text } from '../lib/form'
 import { mail, nameOf, signed } from '../lib/mail'
 import { lateReview, reminder } from '../lib/reminders'
-import { mailDate } from '../lib/text'
+import { answersOf, DECLINE_REASONS, inLetters, isReviewType, REVIEW_MEANS, REVIEW_TYPES } from '../lib/review'
+import { conflictsOf, type Known, knownFor, matching, percent, rates } from '../lib/reviewers'
+import { day, mailDate } from '../lib/text'
 import { newUndo, undoable } from '../lib/undo'
-import { Field, When } from '../views/ui'
+import { Check, Field, When } from '../views/ui'
 import { DECISIONS } from './office'
 import { RECOMMENDATIONS } from './workspace'
 
 export const inReview = (s: Submission) => s.status === 'submitted' || s.status === 'in_review'
 type Listed = Review & { certificate: number | null; given_name: string; family_name: string }
-type Reviewer = User & { active: number }
 export type Advised = Advice & { name: string }
 
 export const reviewsOf = (db: D1Database, s: Submission) => all<Listed>(db, 'SELECT r.*, u.given_name, u.family_name, (SELECT k.id FROM certificates k WHERE k.submission_id = r.submission_id AND k.reviewer_id = r.reviewer_id AND k.round = r.round) AS certificate FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? ORDER BY r.round DESC, r.id', s.id)
-/** People who may review this submission and have not been asked in this round. */
-export const reviewersFor = (db: D1Database, s: Submission) => all<Reviewer>(db, `SELECT u.*, (SELECT COUNT(*) FROM reviews r WHERE r.reviewer_id = u.id AND r.status IN ('invited', 'accepted')) AS active FROM users u WHERE u.is_reviewer = 1 AND u.disabled = 0 AND u.id <> ?
-  AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = ? AND a.email = u.email) AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = ? AND r.reviewer_id = u.id AND r.round = ?)
-  AND NOT EXISTS (SELECT 1 FROM guest_editors g WHERE g.issue_id = ? AND g.user_id = u.id) ORDER BY u.family_name LIMIT 500`, s.submitter_id, s.id, s.id, s.round, s.special_id)
 export const adviceOf = (db: D1Database, s: Submission) => all<Advised>(db, "SELECT a.*, u.given_name || ' ' || u.family_name AS name FROM advice a JOIN users u ON u.id = a.user_id WHERE a.submission_id = ? ORDER BY a.round DESC, a.id DESC", s.id)
 
 export const Reviews: FC<{ base: string; reviews: Listed[]; certify?: boolean }> = ({ base, reviews, certify }) => <section class="panel"><h2>Reviews</h2>
   {reviews.length ? <ul class="entries bare">{reviews.map((r) => <li>
     <div class="row"><strong>{r.given_name} {r.family_name}</strong><span class="muted">round {r.round}</span><span class={`status ${r.status === 'completed' ? 'good' : r.status !== 'cancelled' && r.status !== 'declined' && r.due_at < now() ? 'bad' : ''}`}>{r.status === 'completed' ? RECOMMENDATIONS[r.recommendation!] : { invited: 'Invited', accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled' }[r.status]}</span>{(r.status === 'invited' || r.status === 'accepted') && <><span class="muted">due <When at={r.due_at} /></span><form method="post" action={`${base}/reviews/${r.id}/remind`}><button class="button quiet small">Remind<span class="sr">: {r.family_name}</span></button></form><form method="post" action={`${base}/reviews/${r.id}/cancel`} data-confirm="Cancel this review?"><button class="button danger small">Cancel</button></form></>}{certify && r.status === 'completed' && <a class="button quiet small" href={`${base}/reviews/${r.id}/certificate`}>{r.certificate ? 'Certificate issued' : 'Certificate'}<span class="sr">: {r.family_name}, round {r.round}</span></a>}</div>
-    {r.status === 'completed' && <details><summary>Read review</summary><h3>For the author</h3><p class="keep prose">{r.comments_author}</p>{r.comments_editor && <><h3>Confidential</h3><p class="keep prose">{r.comments_editor}</p></>}{r.file_id && <p><a href={`/files/${r.file_id}`}>Attachment</a></p>}</details>}
+    {r.status === 'declined' && r.decline_reason && <p class="muted">Reason: {DECLINE_REASONS[r.decline_reason]?.replace('I have a conflict', 'a conflict').replace('I have no', 'no').replace('It is outside my', 'outside their')}</p>}
+    {r.status === 'completed' && <details><summary>Read review</summary>{answersOf(r).length > 0 && <dl class="facts prose">{answersOf(r).map((x) => <><dt><strong>{x.q}</strong>{!x.author && <span class="muted"> (only for editors)</span>}</dt><dd class="left keep" dir="auto">{x.a}</dd></>)}</dl>}<h3>For the author</h3><p class="keep prose">{r.comments_author}</p>{r.comments_editor && <><h3>Confidential</h3><p class="keep prose">{r.comments_editor}</p></>}{r.file_id && <p><a href={`/files/${r.file_id}`}>Attachment</a></p>}</details>}
   </li>)}</ul> : <p class="muted">No reviewers yet.</p>}
 </section>
 
-export const InviteForm: FC<{ c: C; base: string; reviewers: Reviewer[]; asked?: boolean }> = ({ c, base, reviewers, asked }) => <form method="post" action={`${base}/invite`} class="panel fields" data-go={asked ? '' : undefined}><h2>Invite a reviewer</h2>
-  <Field label="Reviewer" name="reviewer" optional options={[['', 'Someone new (enter details below)'], ...reviewers.map((r) => [r.id, `${r.family_name}, ${r.given_name}${r.affiliation && `, ${r.affiliation}`}${r.active ? ` (${r.active} open)` : ''}`] as const)]} />
-  <div class="pair"><Field label="Given name" name="given_name" optional max={100} /><Field label="Family name" name="family_name" optional max={100} /><Field label="Email" name="email" type="email" optional /></div>
-  <Field label="Days to complete" name="days" type="number" value={c.get('settings').review_days || 28} min={3} /><div><button class="button">Invite this reviewer</button></div></form>
+/** Says who knows whom. The kind of review can be changed until the first reviewer is asked. */
+export const TypeForm: FC<{ s: Submission; base?: string; asked: boolean }> = ({ s, base, asked }) => <section class="panel"><h2>Kind of review</h2><p>{REVIEW_MEANS[s.review_type]}</p>
+  {base && inReview(s) && (asked ? <p class="muted">This can no longer be changed, because a reviewer has been asked on these terms.</p> : <details><summary>Change it for this submission</summary><form method="post" action={`${base}/review-type`} class="fields space"><Field label="Kind of review" name="review_type" value={s.review_type} options={Object.entries(REVIEW_TYPES)} hint="Tell the author if this differs from what the journal promises. It is fixed once you invite the first reviewer." /><div><button class="button quiet">Save</button></div></form></details>)}</section>
+
+export const InviteForm: FC<{ c: C; base: string; s: Submission; authors: Author[]; reviewers: Known[]; asked?: boolean }> = ({ c, base, s, authors, reviewers, asked }) => {
+  const people = reviewers.map((r) => ({ r, fit: matching(r, s), conflicts: conflictsOf(r, authors), n: rates(r) })).sort((a, b) => Number(!!a.conflicts.length) - Number(!!b.conflicts.length) || b.fit - a.fit)
+  const suited = people.filter((p) => p.fit && !p.conflicts.length).slice(0, 5)
+  const doubtful = people.filter((p) => p.conflicts.length).slice(0, 20)
+  return <form method="post" action={`${base}/invite`} class="panel fields" data-go={asked ? '' : undefined}><h2>Invite a reviewer</h2>
+    <Field label="Reviewer" name="reviewer" optional options={[['', 'Someone new (enter details below)'], ...people.map(({ r, fit, conflicts, n }) => [r.id, [`${r.family_name}, ${r.given_name}${r.affiliation && `, ${r.affiliation}`}`, ...(fit ? ['fits the subject'] : []), ...(r.active ? [`${r.active} open`] : []), ...(n.accepts === null ? [] : [`accepts ${n.accepts}%`]), ...(conflicts.length ? ['possible conflict'] : [])].join(' · ')] as const)]} hint="Those whose interests match the title and keywords come first." />
+    {suited.length > 0 && <details><summary>Compare those who fit best</summary><div class="space"><ReviewerTable people={suited.map((p) => p.r)} /></div></details>}
+    {doubtful.length > 0 && <details><summary>Possible conflicts ({people.filter((p) => p.conflicts.length).length})</summary><ul class="entries bare">{doubtful.map(({ r, conflicts }) => <li><strong>{nameOf(r)}</strong>: {conflicts.join('; ')}</li>)}</ul></details>}
+    <div class="pair"><Field label="Given name" name="given_name" optional max={100} /><Field label="Family name" name="family_name" optional max={100} /><Field label="Email" name="email" type="email" optional /></div>
+    <Field label="Days to complete" name="days" type="number" value={c.get('settings').review_days || 28} min={3} />
+    <Check name="despite" label="Invite this person even if there is a possible conflict" /><div><button class="button">Invite this reviewer</button></div></form>
+}
+export const ReviewerTable: FC<{ people: Known[] }> = ({ people }) => <div class="scroll" tabindex={0} role="region" aria-label="Reviewers"><table><thead><tr><th scope="col">Name</th><th scope="col">Interests</th><th scope="col">Open now</th><th scope="col">Done</th><th scope="col">Answers</th><th scope="col">Accepts</th><th scope="col">On time</th><th scope="col">Days</th><th scope="col">Last asked</th></tr></thead><tbody>
+  {people.map((r) => { const n = rates(r); return <tr><th scope="row">{r.family_name}, {r.given_name}<br /><small class="muted">{r.affiliation}</small>{r.conflicts && <><br /><small>Conflicts: {r.conflicts}</small></>}</th><td dir="auto">{r.interests}</td><td class="num">{r.active}</td><td class="num">{r.done}</td><td class="num">{percent(n.answers)}</td><td class="num">{percent(n.accepts)}</td><td class="num">{percent(n.onTime)}</td><td class="num">{n.days ?? '–'}</td><td class="mono">{r.last ? day(r.last) : 'Never'}</td></tr> })}
+</tbody></table></div>
 
 /** What guest editors advised. `use` offers to start the decision from it. */
 export const AdviceList: FC<{ s: Submission; advice: Advised[]; use?: boolean }> = ({ s, advice, use }) => advice.length ? <section class="panel"><h2>Recommendations of guest editors</h2><ul class="entries bare">{advice.map((a) => <li>
@@ -68,13 +81,23 @@ export async function invite(c: C, s: Submission) {
   if (!reviewer) throw new UserError('This person cannot review at the moment.')
   if (await isAuthor(db, reviewer, s)) throw new UserError('This person is an author of the submission.')
   if (await isGuest(db, reviewer, s)) throw new UserError('This person is a guest editor of the special issue, so someone else should review.')
+  const conflicts = conflictsOf(await knownFor(db, me(c), s, reviewer.id), (await authorsOf(db, [s.id])).get(s.id) ?? [])
+  if (conflicts.length && f.despite !== '1') throw new UserError(`${nameOf(reviewer)} may have a conflict of interest: ${conflicts.join('; ')}. To invite this person anyway, tick the box above the button.`, 409)
   const review = await one<{ id: number }>(db, 'INSERT INTO reviews (submission_id, reviewer_id, round, due_at, invited_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id', s.id, reviewer.id, s.round, inDays(days), now())
   if (!review) throw new UserError('This person has already been invited for this round.', 409)
   const undo = keeps(c)
   // The submission stays in review, because someone else may have been invited since
-  await commit(db, [move(db, s.id, ['submitted', 'in_review'], 'in_review'), ...(undo ? [undoable(c, undo, `Invitation of ${nameOf(reviewer)}`, [{ do: 'remove', table: 'reviews', where: { id: review.id, status: 'invited' } }], s.id)] : []), logEvent(db, s.id, me(c).id, `Reviewer invited: ${nameOf(reviewer)}`),
-    mail(db, reviewer, 'invitation', { title: s.title, id: String(s.id), ...signed(me(c)), respond_by: mailDate(inDays(Math.min(days, 7))), due: mailDate(inDays(days)), abstract: s.abstract, password_link: link }, `${origin(c)}/reviews/${review.id}`, undo)])
+  await commit(db, [move(db, s.id, ['submitted', 'in_review'], 'in_review'), ...(undo ? [undoable(c, undo, `Invitation of ${nameOf(reviewer)}`, [{ do: 'remove', table: 'reviews', where: { id: review.id, status: 'invited' } }], s.id)] : []), logEvent(db, s.id, me(c).id, `Reviewer invited: ${nameOf(reviewer)}${conflicts.length ? ` (despite: ${conflicts.join('; ')})` : ''}`),
+    mail(db, reviewer, 'invitation', { title: s.title, id: String(s.id), ...inLetters(s.review_type), ...signed(me(c)), respond_by: mailDate(inDays(Math.min(days, 7))), due: mailDate(inDays(days)), abstract: s.abstract, password_link: link }, `${origin(c)}/reviews/${review.id}`, undo)])
   return undo
+}
+
+/** Change the kind of review, unless someone was asked already: the check and the change are one step. */
+export async function changeType(c: C, s: Submission) {
+  const type = (await readForm(c)).review_type
+  if (!isReviewType(type)) throw new UserError('Please choose a kind of review.')
+  if (!inReview(s) || !(await run(c.env.DB, 'UPDATE submissions SET review_type = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = submissions.id)', type, s.id))) throw new UserError('The kind of review can no longer be changed, because a reviewer has been asked.', 409)
+  await logEvent(c.env.DB, s.id, me(c).id, `Kind of review: ${REVIEW_TYPES[type]}`).run()
 }
 
 export async function remind(c: C, s: Submission) {

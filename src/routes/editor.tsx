@@ -32,7 +32,9 @@ import { DECISIONS, letters } from './office'
 import { turnOff } from './twostep'
 import { active, PLUGINS } from '../plugins'
 import { Notes, SendForm, stageNotes, Steps } from './production'
-import { AdviceList, adviceOf, cancel, inReview, invite, InviteForm, remind, reviewersFor, Reviews, reviewsOf } from './reviewing'
+import { AdviceList, adviceOf, cancel, inReview, changeType, invite, InviteForm, remind, Reviews, reviewsOf, TypeForm } from './reviewing'
+import { forAuthor, inLetters, isReviewType, REVIEW_TYPES } from '../lib/review'
+import { reviewersFor } from '../lib/reviewers'
 import { PreviewNote } from './public'
 
 export const editor = new Hono<App>()
@@ -132,7 +134,7 @@ editor.get('/editor/submissions/:id', async (c) => {
     reviewsOf(db, s),
     all<{ round: number; decision: string; message: string; created_at: string }>(db, 'SELECT * FROM decisions WHERE submission_id = ? ORDER BY id DESC', s.id),
     all<{ action: string; created_at: string; name: string | null }>(db, "SELECT e.*, u.given_name || ' ' || u.family_name AS name FROM events e LEFT JOIN users u ON u.id = e.user_id WHERE submission_id = ? ORDER BY e.id DESC", s.id),
-    reviewersFor(db, s),
+    reviewersFor(db, me(c), s),
     all<Issue>(db, 'SELECT * FROM issues ORDER BY volume DESC, number DESC'), one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id),
     stageNotes(db, s.id), all<User>(db, 'SELECT * FROM users WHERE is_copyeditor = 1 AND disabled = 0 ORDER BY family_name'), Promise.all(active(c.get('settings')).map((p) => p.editorPanel?.(c, s))),
     all<Notice>(db, 'SELECT * FROM notices WHERE submission_id = ? ORDER BY id DESC', s.id), editorsFor(db, s.id),
@@ -156,7 +158,8 @@ editor.get('/editor/submissions/:id', async (c) => {
       <Reviews base={`/editor/submissions/${s.id}`} reviews={reviews} certify />
       <AdviceList s={s} advice={advice} use={inReview(s)} />
       {checks && <Checks {...checks} />}
-      {inReview(s) && <InviteForm c={c} base={`/editor/submissions/${s.id}`} reviewers={reviewers} asked={asked === 'invite'} />}
+      {inReview(s) && <TypeForm s={s} base={`/editor/submissions/${s.id}`} asked={reviews.length > 0} />}
+      {inReview(s) && <InviteForm c={c} base={`/editor/submissions/${s.id}`} s={s} authors={authors} reviewers={reviewers} asked={asked === 'invite'} />}
       {inReview(s) && <form method="post" action={`/editor/submissions/${s.id}/decide`} class="panel fields" data-confirm="Send this decision to the author?" data-draft={`decision-${s.id}-${s.round}`} data-go={Object.hasOwn(DECISIONS, asked) ? '' : undefined}><h2>Decision</h2><DraftNote draft={draft} />
         {completed < 2 && <p class="warning">{completed === 1 ? 'Only one review is' : 'No reviews are'} complete. The peer review policy promises at least two before acceptance.</p>}
         <div data-letters hidden><div class="field"><label for="f-letter">Start from a letter</label><select id="f-letter" name="letter"><option value="">Choose…</option>{templates.map((l) => <option value={l.id} data-decision={l.decision} data-body={fill(c.get('settings'), l.body).replaceAll('{title}', s.title)}>{l.name}</option>)}</select><small><a href="/editor/letters">Change the letters</a></small></div></div>
@@ -228,6 +231,7 @@ editor.post('/editor/submissions/:id/editor', async (c) => {
   return back(c, s, 'saved', undo)
 })
 editor.post('/editor/submissions/:id/invite', async (c) => { const s = await handled(c); return back(c, s, 'invited', await invite(c, s)) })
+editor.post('/editor/submissions/:id/review-type', async (c) => { const s = await handled(c); await changeType(c, s); return back(c, s, 'saved') })
 editor.post('/editor/submissions/:id/reviews/:review/remind', async (c) => { const s = await handled(c); await remind(c, s); return back(c, s, 'reminded') })
 editor.post('/editor/submissions/:id/reviews/:review/cancel', async (c) => { const s = await handled(c); return back(c, s, 'cancelled', await cancel(c, s)) })
 
@@ -239,11 +243,11 @@ editor.post('/editor/submissions/:id/delete', adminOnly, async (c) => {
 
 /** The email for a decision. A paper that no reviewer has finished with gets the letter for the first screening. */
 async function decisionMail(c: C, s: Submission, to: Status, message: string, due: string) {
-  const reviews = await all<{ round: number; comments_author: string }>(c.env.DB, "SELECT round, comments_author FROM reviews WHERE submission_id = ? AND status = 'completed' ORDER BY id", s.id)
+  const reviews = await all<{ round: number; comments_author: string; answers: string; name: string }>(c.env.DB, "SELECT r.round, r.comments_author, r.answers, u.given_name || ' ' || u.family_name AS name FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? AND r.status = 'completed' ORDER BY r.id", s.id)
   const key: MessageKey = to === 'accepted' ? 'accepted' : to === 'revisions' ? 'revisions' : reviews.length ? 'declined' : 'desk_declined'
   // Numbered as on the author's page
-  const comments = reviews.filter((r) => r.round === s.round && r.comments_author).map((r, i) => `Reviewer ${i + 1}:\n${r.comments_author}`).join('\n\n')
-  return [key, { title: s.title, id: String(s.id), message, reviews: comments, revise_by: due && mailDate(due), ...signed(me(c)) }] as const
+  const comments = reviews.filter((r) => r.round === s.round && r.comments_author).map((r, i) => `Reviewer ${i + 1}${s.review_type === 'open' ? `, ${r.name}` : ''}:\n${forAuthor(r)}`).join('\n\n')
+  return [key, { title: s.title, id: String(s.id), ...inLetters(s.review_type), message, reviews: comments, revise_by: due && mailDate(due), ...signed(me(c)) }] as const
 }
 /** The last day for a revision: the one the editor chose, or in 30 days. */
 const REVISION_DAYS = 30
@@ -457,6 +461,8 @@ editor.post('/editor/users/:id', async (c) => {
   const disabled = f.disabled === '1' ? 1 : 0
   if (u.id === me(c).id && (!admin || disabled)) throw new UserError('You cannot remove your own administrator access. Ask another administrator.')
   const undo = newUndo()
+  const given = ROLES.filter(([k]) => f[k] === '1').map(([, l]) => roleName(l))
+  c.set('audit', `Roles of ${nameOf(u)} (person ${u.id}): ${given.join(', ') || 'none'}${disabled ? ', disabled' : ''}`)
   const roles = { is_admin: admin, is_editor: ed, is_reviewer: reviewer, is_copyeditor: copyeditor, is_publisher: publisher, disabled }
   await c.env.DB.batch([undoable(c, undo, `Roles of ${nameOf(u)}`, [{ do: 'set', table: 'users', where: { id: u.id, ...roles }, values: { is_admin: u.is_admin, is_editor: u.is_editor, is_reviewer: u.is_reviewer, is_copyeditor: u.is_copyeditor, is_publisher: u.is_publisher, disabled: u.disabled } }]), c.env.DB.prepare('UPDATE users SET is_admin = ?, is_editor = ?, is_reviewer = ?, is_copyeditor = ?, is_publisher = ?, disabled = ? WHERE id = ?').bind(admin, ed, reviewer, copyeditor, publisher, disabled, u.id), c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND ? = 1').bind(u.id, disabled)])
   return c.redirect(`/editor/users/${u.id}?ok=saved&undo=${undo}`, 303)
@@ -591,6 +597,7 @@ editor.get('/editor/settings', async (c) => {
         : <p class="muted">Connect the Google mailbox first. Then uploaded files can be copied to its Google Drive.</p>}</section>
     <section class="panel"><h2>Export</h2><p>Download the journal's records in one JSON file: submissions, authors, reviews, decisions, issues, pages, people and settings. Passwords and sign-in keys are left out. Uploaded files are in the Google Drive folder instead, which Drive can download as one ZIP.</p><p class="muted">The file shows who reviewed what, so store it where only editors can open it.</p><p><a class="button quiet" href="/editor/settings/export">Download the records</a></p></section>
     <form method="post" class="panel fields">{SETTINGS.map((x) => <Field label={x.label} name={x.key} value={s[x.key]} rows={x.rows} max={2000} hint={x.hint} optional={!x.required} />)}
+      <Field label="Kind of peer review" name="review_type" value={s.review_type || 'double'} options={Object.entries(REVIEW_TYPES)} hint="For new submissions. An editor can choose another kind for one paper before inviting reviewers. If you change it, also change the peer review policy under Content and the homepage labels." />
       <Check name="accepting" checked={s.accepting === '1'} label="Accept new submissions" /><Check name="launched" checked={s.launched === '1'} label="The journal is launched: let search engines list this site" /><div><button class="button">Save settings</button></div></form>
     <section class="panel"><h2>Sections</h2><p>New submissions go to the editor of their section. A section without one sends them to every editor, and so does a submission that its section's editor wrote.</p><div class="stack">{[...sections, { id: 0, title: '', description: '', position: sections.length + 1, open: 1, editor_id: null }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Field label="Editor" name="editor" id={`ed-${x.id}`} value={x.editor_id ?? ''} optional options={[['', 'Every editor'], ...editors.map((e) => [e.id, `${e.given_name} ${e.family_name}`] as const)]} /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
     <section class="panel"><h2>Waiting email</h2>{queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Subject</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{m.subject}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}</td><td>{m.last_error}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
@@ -598,15 +605,18 @@ editor.get('/editor/settings', async (c) => {
 editor.post('/editor/settings', async (c) => {
   const f = await readForm(c)
   const values = SETTINGS.map((x) => { const v = text(f, x.key, x.label, { max: 2000, optional: !x.required }); return [x.key, x.check ? x.check(v) : v] as const })
-  const next = [...values, ['accepting', f.accepting === '1' ? '1' : '0'], ['launched', f.launched === '1' ? '1' : '0']] as [string, string][]
+  if (!isReviewType(f.review_type)) throw new UserError('Please choose a kind of review.')
+  const next = [...values, ['review_type', f.review_type], ['accepting', f.accepting === '1' ? '1' : '0'], ['launched', f.launched === '1' ? '1' : '0']] as [string, string][]
   const old: Settings = c.get('settings')
   const undo = newUndo()
   const changed = next.filter(([k, v]) => old[k] !== undefined && old[k] !== v)
   await saveSettings(c.env.DB, next)
+  if (changed.length) c.set('audit', `Settings changed: ${changed.map(([k]) => k).join(', ')}`)
   if (changed.length) await undoable(c, undo, 'Settings', changed.map(([key, value]) => ({ do: 'set', table: 'settings', where: { key, value }, values: { value: old[key]! } }))).run()
   return c.redirect(`/editor/settings?ok=saved${changed.length ? `&undo=${undo}` : ''}`, 303)
 })
 editor.get('/editor/settings/export', (c) => {
+  c.set('audit', 'Records of the journal downloaded')
   const pieces = exportData(c.env.DB)
   const body = new ReadableStream<string>({ async pull(out) { const { done, value } = await pieces.next(); if (done) out.close(); else out.enqueue(value) } }).pipeThrough(new TextEncoderStream())
   return c.body(body, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store', 'content-disposition': `attachment; filename="journal-records-${day(now())}.json"` })
@@ -634,6 +644,7 @@ editor.get('/editor/settings/mail/return', async (c) => {
   if (!wantsBackup && !(await sameSecret(state, await sessionProof(c, 'mailbox')))) throw new UserError('This request was refused. Please reload the page and try again.', 403)
   if (!c.req.query('code')) throw new UserError('The mailbox was not connected, because Google permission was not given.')
   await connect(c.env, c.req.query('code')!, mailReturn(c), wantsBackup)
+  c.set('audit', wantsBackup ? 'Backup to Google Drive turned on' : 'Google mailbox connected')
   // Send what was waiting, starting with the next page
   await c.env.DB.batch([c.env.DB.prepare("UPDATE outbox SET next_at = ? WHERE sent_at IS NULL AND undo = ''").bind(now()), c.env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'last_queue'")])
   return c.redirect(`/editor/settings?ok=${wantsBackup ? 'backup' : 'mailbox'}`)

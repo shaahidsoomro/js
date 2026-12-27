@@ -12,7 +12,8 @@ import { Files, Statements } from '../views/submission'
 import { Field, names, origin, Page, STATUS, StatusTag, When } from '../views/ui'
 import { DraftNote } from './drafts'
 import { DECISIONS } from './office'
-import { AdviceList, adviceOf, cancel, inReview, invite, InviteForm, remind, reviewersFor, Reviews, reviewsOf } from './reviewing'
+import { AdviceList, adviceOf, cancel, inReview, invite, InviteForm, remind, Reviews, reviewsOf, TypeForm } from './reviewing'
+import { reviewersFor } from '../lib/reviewers'
 
 export const guests = new Hono<App>()
 guests.use('/guest/*', signedIn)
@@ -43,7 +44,7 @@ guests.get('/guest/papers/:id', async (c) => {
   const open = inReview(s)
   const [issue, people, files, reviews, advice, reviewers, draft] = await Promise.all([
     one<Issue>(db, 'SELECT * FROM issues WHERE id = ?', s.special_id), authorsOf(db, [s.id]), all<FileRow>(db, "SELECT * FROM files WHERE submission_id = ? AND kind = 'manuscript' ORDER BY id", s.id),
-    reviewsOf(db, s), adviceOf(db, s), open ? reviewersFor(db, s) : [], open ? draftOf(c, `advice-${s.id}-${s.round}`) : null,
+    reviewsOf(db, s), adviceOf(db, s), open ? reviewersFor(db, me(c), s) : [], open ? draftOf(c, `advice-${s.id}-${s.round}`) : null,
   ])
   const base = `/guest/papers/${s.id}`
   const mine = advice.find((a) => a.user_id === me(c).id && a.round === s.round)
@@ -52,7 +53,8 @@ guests.get('/guest/papers/:id', async (c) => {
     <div class="page-head"><div><h1 dir="auto">{s.title}</h1><p class="muted">Submission {s.id} · round {s.round} · received <When at={s.submitted_at} /></p></div><StatusTag status={s.status} /></div>
     <div class="columns"><div class="stack">
       <Reviews base={base} reviews={reviews} />
-      {open && <InviteForm c={c} base={base} reviewers={reviewers} />}
+      {open && <TypeForm s={s} asked />}
+      {open && <InviteForm c={c} base={base} s={s} authors={people.get(s.id) ?? []} reviewers={reviewers} />}
       <AdviceList s={s} advice={advice} />
       {open ? <form method="post" action={`${base}/advice`} class="panel fields" data-draft={`advice-${s.id}-${s.round}`} data-confirm="Send this recommendation to the journal's editors?"><h2>{mine ? 'Change your recommendation' : 'Recommend a decision'}</h2><DraftNote draft={draft} />
         <p class="muted">An editor of the journal reads this, decides, and writes to the author. The author does not learn what you recommended.</p>

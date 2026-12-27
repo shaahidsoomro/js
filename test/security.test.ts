@@ -92,7 +92,7 @@ describe('content', () => {
     expect(await v.get('/p/about')).toContain('The Journal of Integrative Humanities and Social Sciences (JIHSS) provides')
     await v.get('/p/about')
     expect(await v.get('/robots.txt')).toContain('Disallow: /\n')
-    const good = { name: 'New Name', acronym: 'NN', publisher: 'PAA', review_days: '21', issn_online: '20496303', launched: '1', accepting: '1' }
+    const good = { name: 'New Name', acronym: 'NN', publisher: 'PAA', review_days: '21', issn_online: '20496303', launched: '1', accepting: '1', review_type: 'double' }
     expect(await chief.post('/editor/settings', { ...good, issn_online: '2049-6304' }, 400)).toMatch(/ISSN/)
     expect(await chief.post('/editor/settings', { ...good, licence_url: 'javascript:alert(1)' }, 400)).toMatch(/web address/)
     await chief.post('/editor/settings', good)

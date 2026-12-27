@@ -15,6 +15,7 @@ export { origin } from '../lib/access'
 export { names }
 
 const NOTICES: Record<string, string> = {
+  orcid: 'Your review is now in your ORCID record.',
   doisgiven: 'The articles have their DOIs. They are sent to Crossref within the next hour or so.', doisagain: 'They are sent to Crossref again within a few minutes.', doischecked: 'The DOIs were looked up. The result is below.', issnchecked: 'The ISSN Portal has answered. The result is below.',
   mailbox: 'The mailbox is connected. Waiting email is sent within a few minutes.', testmail: 'The test email is on its way. If it does not arrive within a few minutes, see Email below.',
   twostep: 'Two-step sign-in is on. One thing is left: create your recovery codes.', twostepoff: 'Two-step sign-in is off.',
@@ -54,7 +55,7 @@ const LanguageLink: FC<{ c: C }> = ({ c }) => {
   return <a class="language" href={`${c.req.method === 'GET' ? c.req.path : '/'}?${query}`} hreflang={other} lang={other}>{LANGS[other]}</a>
 }
 /** Phrases the browser script shows. */
-const PHRASES = ['Draft saved at {time}.', 'The draft could not be saved. Please keep a copy of your text.', 'Delete this draft and start again?', 'The file is larger than 1 MB.', 'Copied', 'Copy failed', 'Please wait…', 'Author', 'Showing {shown} of {total}', 'The citation could not be loaded. Please try again.', 'The connection failed. Nothing you typed was lost; please try again.']
+const PHRASES = ['Reading the file…', 'Nothing was changed, because these fields are filled in already.', 'The details could not be read from this file. Please fill them in yourself.', 'Filled in from your file. Please check:', 'Chosen:', 'Choose the right one:', 'Nothing was found. Try the full English name, or leave the ROR ID empty.', 'Draft saved at {time}.', 'The draft could not be saved. Please keep a copy of your text.', 'Delete this draft and start again?', 'The file is larger than 1 MB.', 'Copied', 'Copy failed', 'Please wait…', 'Author', 'Showing {shown} of {total}', 'The citation could not be loaded. Please try again.', 'The connection failed. Nothing you typed was lost; please try again.']
 
 export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: string; head?: Child; citing?: boolean }>> = ({ c, title, description, head, citing, children }) => {
   const s = c.get('settings')

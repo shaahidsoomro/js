@@ -8,8 +8,8 @@ export const screens = (c: C): { link: string; name: string; everyday: boolean }
   const admin = !!me(c).is_admin
   return [
     { link: '/editor', name: 'Submissions', everyday: true }, { link: '/editor/issues', name: 'Issues', everyday: true }, { link: '/editor/content', name: 'Content', everyday: true },
-    { link: '/editor/letters', name: 'Letters', everyday: false }, { link: '/editor/indexing', name: 'Indexing', everyday: false },
-    ...(admin ? [{ link: '/editor/users', name: 'People', everyday: true }, { link: '/editor/logos', name: 'Logos', everyday: false }, { link: '/editor/certificates', name: 'Certificates', everyday: false }, { link: '/editor/emails', name: 'Emails', everyday: false }, { link: '/editor/plugins', name: 'Plugins', everyday: false }, { link: '/editor/settings', name: 'Settings', everyday: false }, { link: '/editor/health', name: 'Setup and health', everyday: true }] : []),
+    { link: '/editor/reviewers', name: 'Reviewers', everyday: true }, { link: '/editor/letters', name: 'Letters', everyday: false }, { link: '/editor/review-form', name: 'Review form', everyday: false }, { link: '/editor/indexing', name: 'Indexing', everyday: false },
+    ...(admin ? [{ link: '/editor/users', name: 'People', everyday: true }, { link: '/editor/logos', name: 'Logos', everyday: false }, { link: '/editor/certificates', name: 'Certificates', everyday: false }, { link: '/editor/emails', name: 'Emails', everyday: false }, { link: '/editor/plugins', name: 'Plugins', everyday: false }, { link: '/editor/settings', name: 'Settings', everyday: false }, { link: '/editor/log', name: 'Activity log', everyday: false }, { link: '/editor/health', name: 'Setup and health', everyday: true }] : []),
     ...(admin || me(c).is_publisher ? [{ link: '/publisher/office', name: 'Publisher', everyday: true }] : []),
     { link: '/editor/trash', name: 'Undo and trash', everyday: true },
   ]

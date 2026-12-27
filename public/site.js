@@ -132,7 +132,7 @@ all('form[data-draft]').forEach((form) => {
   }
   form.addEventListener('input', (e) => { if (e.target.type !== 'file') timer ||= setTimeout(save, 4000) })
   // Added and removed authors change the form without typing
-  form.addEventListener('click', (e) => { if (e.target.closest('[data-add], [data-remove]')) timer ||= setTimeout(save, 4000) })
+  form.addEventListener('click', (e) => { if (e.target.closest('[data-add], [data-remove], [data-ror-pick]')) timer ||= setTimeout(save, 4000) })
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && timer) save(true) })
   saveNow.set(form, save)
   stopSaving.set(form, () => { clearTimeout(timer); timer = 0; sending?.abort() })
@@ -180,6 +180,90 @@ all('form[data-wizard]').forEach((form) => {
   // Enter in a text field presses the sending button, even while its step is hidden
   form.querySelector('[data-wizard-send]').addEventListener('click', (e) => {
     if (at < steps.length - 1) { e.preventDefault(); next.click() } else if (!complete(steps.length)) e.preventDefault()
+  })
+})
+
+// A new submission starts with the file. What can be read in it fills the fields that are still empty
+all('[data-autofill]').forEach((box) => {
+  const form = box.closest('form')
+  const input = box.querySelector('input[type=file]')
+  const status = box.querySelector('[data-autofill-status]')
+  let latest = 0
+  box.querySelector('[data-autofill-note]').hidden = false
+  const label = (field) => form.querySelector(`label[for="${field.id}"]`)?.firstChild.textContent ?? field.name
+  input.addEventListener('change', async () => {
+    const turn = ++latest
+    const file = input.files[0]
+    status.textContent = ''
+    if (!file) return
+    if (file.size > 1024 * 1024) { status.textContent = say('The file is larger than 1 MB.'); return }
+    status.textContent = say('Reading the file…')
+    let found = null
+    try { found = await (await import('/autofill.js')).readManuscript(file) } catch (e) { console.warn(e.message) }
+    // Another file was chosen meanwhile
+    if (turn !== latest) return
+    const { language, ...texts } = found ?? {}
+    const filled = Object.entries(texts).filter(([name]) => form.elements[name] && !form.elements[name].value.trim())
+    if (!filled.length) { status.textContent = say(found && Object.keys(texts).length ? 'Nothing was changed, because these fields are filled in already.' : 'The details could not be read from this file. Please fill them in yourself.'); return }
+    if (!form.elements.title.value.trim()) form.elements.language.value = language
+    for (const [name, value] of filled) {
+      const field = form.elements[name]
+      field.value = value
+      const more = field.closest('details')
+      if (more) more.open = true
+    }
+    form.elements.title.dispatchEvent(new Event('input', { bubbles: true }))
+    status.textContent = `${say('Filled in from your file. Please check:')} ${filled.map(([name]) => label(form.elements[name])).join(root.lang === 'ur' ? '، ' : ', ')}`
+  })
+})
+
+// Affiliations: the public registry gives the usual name and number
+all('[data-authors]').forEach((box) => {
+  box.querySelectorAll('[data-ror]').forEach((x) => { x.hidden = false })
+  box.querySelector('template').content.querySelector('[data-ror]').hidden = false
+  const part = (row, name) => row.querySelector(`[name="${name}"]`)
+  // A number belongs to the name it came with
+  box.addEventListener('input', (e) => { if (e.target.name === 'author_affiliation') part(e.target.closest('.author'), 'author_ror').value = '' })
+  box.addEventListener('click', async (e) => {
+    const row = e.target.closest('.author')
+    const find = e.target.closest('[data-ror-find]')
+    const pick = e.target.closest('[data-ror-pick]')
+    if (pick) {
+      const place = JSON.parse(pick.dataset.rorPick)
+      part(row, 'author_affiliation').value = place.name
+      part(row, 'author_ror').value = place.id
+      const country = part(row, 'author_country')
+      if (!country.value) country.value = place.country
+      row.querySelector('[data-ror-list]').replaceChildren()
+      const status = row.querySelector('[data-ror-status]')
+      status.textContent = `${say('Chosen:')} ${place.name}`
+      country.dispatchEvent(new Event('input', { bubbles: true }))
+      row.querySelector('[data-ror-find]').focus()
+      return
+    }
+    if (!find) return
+    const status = row.querySelector('[data-ror-status]')
+    const list = row.querySelector('[data-ror-list]')
+    list.replaceChildren()
+    status.textContent = say('Please wait…')
+    find.disabled = true
+    try {
+      const r = await fetch(`/ror?${new URLSearchParams({ q: part(row, 'author_affiliation').value })}`, { headers: { 'x-form': '1' } })
+      const places = await r.json()
+      if (!r.ok) throw new Error(places.error)
+      status.textContent = places.length ? say('Choose the right one:') : say('Nothing was found. Try the full English name, or leave the ROR ID empty.')
+      list.append(...places.map((p) => {
+        const item = document.createElement('li')
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'button quiet small'
+        button.dataset.rorPick = JSON.stringify(p)
+        button.textContent = [p.name, p.town, p.country].filter(Boolean).join(', ')
+        item.append(button)
+        return item
+      }))
+    } catch (error) { status.textContent = error instanceof SyntaxError || error instanceof TypeError ? say('The connection failed. Nothing you typed was lost; please try again.') : error.message }
+    find.disabled = false
   })
 })
 

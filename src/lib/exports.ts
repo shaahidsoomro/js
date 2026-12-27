@@ -7,11 +7,11 @@ const paragraphs = (text: string, tag = 'p') => text.split(/\n+/).filter((p) => 
 const other = (a: Article) => (a.language === 'ur' ? 'en' : 'ur')
 /** Affiliations without repetition, and which one each author has. */
 const places = (a: Article) => {
-  const found: { name: string; country: string }[] = []
+  const found: { name: string; country: string; ror: string }[] = []
   const of = a.authors.map((x) => {
     if (!x.affiliation) return -1
-    const at = found.findIndex((p) => p.name === x.affiliation && p.country === x.country)
-    return at >= 0 ? at : found.push({ name: x.affiliation, country: x.country }) - 1
+    const at = found.findIndex((p) => p.name === x.affiliation && p.country === x.country && p.ror === x.ror)
+    return at >= 0 ? at : found.push({ name: x.affiliation, country: x.country, ror: x.ror }) - 1
   })
   return { found, of }
 }
@@ -39,7 +39,7 @@ export function jats(a: Article, s: Settings, notices: Notice[], base: string) {
 <article-meta>${el('article-id', a.id, ' pub-id-type="publisher-id"')}${el('article-id', a.doi, ' pub-id-type="doi"')}<article-categories><subj-group subj-group-type="heading">${el('subject', a.section)}</subj-group></article-categories>
 <title-group>${el('article-title', a.title)}${a.title_alt ? `<trans-title-group xml:lang="${other(a)}">${el('trans-title', a.title_alt)}</trans-title-group>` : ''}</title-group>
 <contrib-group>${a.authors.map((x, i) => `<contrib contrib-type="author">${el('contrib-id', x.orcid && `https://orcid.org/${x.orcid}`, ' contrib-id-type="orcid"')}<name>${el('surname', x.family_name)}${el('given-names', x.given_name)}</name>${of[i]! >= 0 ? `<xref ref-type="aff" rid="aff${of[i]! + 1}"/>` : ''}</contrib>`).join('')}</contrib-group>
-${found.map((p, i) => `<aff id="aff${i + 1}">${el('institution', p.name)}${country(p.country)}</aff>`).join('')}
+${found.map((p, i) => `<aff id="aff${i + 1}">${p.ror ? `<institution-wrap>${el('institution', p.name)}${el('institution-id', `https://ror.org/${p.ror}`, ' institution-id-type="ROR"')}</institution-wrap>` : el('institution', p.name)}${country(p.country)}</aff>`).join('')}
 <pub-date date-type="pub" publication-format="electronic" iso-8601-date="${year}-${month}-${date}"><day>${date}</day><month>${month}</month><year>${year}</year></pub-date>${el('volume', a.issue.volume)}${el('issue', a.issue.number)}${el('fpage', firstPage(a.pages))}${el('lpage', lastPage(a.pages))}
 ${s.licence_url ? `<permissions><ali:free_to_read/><license license-type="open-access" xlink:href="${xml(s.licence_url)}">${el('ali:license_ref', s.licence_url)}${el('license-p', `This article is published under the ${s.licence_name || 'licence'} licence.`)}</license></permissions>` : ''}
 <self-uri xlink:href="${xml(url)}"/>${a.galley ? `<self-uri content-type="pdf" xlink:href="${xml(url)}/pdf"/>` : ''}

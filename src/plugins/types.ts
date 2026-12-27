@@ -1,7 +1,7 @@
 import type { Hono } from 'hono'
 import type { Child } from 'hono/jsx'
 import type { Step } from '../lib/undo'
-import type { App, Article, C, Env, Settings, Submission, User } from '../types'
+import type { App, Article, C, Env, Review, Settings, Submission, User } from '../types'
 
 export interface PluginSetting { key: string; label: string; hint?: string; rows?: number; checkbox?: boolean; required?: boolean; check?: (value: string) => string }
 
@@ -38,6 +38,8 @@ export interface Plugin {
   facts?(s: Settings): [string, string][]
   articleAside?(c: C, a: Article): Promise<Child>
   authorPanel?(c: C, s: Submission): Promise<Child>
+  /** On the page of the person who writes this review. */
+  reviewPanel?(c: C, r: Review): Promise<Child>
   editorPanel?(c: C, s: Submission): Promise<Child>
   /** Extra sources for the content security policy. */
   csp?: { script?: string; connect?: string }

@@ -2,6 +2,7 @@ import type { FC } from 'hono/jsx'
 import { type Author, type FileRow, type Issue, type Submission, UserError } from '../types'
 import { issueName } from '../lib/db'
 import { countries, country, email, orcid, type readForm, strings, text } from '../lib/form'
+import { ror } from '../lib/ror'
 import { day } from '../lib/text'
 import { lang, LANGS, t } from '../lib/i18n'
 import { Field } from './ui'
@@ -28,10 +29,14 @@ const AuthorRow: FC<{ a?: Partial<NewAuthor>; n: number }> = ({ a, n }) => (
       <div class="pair"><Field label={t('Given name')} name="author_given" id={`given-${n}`} value={a?.given_name} max={100} /><Field label={t('Family name')} name="author_family" id={`family-${n}`} value={a?.family_name} max={100} /></div>
       <div class="pair"><Field label={t('Email')} name="author_email" id={`email-${n}`} type="email" value={a?.email} max={254} /><Field label={t('ORCID iD')} name="author_orcid" id={`orcid-${n}`} value={a?.orcid} optional /></div>
       <div class="pair"><Field label={t('Affiliation')} name="author_affiliation" id={`aff-${n}`} value={a?.affiliation} max={300} optional /><Field label={t('Country')} name="author_country" id={`country-${n}`} value={a?.country} options={countries()} optional /></div>
+      <div class="pair"><Field label={t('ROR ID of the affiliation')} name="author_ror" id={`ror-${n}`} value={a?.ror} max={60} optional /><FindPlace /></div>
     </div>
     <button type="button" class="button danger small" data-remove hidden>{t('Remove this author')}</button>
   </fieldset>
 )
+
+/** Looks the affiliation up in the public registry. Shown by the browser script, which does the work. */
+const FindPlace = () => <div class="ror" data-ror hidden><button type="button" class="button quiet small" data-ror-find>{t('Find the affiliation in ROR')}</button><p role="status" data-ror-status></p><ul class="bare" data-ror-list></ul></div>
 
 export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<NewAuthor>[]; sections: { id: number; title: string; description: string }[]; specials?: Issue[] }> = ({ s, authors, sections, specials = [] }) => (
   <>
@@ -67,6 +72,7 @@ const AuthorRowTemplate = () => {
       <div class="pair">{input('Given name', 'author_given', 'text', true, 100)}{input('Family name', 'author_family', 'text', true, 100)}</div>
       <div class="pair">{input('Email', 'author_email', 'email', true, 254)}{input('ORCID iD', 'author_orcid', 'text', false)}</div>
       <div class="pair">{input('Affiliation', 'author_affiliation', 'text', false)}<label class="field"><strong>{t('Country')}<span class="muted">{' '}{t('(optional)')}</span></strong><select name="author_country">{countries().map(([v, l]) => <option value={v}>{l}</option>)}</select></label></div>
+      <div class="pair">{input('ROR ID of the affiliation', 'author_ror', 'text', false, 60)}<FindPlace /></div>
     </div><button type="button" class="button danger small" data-remove>{t('Remove this author')}</button></fieldset>
   )
 }
@@ -76,12 +82,12 @@ export function readSubmission(f: Form, sections: { id: number }[], specials: { 
   if (!sections.some((s) => s.id === section)) throw new UserError('Please choose a section from the list.')
   const special = Number(text(f, 'special', 'Special issue', { optional: true })) || null
   if (special && !specials.some((i) => i.id === special)) throw new UserError('This special issue takes no more papers. Please choose another option.')
-  const [given, family, mails, ids, places, nations] = ['given', 'family', 'email', 'orcid', 'affiliation', 'country'].map((k) => strings(f, `author_${k}`)) as [string[], string[], string[], string[], string[], string[]]
+  const [given, family, mails, ids, places, nations, rors] = ['given', 'family', 'email', 'orcid', 'affiliation', 'country', 'ror'].map((k) => strings(f, `author_${k}`)) as [string[], string[], string[], string[], string[], string[], string[]]
   if (!given.length || given.length > 50) throw new UserError('Please name between 1 and 50 authors.')
   const authors: NewAuthor[] = given.map((g, i) => {
     if (!g || !family[i] || !mails[i]) throw new UserError(t('Author {n}: given name, family name and email are required.', { n: i + 1 }))
     if (Math.max(g.length, family[i]!.length) > 100 || (places[i] ?? '').length > 300) throw new UserError(t('Author {n}: a field is too long.', { n: i + 1 }))
-    return { given_name: g, family_name: family[i]!, email: email(mails[i]!), orcid: orcid(ids[i] ?? ''), affiliation: places[i] ?? '', country: country(nations[i] ?? '') }
+    return { given_name: g, family_name: family[i]!, email: email(mails[i]!), orcid: orcid(ids[i] ?? ''), affiliation: places[i] ?? '', country: country(nations[i] ?? ''), ror: ror(rors[i] ?? '') }
   })
   if (new Set(authors.map((a) => a.email)).size !== authors.length) throw new UserError('Each author needs a different email address.')
   const language = text(f, 'language', 'Language of the article') === 'ur' ? 'ur' as const : 'en' as const
@@ -95,7 +101,7 @@ export const saveDeclarations = (db: D1Database, submission: number, d: Declarat
   db.prepare(`UPDATE submissions SET ${DECLARATIONS.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...DECLARATIONS.map(([k]) => d[k]), submission)
 export const saveAuthors = (db: D1Database, submission: number, authors: NewAuthor[]) => [
   db.prepare('DELETE FROM authors WHERE submission_id = ?').bind(submission),
-  ...authors.map((a, i) => db.prepare('INSERT INTO authors (submission_id, position, given_name, family_name, email, affiliation, country, orcid) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(submission, i, a.given_name, a.family_name, a.email, a.affiliation, a.country, a.orcid)),
+  ...authors.map((a, i) => db.prepare('INSERT INTO authors (submission_id, position, given_name, family_name, email, affiliation, country, orcid, ror) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(submission, i, a.given_name, a.family_name, a.email, a.affiliation, a.country, a.orcid, a.ror)),
 ]
 
 export const Files: FC<{ files: FileRow[]; anonymous?: boolean }> = ({ files, anonymous }) => files.length ? (

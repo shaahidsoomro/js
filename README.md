@@ -1,6 +1,6 @@
 # Journal of Integrative Humanities and Social Sciences
 
-A complete journal website that runs on Cloudflare: public site, submissions, double-anonymous peer review, editorial decisions, copyediting, proofs, issues and publication, in English and Urdu.
+A complete journal website that runs on Cloudflare: public site, submissions, double-anonymous, single-anonymous or open peer review, editorial decisions, copyediting, proofs, issues and publication, in English and Urdu.
 
 | Need | Service |
 |---|---|
@@ -117,6 +117,16 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 - **Reminders to reviewers:** three days before the deadline; once after a week without an answer to the invitation; and after the deadline up to three times, at least five days apart. Editors can also send one with *Remind*, at most once a day
 - **Letters:** decisions can start from a shared letter under **Letters**. Parts in `[[ ]]` must be completed before the decision can be sent
 - **Drafts:** submissions, revisions, reviews and decisions save themselves while people type. Chosen files are not saved. Only the writer can see a draft; it is deleted when the form is sent, or after 180 days, and is not part of the backup
+
+## Submission and review
+
+- **Submission** has five steps and starts with the file. The author's browser reads a DOCX or PDF file (`public/autofill.js`) and fills in the title, abstract, keywords, references and statements that are still empty. Authors are not guessed, and DOC files cannot be read.
+- **Affiliations** can be found in the [Research Organization Registry](https://ror.org). The ROR ID goes into the article page, JATS and Crossref files.
+- **Kind of review**: choose the usual one under *Settings*, or another one for a single paper before its first reviewer is invited. When you change the usual one, also change the peer review policy page and the homepage labels.
+- **Reviewers** (`/editor/reviewers`) shows interests, open and finished reviews, how often people answer and accept, and conflicts they stated. An invitation is refused when a conflict is likely (same institution, a stated conflict, an author of the paper), unless the editor ticks a box; the log keeps that.
+- **Review form** (`/editor/review-form`) adds your own questions, for all sections or one.
+- **ORCID credit** is a plugin. It needs ORCID membership (`npx wrangler secret put ORCID_CLIENT_ID` and `ORCID_CLIENT_SECRET`), an ISSN and the publisher's ROR ID. Register `https://<your address>/orcid/return` as the redirect address. The record shows the journal and the year, never the paper.
+- **Activity log** (`/editor/log`, administrators) lists every change in the office and every step of a submission, and downloads as CSV. An administrator does not see entries about papers they wrote.
 
 ## Production
 
