@@ -27,6 +27,7 @@ export const DETAILS = {
   issue: ['The issue', 'Vol. 1 No. 2 (2026)'],
   amount: ['The fee', 'PKR 15000'],
   result: ['What the office decided about the fee', 'We have received your payment. Thank you.'],
+  notice: ['The type of notice: correction, expression of concern or retraction', 'correction'],
   reference: ['Payment reference the author entered', 'HBL-204518'],
 } as const
 
@@ -51,6 +52,8 @@ export const MESSAGES = define({
     body: 'Dear {name},\n\n{document} of your article "{title}" is ready for you to check. Please send your answer on the journal website.\n\n{note}' },
   published: { group: 'Authors', name: 'Article published', details: ['title', 'issue'], subject: 'Published: {title}', button: 'Read your article',
     body: 'Dear {name},\n\nCongratulations. Your article "{title}" is now published in {issue}.\n\nThank you for choosing {journal}.' },
+  notice: { group: 'Authors', name: 'Correction or retraction published', details: ['title', 'notice', 'message'], needs: ['notice', 'message'], subject: 'Notice about your article: {title}', button: 'Open the article',
+    body: 'Dear {name},\n\nThe journal has published a notice with your article "{title}". Type of notice: {notice}.\n\n{message}\n\nIf you disagree or have questions, please reply to this message.' },
   fee_due: { group: 'Authors', name: 'Publication fee due', details: ['title', 'amount'], needs: ['amount'], subject: 'Publication fee: {title}', button: 'See how to pay',
     body: 'Dear {name},\n\nYour article "{title}" has been accepted. The publication fee is {amount}.\n\nThe submission page has payment instructions, and a form to ask for a waiver.' },
   fee_answer: { group: 'Authors', name: 'Answer about the fee', details: ['title', 'result'], needs: ['result'], subject: 'Publication fee: {title}', button: 'Open your submission',

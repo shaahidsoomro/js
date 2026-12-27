@@ -56,7 +56,7 @@ export async function person(by: Client, email: string, roles: Fields = {}) {
 }
 export const pdf = (name = 'paper.pdf') => new File([PDF], name, { type: 'application/pdf' })
 export const manuscript = (over: Fields = {}): Fields => ({
-  section: '1', language: 'en', title: 'Kinship and labour in Skardu', abstract: 'An abstract about households.', keywords: 'kinship; labour', refs: 'Ref one\nRef two', note: 'Secret cover note', declarations: 'Funded by the Hidden Grant.',
+  section: '1', language: 'en', title: 'Kinship and labour in Skardu', abstract: 'An abstract about households.', keywords: 'kinship; labour', refs: 'Ref one\nRef two', note: 'Secret cover note', funding: 'Funded by the Hidden Grant.', conflicts: 'None.', ethics: 'Does not apply.', data_access: 'Field notes stay closed.', ai_use: 'None.',
   author_given: ['Sana', 'Omar'], author_family: ['Author', 'Coauthor'], author_email: ['author@example.org', 'coauthor@example.org'], author_orcid: ['', ''], author_affiliation: ['Example University', ''], author_country: ['PK', 'GB'],
   file: pdf('Sana Author draft.pdf'), original: '1', agreed: '1', ...over,
 })
@@ -69,3 +69,5 @@ export async function produce(editor: Client, author: Client, id: number) {
   await editor.post(`/production/${id}/send`, { stage: 'typesetting', file: pdf('proof.pdf') })
   await author.post(`/production/${id}/reply`, { stage: 'proof_author', approved: '1' })
 }
+/** A small Word file whose details, comment and tracked change carry the name Zubaida Author. */
+export const WORD = Buffer.from('UEsDBBQAAAAIAP2Cm13HHBc8CgAAAAgAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbLMJqSxILda3AwBQSwMEFAAAAAgA/YKbXdWKjsV5AAAAqgAAABEAAAB3b3JkL2RvY3VtZW50LnhtbLMpt0rJTy7NTc0rsbMpt0rKT6kE0QUgIjOvWAFIptgqGSoBGYmlJRn5RbZKUaVJiZkpiQqOYD5IJiWxJNVWycjAyEzXwBCIQgwMrMAoSglkThGIKLFzApqtUJJaUaJQXJJYWWyjDxIEkUVgEmgbmC4AkxCH6CO5DgBQSwMEFAAAAAgA/YKbXbR2tflCAAAAWAAAABEAAAB3b3JkL2NvbW1lbnRzLnhtbLMpt0rOz81NzSsptrOBsxXKrTJTbJUMlICMxNKSjPwiW6Wo0qTEzJREBUcwHySTmZdZkpmYUwyUc1TSt7PRRzILAFBLAwQUAAAACAD9gptdnT6Wh18AAACiAAAAEQAAAGRvY1Byb3BzL2NvcmUueG1ss0kusErOL0oNKMovSC0qyUwttrNJSbYqySzJSbXzTi0oUQAzbfThgiDp5KLUxJL8Iruo0qTEzJREBcfSkoz8IrAimJQN0OCcxOIS3/yUzLTM1BSnSgzVmCrAYmjOAQBQSwMEFAAAAAgA/YKbXY5sbsRBAAAAVAAAABAAAABkb2NQcm9wcy9hcHAueG1sswkoyi9ILSrJTC22s3HOzy1IzKu0iypNSsxMSVRwLC3JyC9S8MwrLsksKS1JtdGHqbAJSEwH6rC00YcwgDTCHABQSwECFAMUAAAACAD9gptdxxwXPAoAAAAIAAAAEwAAAAAAAAAAAAAAgAEAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUAxQAAAAIAP2Cm13Vio7FeQAAAKoAAAARAAAAAAAAAAAAAACAATsAAAB3b3JkL2RvY3VtZW50LnhtbFBLAQIUAxQAAAAIAP2Cm120drX5QgAAAFgAAAARAAAAAAAAAAAAAACAAeMAAAB3b3JkL2NvbW1lbnRzLnhtbFBLAQIUAxQAAAAIAP2Cm12dPpaHXwAAAKIAAAARAAAAAAAAAAAAAACAAVQBAABkb2NQcm9wcy9jb3JlLnhtbFBLAQIUAxQAAAAIAP2Cm12ObG7EQQAAAFQAAAAQAAAAAAAAAAAAAACAAeIBAABkb2NQcm9wcy9hcHAueG1sUEsFBgAAAAAFAAUAPAEAAFECAAAAAA==', 'base64')

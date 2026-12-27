@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backup, checkBackup } from '../src/lib/backup'
+import { backup, backupData, checkBackup } from '../src/lib/backup'
 import { admin, Client, manuscript, PDF, person, prepare } from './helpers'
 
 const GMAIL = 'https://www.googleapis.com/auth/gmail.send'
@@ -37,8 +37,10 @@ describe('backup', () => {
         const body = await new Response(init.body).text()
         const id = `copy-${++made}`
         copies.set(id, { name: url.searchParams.get('name')!, parent: url.searchParams.get('parent')!, body })
-        return Response.json({ id, size: String(body.length) })
+        return Response.json({ id, size: String(Buffer.byteLength(body)) })
       }
+      if (init.method === 'DELETE') { copies.delete(url.pathname.split('/').pop()!); return new Response(null, { status: 204 }) }
+      if (url.searchParams.get('q')?.includes('createdTime')) return Response.json({ files: [...copies.keys()].filter((id) => id === 'old') .map((id) => ({ id })) })
       if (url.pathname === '/drive/v3/files' && init.method === 'POST') return Response.json({ id: `folder-${++made}` })
       if (url.pathname === '/drive/v3/files') return Response.json({ files: [...copies.keys()].map((id) => ({ id })) })
       if (url.searchParams.get('fields') === 'trashed') return Response.json({ trashed: binned })
@@ -119,6 +121,35 @@ describe('backup', () => {
     expect((await file())!.backup_id).not.toBe('')
     expect(await chief.get('/editor')).toContain('The Google Drive API is off')
   })
+  it('copies the database without anything that opens an account', async () => {
+    copies.set('old', { name: 'database 2020', parent: '', body: '' })
+    await env.DB.prepare("INSERT INTO recovery_codes (code_hash, user_id) VALUES ('hash-of-a-code', 1)").run()
+    await env.DB.prepare("UPDATE users SET totp_secret = 'TOPSECRETKEY' WHERE id = 1").run()
+    await backupData(env)
+    expect(copies.has('old')).toBe(false)
+    const copy = [...copies.values()].find((x) => x.name.startsWith('database '))!
+    const { tables } = JSON.parse(copy.body)
+    expect(tables.submissions.rows).toHaveLength(1)
+    expect(tables.submissions.columns).toContain('ai_use')
+    expect(tables.users.columns).toContain('email')
+    expect(tables.pages.rows.flat().join()).toContain('double-anonymized')
+    for (const secret of ['scrypt:', 'TOPSECRETKEY', 'hash-of-a-code', 'token=', 'password_hash']) expect(copy.body).not.toContain(secret)
+    for (const t of ['sessions', 'tokens', 'recovery_codes', 'mailbox', 'outbox']) expect(tables).not.toHaveProperty(t)
+    expect(await chief.get('/editor/settings')).toContain('The database was last copied on')
+    // The download is the same document
+    expect(Object.keys(JSON.parse(await chief.get('/editor/settings/export')).tables)).toEqual(Object.keys(tables))
+    refuse = Response.json({ error: { message: 'x', errors: [{ reason: 'storageQuotaExceeded' }] } }, { status: 403 })
+    await backupData(env)
+    expect(await chief.get('/editor')).toContain('Google Drive is full')
+  })
+  it('finds its copies again after a disconnection', async () => {
+    const before = await env.DB.prepare('SELECT backup_folder FROM mailbox').first('backup_folder')
+    const kept = (await file())!.backup_id
+    await chief.post('/editor/settings/mail/disconnect')
+    await chief.get((await connect('/editor/settings/backup/connect').catch(() => connect('/editor/settings/mail/connect'))).back, 302)
+    expect(await env.DB.prepare('SELECT backup_folder FROM mailbox').first('backup_folder')).toBe(before)
+    expect((await file())!.backup_id).toBe(kept)
+  })
   it('starts again in the Drive of another mailbox', async () => {
     const before = await env.DB.prepare('SELECT backup_folder FROM mailbox').first('backup_folder')
     account = 'office@pakanthro.org'
@@ -131,6 +162,7 @@ describe('backup', () => {
     const editor = await person(chief, 'ed@example.org', { is_editor: '1' })
     await editor.get('/editor/settings/backup/connect', 403)
     await editor.post('/editor/settings/backup/stop', {}, 403)
+    await editor.get('/editor/settings/export', 403)
     await chief.post('/editor/settings/backup/stop')
     await due()
     await env.DB.prepare("UPDATE files SET backup_id = ''").run()

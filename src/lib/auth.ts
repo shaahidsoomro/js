@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { type App, type C, type User, UserError } from '../types'
 import { inDays, now, one, run } from './db'
+import { stepOf } from './totp'
 
 const SESSION_DAYS = 14
 const COST = { N: 2 ** 14, r: 8, p: 5, maxmem: 32 * 1024 * 1024 }
@@ -24,7 +25,7 @@ export async function checkPassword(password: string, stored: string | null) {
 }
 
 const newToken = () => randomBytes(32).toString('base64url')
-async function digest(token: string) {
+export async function digest(token: string) {
   return Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))).toString('hex')
 }
 
@@ -36,9 +37,13 @@ const cookieName = (c: C) => (new URL(c.req.url).protocol === 'https:' ? '__Host
 /** Proof that a request returning from another site began in this session. */
 export const sessionProof = async (c: C, purpose: string) => Buffer.from(await digest(`${purpose}:${getCookie(c, cookieName(c)) ?? ''}`)).toString('hex')
 
-export async function signIn(c: C, userId: number) {
+/** Start a session. A pending one opens nothing until the second step is done. */
+export async function signIn(c: C, userId: number, pending = false) {
   const token = newToken()
-  await run(c.env.DB, 'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)', await digest(token), userId, inDays(SESSION_DAYS))
+  // The session this replaces must not stay open
+  const before = getCookie(c, cookieName(c))
+  if (before) await run(c.env.DB, 'DELETE FROM sessions WHERE token_hash = ?', await digest(before))
+  await run(c.env.DB, 'INSERT INTO sessions (token_hash, user_id, expires_at, pending) VALUES (?, ?, ?, ?)', await digest(token), userId, inDays(pending ? 1 / 144 : SESSION_DAYS), pending ? 1 : 0)
   setCookie(c, cookieName(c), token, { httpOnly: true, secure: new URL(c.req.url).protocol === 'https:', sameSite: 'Lax', path: '/', maxAge: SESSION_DAYS * 86_400 })
 }
 
@@ -51,8 +56,28 @@ export async function signOut(c: C) {
 export async function currentUser(c: C): Promise<User | null> {
   const token = getCookie(c, cookieName(c))
   if (!token) return null
-  return one<User>(c.env.DB, 'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0', await digest(token), now())
+  return one<User>(c.env.DB, 'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND s.pending = 0 AND u.disabled = 0', await digest(token), now())
 }
+
+/** The person who gave the right password and still has to enter a code. Each try is counted, and five end it. */
+export async function pendingUser(c: C, trying = false): Promise<User | null> {
+  const token = getCookie(c, cookieName(c))
+  if (!token) return null
+  const hash = await digest(token)
+  if (trying && !(await run(c.env.DB, 'UPDATE sessions SET tries = tries + 1 WHERE token_hash = ? AND pending = 1 AND tries < 5', hash))) return null
+  return one<User>(c.env.DB, 'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND s.pending = 1 AND u.disabled = 0', hash, now())
+}
+export const endOtherSessions = async (c: C, userId: number) => run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', userId, await digest(getCookie(c, cookieName(c)) ?? ''))
+
+/** Check a code from the app or a recovery code, and use it up. */
+export async function checkCode(db: D1Database, user: User, code: string) {
+  if (!/^\d{6}$/.test(code)) return !!(await run(db, 'DELETE FROM recovery_codes WHERE code_hash = ? AND user_id = ?', await digest(code.toLowerCase().replace(/-/g, '')), user.id))
+  const step = stepOf(user.totp_secret, code)
+  return !!step && !!(await run(db, 'UPDATE users SET totp_step = ? WHERE id = ? AND totp_on = 1 AND totp_step < ?', step, user.id, step))
+}
+
+/** Only paths on this site; "//host" and "/\\host" lead elsewhere. */
+export const safeNext = (next: string) => (/^\/(?![/\\])[\w\-./]*$/.test(next) ? next : '/dashboard')
 
 /** Create a single-use emailed token. Earlier ones of the same kind stop working. */
 export async function issueToken(db: D1Database, userId: number, kind: 'verify' | 'password', days: number) {

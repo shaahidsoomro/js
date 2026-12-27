@@ -15,7 +15,7 @@ export interface Env {
 export interface User {
   id: number; email: string; given_name: string; family_name: string; affiliation: string; country: string
   orcid: string; interests: string; is_admin: number; is_editor: number; is_reviewer: number; is_copyeditor: number
-  verified_at: string | null; disabled: number
+  verified_at: string | null; disabled: number; totp_secret: string; totp_on: number; totp_step: number
 }
 
 export type Settings = Record<string, string>
@@ -30,7 +30,7 @@ export type Stage = '' | 'copyediting' | 'copyedit_author' | 'typesetting' | 'pr
 
 export interface Submission {
   id: number; submitter_id: number; section_id: number; issue_id: number | null; title: string; abstract: string
-  keywords: string; refs: string; note: string; declarations: string; status: Status; round: number; pages: string; doi: string
+  keywords: string; refs: string; note: string; declarations: string; funding: string; conflicts: string; ethics: string; data_access: string; ai_use: string; status: Status; round: number; pages: string; doi: string
   stage: Stage; staff_id: number | null; language: 'en' | 'ur'; title_alt: string; abstract_alt: string
   submitted_at: string; published_at: string | null; updated_at: string
 }
@@ -43,7 +43,10 @@ export interface Review {
 }
 
 /** A published article with what lists and citations need. */
-export interface Article extends Submission { section: string; issue: Issue; authors: Author[]; galley: number; views: number; downloads: number }
+export interface Article extends Submission { section: string; issue: Issue; authors: Author[]; galley: number; views: number; downloads: number; /** The most serious notice. */ notice: NoticeKind | null }
+
+export type NoticeKind = 'correction' | 'concern' | 'retraction'
+export interface Notice { id: number; submission_id: number; kind: NoticeKind; body: string; created_at: string }
 
 /** A problem the person can fix. Shown to them as written. */
 export class UserError extends Error {

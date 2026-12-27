@@ -8,13 +8,14 @@ import { type App, type C, type Env, type PageLink, type Settings, UserError } f
 import { currentUser } from './lib/auth'
 import { now, run } from './lib/db'
 import { type Lang, LANGS, t, withLang } from './lib/i18n'
-import { backup } from './lib/backup'
+import { backup, backupData } from './lib/backup'
 import { deliver } from './lib/mail'
 import { active, PLUGINS } from './plugins'
 import { account } from './routes/account'
 import { editor } from './routes/editor'
 import { feeds } from './routes/feeds'
 import { production } from './routes/production'
+import { twostep } from './routes/twostep'
 import { publicRoutes } from './routes/public'
 import { workspace } from './routes/workspace'
 import { daily } from './daily'
@@ -69,6 +70,7 @@ app.use(bodyLimit({ maxSize: 4 * 1024 * 1024, onError: () => { throw new UserErr
 app.route('/', publicRoutes)
 app.route('/', feeds)
 app.route('/', account)
+app.route('/', twostep)
 app.route('/', workspace)
 app.route('/', production)
 app.route('/', editor)
@@ -99,6 +101,8 @@ const background = async (env: Env, settings: Settings, urgent: boolean) => {
   const time = now()
   try {
     if (await claim('last_daily', time.slice(0, 10), time.slice(0, 10))) await daily(env)
+    // On a visit of its own, because one visit may use only a little processor time
+    else if (await claim('last_data', time.slice(0, 10), time.slice(0, 10))) return await backupData(env)
     if (!(await claim('last_queue', new Date(Date.now() - 5 * 60_000).toISOString(), time)) && !urgent) return
   } catch (e) { return console.error(e) }
   for (const work of [() => deliver(env), () => backup(env), ...active(settings).map((p) => () => p.tick?.(env, settings))]) {

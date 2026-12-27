@@ -55,6 +55,8 @@ await run("INSERT INTO reviews (submission_id, reviewer_id, round, status, due_a
 const usage = []
 for (let d = 0; d < 370; d += 3) for (let a = 1; a <= papers.length; a++) if (d < issues[papers[a - 1][2] - 1][3]) usage.push(db.prepare('INSERT INTO usage_daily VALUES (?, ?, ?, ?)').bind(a, at(d).slice(0, 10), 8 + ((d * 7 + a * 5) % 13), 3 + ((d * 5 + a * 3) % 7)))
 for (let i = 0; i < usage.length; i += 100) await db.batch(usage.slice(i, i + 100))
+await run("UPDATE submissions SET declarations = '', funding = 'Demonstration text: no funding.', conflicts = 'None.', ethics = 'Demonstration text: approved by an example committee. Everyone interviewed gave consent.', data_access = 'Field notes stay closed to protect the people in them.', ai_use = 'None.'")
+await run("INSERT INTO notices (submission_id, kind, body, user_id, created_at) VALUES (5, 'correction', 'Demonstration notice: the totals in table 2 were added up wrongly and have been replaced. The findings do not change.', 1, ?), (6, 'retraction', 'Demonstration notice: the journal has retracted this article because its interviews cannot be verified. The authors agree.', 1, ?)", at(30), at(20))
 await run('INSERT INTO announcements (title, body, published_at) VALUES (?, ?, ?)', 'Demonstration announcement: call for papers', 'This is demonstration text for an announcement.', at(20))
 await run("INSERT INTO board (name, role, affiliation, position) VALUES ('Example Person', 'Editor-in-chief', 'Example University', 0), ('Sample Person', 'Associate editors', 'Sample Institute', 1)")
 await run("UPDATE users SET is_copyeditor = 1 WHERE email = 'copyeditor@example.org'")

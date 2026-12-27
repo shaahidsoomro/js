@@ -10,7 +10,7 @@ import { t } from '../lib/i18n'
 import { mail } from '../lib/mail'
 import { day } from '../lib/text'
 import { Check, Field, origin, Page, STAGES, StatusTag, When } from '../views/ui'
-import { Files, readSubmission, saveAuthors, SubmissionFields } from '../views/submission'
+import { Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
 
 import { active } from '../plugins'
 import { AuthorCheck, Notes, stageNotes, Steps } from './production'
@@ -49,7 +49,7 @@ workspace.get('/submit', async (c) => {
   return c.html(<Page c={c} title={t('Submit a manuscript')}><div class="page-head"><h1>{t('Submit a manuscript')}</h1></div>
     <form method="post" enctype="multipart/form-data" class="panel fields">
       <SubmissionFields authors={[me(c)]} sections={await openSections(c.env.DB)} />
-      <Field label={t('Manuscript file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the file, because reviewers will read it.')} />
+      <Field label={t('Manuscript file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text, because reviewers will read it. Names in the file’s properties, comments and tracked changes are removed for you.')} />
       <Field label={t('Note to the editor')} name="note" rows={4} max={5000} optional hint={t('Reviewers do not see this.')} />
       <Check name="original" required label={t('This work is original and is not under review elsewhere.')} />
       <Check name="agreed" required label={t('Every author has approved this submission, and the file does not show author names.')} />
@@ -64,10 +64,10 @@ workspace.post('/submit', async (c) => {
   if (f.original !== '1' || f.agreed !== '1') throw new UserError('Please confirm both statements at the end of the form.')
   const u = me(c)
   const db = c.env.DB
-  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (submitter_id, section_id, title, abstract, keywords, refs, note, declarations, language, title_alt, abstract_alt, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.title, v.abstract, v.keywords, v.refs, note, v.declarations, v.language, v.title_alt, v.abstract_alt, now(), now()))!
+  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (submitter_id, section_id, title, abstract, keywords, refs, note, language, title_alt, abstract_alt, status, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.title, v.abstract, v.keywords, v.refs, note, v.language, v.title_alt, v.abstract_alt, now(), now()))!
   try {
     const file = await storeFile(c, f.file, created.id, 'manuscript', 1)
-    await db.batch([...saveAuthors(db, created.id, v.authors), file, logEvent(db, created.id, u.id, 'Submitted'),
+    await db.batch([...saveAuthors(db, created.id, v.authors), saveDeclarations(db, created.id, v.declared), file, logEvent(db, created.id, u.id, 'Submitted'),
       mail(db, u, 'received', { title: v.title }, `${origin(c)}/submissions/${created.id}`)])
   } catch (e) {
     await run(db, 'DELETE FROM submissions WHERE id = ?', created.id)
@@ -96,11 +96,11 @@ workspace.get('/submissions/:id', async (c) => {
     {s.status === 'accepted' && <section class="panel"><h2>{t('Production')}</h2><Steps stage={s.stage} /><AuthorCheck s={s} /><Notes notes={notes} /></section>}
     {panels}
     {s.status === 'revisions' && <form method="post" action={`/submissions/${s.id}/revision`} enctype="multipart/form-data" class="panel fields"><h2>{t('Send your revised manuscript')}</h2>
-      <Field label={t('Revised file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the file.')} /><Field label={t('Response to the reviewers')} name="note" rows={6} max={20000} hint={t('Editors see this. Do not include author names, as editors may share it with reviewers.')} /><div><button class="button">{t('Send revision')}</button></div></form>}
+      <Field label={t('Revised file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text. Names in the file’s properties, comments and tracked changes are removed for you.')} /><Field label={t('Response to the reviewers')} name="note" rows={6} max={20000} hint={t('Editors see this. Do not include author names, as editors may share it with reviewers.')} /><div><button class="button">{t('Send revision')}</button></div></form>}
     {decisions.map((d) => <section class="panel"><h2>{t({ accept: 'Accepted', revisions: 'Revisions requested', decline: 'Declined' }[d.decision]!)} · {t('round {n}', { n: d.round })}</h2><p class="muted"><When at={d.created_at} /></p><p class="keep prose" dir="auto">{d.message}</p>
       {reviews.filter((r) => r.round === d.round && r.comments_author).map((r, i) => <><h3>{t('Reviewer')}{' '}{i + 1}</h3><p class="keep prose" dir="auto">{r.comments_author}</p></>)}</section>)}
     <section class="panel"><h2>{t('Files')}</h2><Files files={files} /></section>
-    <section class="panel prose"><h2>{t('Details')}</h2><p>{(people.get(s.id) ?? []).map((a) => `${a.given_name} ${a.family_name}`).join(', ')}</p><p class="keep" dir="auto">{s.abstract}</p><p class="muted" dir="auto">{s.keywords}</p><h3>{t('Declarations')}</h3><p class="keep" dir="auto">{s.declarations}</p></section>
+    <section class="panel prose"><h2>{t('Details')}</h2><p>{(people.get(s.id) ?? []).map((a) => `${a.given_name} ${a.family_name}`).join(', ')}</p><p class="keep" dir="auto">{s.abstract}</p><p class="muted" dir="auto">{s.keywords}</p><h3>{t('Declarations')}</h3><Statements s={s} heading="h4" /></section>
     {(OPEN as readonly string[]).includes(s.status) && <form method="post" action={`/submissions/${s.id}/withdraw`} class="panel" data-confirm={t('Withdraw this submission? This cannot be undone.')}><button class="button danger">{t('Withdraw this submission')}</button></form>}
   </Page>)
 })

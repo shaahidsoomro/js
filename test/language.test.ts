@@ -2,6 +2,8 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { UR } from '../src/lib/ur'
+import { DECLARATIONS } from '../src/views/submission'
+import { NOTICE_KINDS } from '../src/views/ui'
 import { admin, Client, idIn, manuscript, prepare } from './helpers'
 
 const SOURCES = import.meta.glob('../src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
@@ -15,6 +17,7 @@ describe('languages', () => {
     const used = Object.entries(SOURCES).filter(([f]) => !f.endsWith('/ur.ts')).flatMap(([, s]) => [...s.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]!.replace(/\\'/g, "'")))
     expect(used.length).toBeGreaterThan(200)
     expect([...new Set(used)].filter((k) => !(k in UR) && !ENGLISH.includes(k))).toEqual([])
+    expect([...DECLARATIONS.flatMap(([, label, hint]) => [label, hint]), ...Object.values(NOTICE_KINDS)].filter((k) => !(k in UR))).toEqual([])
     const values = (s: string) => [...s.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort().join()
     expect(Object.entries(UR).filter(([k, v]) => values(k) !== values(v)).map(([k]) => k)).toEqual([])
   })

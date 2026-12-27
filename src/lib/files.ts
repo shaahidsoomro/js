@@ -1,4 +1,5 @@
 import { type C, type FileRow, UserError } from '../types'
+import { Unreadable, withoutNames } from './anonymous'
 import { restore } from './backup'
 import { now } from './db'
 import { t } from './i18n'
@@ -19,15 +20,24 @@ export async function storeFile(c: C, value: unknown, submission: number, kind: 
   const mime = Object.hasOwn(types, extension) ? types[extension] : undefined
   if (!mime || (kind === 'galley' && extension !== 'pdf')) throw new UserError(kind === 'galley' ? 'Please choose a PDF file.' : t('Accepted file types: {types}.', { types: Object.keys(types).join(', ') }))
   if (extension === 'pdf' && (await value.slice(0, 5).text()) !== '%PDF-') throw new UserError('This file is not a valid PDF.')
+  let content = await value.arrayBuffer()
+  // Reviewers read manuscripts, and must not learn from them who wrote them
+  if (kind === 'manuscript') {
+    try { content = new Uint8Array(withoutNames(Buffer.from(content), extension)).buffer } catch (e) {
+      if (!(e instanceof Unreadable)) throw e
+      console.warn(e.message)
+      throw new UserError('The names saved inside this file could not be removed. Please open it, save it again as DOCX or PDF without a password or comments, and choose the new file.')
+    }
+  }
   const key = `submissions/${submission}/${crypto.randomUUID()}.${extension}`
   try {
-    await c.env.FILES.put(key, value.stream())
+    await c.env.FILES.put(key, content)
   } catch (e) {
     console.error(e)
     throw new UserError(t('The file could not be stored. Please try again later, or write to the editorial office.'), 503)
   }
   return c.env.DB.prepare('INSERT INTO files (submission_id, kind, round, r2_key, name, mime, size, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(submission, kind, round, key, value.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120), mime, value.size, c.get('user')?.id ?? null, now())
+    .bind(submission, kind, round, key, value.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120), mime, content.byteLength, c.get('user')?.id ?? null, now())
 }
 
 /** Send a stored file. `anonymous` replaces the uploaded name, which can identify its author. */

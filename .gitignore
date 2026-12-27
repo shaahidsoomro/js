@@ -1,3 +1,7 @@
 node_modules/
 .wrangler/
 .dev.vars
+
+# Copies of the journal's records hold personal data
+restore.sql
+journal-records-*.json

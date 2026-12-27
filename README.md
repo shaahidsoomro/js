@@ -40,14 +40,36 @@ You need Node.js 22 or later, a Cloudflare account and a Google Workspace mailbo
 
 The site can only send, and only from that mailbox. The permission is stored encrypted. `MAIL_FROM` in `wrangler.jsonc` is the sender; if it is an alias, the mailbox must have it under Gmail's *Send mail as*. Changing the mailbox's password cancels the connection, so connect again afterwards. Until a mailbox is connected, messages wait in the queue, and administrators can give people password links under **People**.
 
-### Backup of uploaded files
+### Backup
 
 1. In the same Google Cloud project, enable the **Google Drive API**, and add the `drive.file` scope
 2. In **Editorial office > Settings > File storage**, choose *Turn on backup* and allow both permissions
 
 Every upload is then copied to a private folder in the Drive of that mailbox, within minutes. The site can see only the files it puts there. Once a day it looks for copies that have disappeared and makes them again. A file that is lost from the site is put back from its copy when someone opens it. Do not share the folder: it holds unpublished manuscripts, reviewers' files and names of authors.
 
-The backup holds files, not the database (submissions, reviews, accounts). Cloudflare can take the database back to any moment of the last 7 days on the free plan: `npx wrangler d1 time-travel restore jihss --timestamp=...`.
+The database (submissions, reviews, accounts, pages, settings) is copied to the same folder once on every day that the site is visited, and copies are kept for 30 days. The same file can be downloaded at any time under **Settings > Export**. It is JSON: each table with its columns and rows. Passwords, sign-in keys and waiting email are left out.
+
+#### Restore the database
+
+For a mistake in the last 7 days, let Cloudflare take the database back: `npx wrangler d1 time-travel restore jihss --timestamp=...`. This also undoes everything since then.
+
+If the database itself is lost:
+
+1. Create a new one, put its ID in `wrangler.jsonc`, and run `npm run deploy`
+2. `node dev/restore.mjs journal-records.json > restore.sql`. This file **replaces** everything in the database it is run on
+3. `npx wrangler d1 execute jihss --remote --file restore.sql`
+4. Set `SETUP_TOKEN` again and open `/setup` to get in with your own email address. The end of `restore.sql` lists who else was an administrator
+5. Connect the mailbox again with the same Google account. Uploaded files are then found in its Drive. Everyone else chooses a new password with *Forgot your password?*
+
+Delete `restore.sql` and the JSON file afterwards: they show who reviewed what.
+
+### Two-step sign-in
+
+Anyone can turn it on under **Profile**, and every administrator should. It works with any authenticator app. Someone who has lost both the phone and the recovery codes needs an administrator, who can turn it off under **People**. If the only administrator is locked out:
+
+```
+npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, totp_secret = '' WHERE email = '...'"
+```
 
 ## Before launch
 
@@ -102,11 +124,12 @@ Readers, authors, reviewers and copyeditors can use the site in English or Urdu.
 ## Rules the code enforces
 
 - Editors cannot open, decide on or publish a submission they wrote or sent
-- Reviewers never see author names, the cover note or the uploaded file name. They can still see names written inside a file, so check each manuscript before inviting reviewers
+- Reviewers never see author names, the declarations, the cover note or the uploaded file name. Names in a manuscript's properties, comments and tracked changes are removed when it is uploaded, and a file that cannot be cleaned is refused. Names written in the text stay, so check each manuscript before inviting reviewers
 - Authors see reviewers' comments only after a decision, and never see their names, confidential comments or attachments
 - Unpublished files are served only to people with a role in that submission
 - An article is published only after the author approves the proof, or an editor skips that step, and after any fee is paid or waived
 - A copyeditor can open only the accepted articles assigned to them
+- A retracted article stays online, and its title begins with RETRACTED on the site, in citations, in OAI-PMH and at Crossref
 - A DOI that is registered with Crossref cannot be changed
 
 ## Not included

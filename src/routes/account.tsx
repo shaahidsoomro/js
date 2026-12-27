@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { type App, type User, UserError } from '../types'
-import { checkPassword, hashPassword, issueToken, limited, me, sameSecret, signedIn, signIn, signOut, useToken } from '../lib/auth'
+import { checkPassword, hashPassword, issueToken, limited, me, safeNext, sameSecret, signedIn, signIn, signOut, useToken } from '../lib/auth'
 import { now, one, run } from '../lib/db'
 import { countries, country, email, orcid, password, readForm, text } from '../lib/form'
 import { mail } from '../lib/mail'
@@ -9,9 +9,6 @@ import { Check, Field, origin, Page } from '../views/ui'
 
 export const account = new Hono<App>()
 for (const path of ['/login', '/register', '/forgot', '/reset', '/verify', '/setup', '/profile/password']) account.use(path, limited)
-
-/** Only paths on this site; "//host" and "/\host" lead elsewhere. */
-const safeNext = (next: string) => (/^\/(?![/\\])[\w\-./]*$/.test(next) ? next : '/dashboard')
 
 account.get('/login', (c) => (c.get('user') ? c.redirect('/dashboard') : c.html(<Page c={c} title={t('Sign in')}><div class="panel narrow"><h1>{t('Sign in')}</h1>
   <form method="post" class="fields"><input type="hidden" name="next" value={c.req.query('next') ?? ''} />
@@ -27,8 +24,9 @@ account.post('/login', async (c) => {
     await mail(c.env.DB, user, 'verify', {}, `${origin(c)}/verify?token=${token}`).run()
     throw new UserError('Please confirm your email address first. We have sent you a new link.', 403)
   }
-  await signIn(c, user.id)
-  return c.redirect(safeNext(text(form, 'next', 'Next page', { optional: true })), 303)
+  const next = safeNext(text(form, 'next', 'Next page', { optional: true }))
+  await signIn(c, user.id, !!user.totp_on)
+  return c.redirect(user.totp_on ? `/login/code?next=${encodeURIComponent(next)}` : next, 303)
 })
 account.post('/logout', async (c) => { await signOut(c); return c.redirect('/', 303) })
 
@@ -99,7 +97,8 @@ account.get('/profile', signedIn, (c) => {
     <div class="pair"><Field label={t('Given name')} name="given_name" value={u.given_name} max={100} /><Field label={t('Family name')} name="family_name" value={u.family_name} max={100} /></div>
     <Field label={t('Affiliation')} name="affiliation" value={u.affiliation} optional /><Field label={t('Country')} name="country" value={u.country} options={countries()} optional /><Field label={t('ORCID iD')} name="orcid" value={u.orcid} optional hint={t('For example 0000-0002-1825-0097')} />
     <Check name="reviewer" checked={!!u.is_reviewer} label={t('I am willing to review submissions')} /><Field label={t('Research interests')} name="interests" value={u.interests} max={500} optional /><button class="button">{t('Save')}</button></form>
-    <form method="post" action="/profile/password" class="panel fields"><h2>{t('Change password')}</h2><Field label={t('Current password')} name="current" type="password" autocomplete="current-password" /><Field label={t('New password')} name="password" type="password" max={200} autocomplete="new-password" hint={t('At least 12 characters. This signs you out everywhere.')} /><button class="button quiet">{t('Change password')}</button></form></div></Page>)
+    <form method="post" action="/profile/password" class="panel fields"><h2>{t('Change password')}</h2><Field label={t('Current password')} name="current" type="password" autocomplete="current-password" /><Field label={t('New password')} name="password" type="password" max={200} autocomplete="new-password" hint={t('At least 12 characters. This signs you out everywhere.')} /><button class="button quiet">{t('Change password')}</button></form>
+    <section class="panel"><h2>{t('Two-step sign-in')}</h2><p><span class={`status ${u.totp_on ? 'good' : ''}`}>{u.totp_on ? t('On') : t('Off')}</span></p><p>{t('With this on, signing in needs your password and a code from your phone. Someone who learns your password still cannot get in.')}</p><p><a class="button quiet" href="/profile/two-step">{u.totp_on ? t('Change') : t('Set up')}</a></p></section></div></Page>)
 })
 account.post('/profile', signedIn, async (c) => {
   const f = await readForm(c)

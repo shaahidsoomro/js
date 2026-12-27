@@ -1,5 +1,6 @@
 import type { Env, FileRow } from '../types'
-import { all, now, run } from './db'
+import { exportData } from './data'
+import { all, inDays, now, run } from './db'
 import { accessToken, type Mailbox, mailbox } from './gmail'
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/files'
@@ -25,25 +26,33 @@ const ready = async (env: Env) => {
 async function folder(env: Env, token: string, box: Mailbox) {
   if (box.backup_folder) return box.backup_folder
   const name = (await env.DB.prepare("SELECT value FROM settings WHERE key = 'acronym'").first<string>('value')) || 'Journal'
-  const { id } = await (await drive(token, `${DRIVE}?fields=id`, json({ name: `${name} file backup`, mimeType: 'application/vnd.google-apps.folder', description: 'Copies of files uploaded to the journal website. Keep this folder private: it holds unpublished manuscripts and names of authors.' }))).json<{ id: string }>()
+  const { id } = await (await drive(token, `${DRIVE}?fields=id`, json({ name: `${name} backup`, mimeType: 'application/vnd.google-apps.folder', description: 'Copies of the journal website\'s files and database. Keep this folder private: it holds unpublished manuscripts and names of authors and reviewers.' }))).json<{ id: string }>()
   // Another visit may have made one at the same moment. The first one saved wins
   await run(env.DB, "UPDATE mailbox SET backup_folder = ? WHERE id = 1 AND backup_folder = ''", id)
-  return (await mailbox(env))!.backup_folder
+  const kept = (await mailbox(env))!.backup_folder
+  await run(env.DB, "UPDATE settings SET value = ? WHERE key = 'backup_folder'", kept)
+  return kept
+}
+
+/** Store one file in the folder. Returns the copy's ID. */
+async function upload(token: string, details: Record<string, unknown>, mime: string, size: number, body: BodyInit) {
+  const start = await drive(token, `${UPLOAD}?uploadType=resumable&fields=id,size`, {
+    method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': mime, 'x-upload-content-length': String(size) }, body: JSON.stringify(details),
+  })
+  const place = start.headers.get('location')
+  if (!place?.startsWith('https://www.googleapis.com/')) throw new Error('Google Drive did not accept the upload.')
+  const copy = await (await drive(token, place, { method: 'PUT', body })).json<{ id: string; size: string }>()
+  if (!copy.id || Number(copy.size) !== size) throw new Error(`The copy of ${details.name} is incomplete. It will be made again.`)
+  return copy.id
 }
 
 async function copy(env: Env, token: string, parent: string, f: FileRow) {
   const content = await env.FILES.get(f.r2_key, 'stream')
   if (!content) throw new Error(`File ${f.id} of submission ${f.submission_id} is missing from the site and has no copy.`)
-  const start = await drive(token, `${UPLOAD}?uploadType=resumable&fields=id,size`, {
-    method: 'POST', headers: { 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': f.mime, 'x-upload-content-length': String(f.size) },
-    // The key lets the copy be matched to its place on the site even without the database
-    body: JSON.stringify({ name: `submission-${f.submission_id} round-${f.round} ${f.kind} ${f.id} ${f.name}`, parents: [parent], appProperties: { key: f.r2_key } }),
-  })
-  const place = start.headers.get('location')
-  if (!place?.startsWith('https://www.googleapis.com/')) throw new Error('Google Drive did not accept the upload.')
+  // The key lets the copy be matched to its place on the site even without the database
+  const details = { name: `submission-${f.submission_id} round-${f.round} ${f.kind} ${f.id} ${f.name}`, parents: [parent], appProperties: { key: f.r2_key } }
   // Passed on as it is read, so a large file never fills the memory
-  const { id, size } = await (await drive(token, place, { method: 'PUT', body: content.pipeThrough(new FixedLengthStream(f.size)) })).json<{ id: string; size: string }>()
-  if (!id || Number(size) !== f.size) throw new Error(`The copy of file ${f.id} is incomplete. It will be made again.`)
+  const id = await upload(token, details, f.mime, f.size, content.pipeThrough(new FixedLengthStream(f.size)))
   await run(env.DB, 'UPDATE files SET backup_id = ?, backup_at = ? WHERE id = ?', id, now(), f.id)
 }
 
@@ -72,6 +81,28 @@ export async function backup(env: Env) {
   if (problem) console.error(problem)
   // An error stays visible until every file has its copy again
   if (problem || !(await env.DB.prepare("SELECT 1 FROM files WHERE backup_id = '' LIMIT 1").first())) await report(env, problem)
+}
+
+/** Once a day: a copy of the database. Older ones are deleted after 30 days. */
+export async function backupData(env: Env) {
+  const box = await ready(env)
+  if (!box) return
+  try {
+    const pieces: string[] = []
+    for await (const piece of exportData(env.DB)) pieces.push(piece)
+    const file = new Blob(pieces)
+    const token = await accessToken(env, box)
+    const parent = await folder(env, token, box)
+    await upload(token, { name: `database ${now().slice(0, 16).replace('T', ' ').replace(':', '.')}.json`, parents: [parent], appProperties: { kind: 'database' } }, 'application/json', file.size, file)
+    await run(env.DB, "UPDATE mailbox SET data_at = ?, data_error = '' WHERE id = 1", now())
+    const query = new URLSearchParams({ q: `'${parent}' in parents and appProperties has { key='kind' and value='database' } and createdTime < '${inDays(-30)}'`, fields: 'files(id)', pageSize: '5' })
+    for (const old of (await (await drive(token, `${DRIVE}?${query}`)).json<{ files: { id: string }[] }>()).files) await drive(token, `${DRIVE}/${old.id}`, { method: 'DELETE' })
+  } catch (e) {
+    console.error(e)
+    // The folder was deleted in Drive, so the next attempt makes a new one
+    if ((e as { status?: number }).status === 404) await run(env.DB, "UPDATE mailbox SET backup_folder = '' WHERE id = 1")
+    await run(env.DB, 'UPDATE mailbox SET data_error = ? WHERE id = 1', String(e instanceof Error ? e.message : e).slice(0, 300))
+  }
 }
 
 /** Once a day: files whose copy has disappeared from the Drive folder are copied again. */

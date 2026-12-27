@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { FC } from 'hono/jsx'
-import { type App, type Article, type C, type FileRow, type Issue, type PageLink, UserError } from '../types'
+import { type App, type Article, type C, type FileRow, type Issue, type Notice, type PageLink, UserError } from '../types'
 import { bibtex, cite, firstPage, lastPage, ris, STYLES, type Style } from '../lib/cite'
 import { all, articles, issueName, matchQuery, one, publishedIssues } from '../lib/db'
 import { sendFile } from '../lib/files'
@@ -9,7 +9,8 @@ import { countUse, homeMetrics, niceMaximum } from '../lib/metrics'
 import { lang, t } from '../lib/i18n'
 import { active } from '../plugins'
 import { fill, links, list, markup, number, plain } from '../lib/text'
-import { ArticleCard, Field, Mark, Page, pageTitle, When, names, origin } from '../views/ui'
+import { ArticleCard, Field, Mark, NOTICE_KINDS, Page, pageTitle, When, names, origin } from '../views/ui'
+import { DECLARATIONS, Statements } from '../views/submission'
 
 interface Announcement { id: number; title: string; body: string; published_at: string }
 
@@ -168,7 +169,7 @@ publicRoutes.get('/article/:id', async (c) => {
   const url = `${base}/article/${a.id}`
   countUse(c, a.id, 'views')
   const other = a.language === 'ur' ? 'en' : 'ur'
-  const extras = await Promise.all(active(s).map((p) => p.articleAside?.(c, a)))
+  const [notices, ...extras] = await Promise.all([a.notice ? all<Notice>(c.env.DB, 'SELECT * FROM notices WHERE submission_id = ? ORDER BY id DESC', a.id) : [], ...active(s).map((p) => p.articleAside?.(c, a))] as const)
   // Read by Google Scholar and reference managers
   const tags: [string, string][] = [
     ['citation_title', a.title], ...a.authors.flatMap((x) => [['citation_author', `${x.family_name}, ${x.given_name}`], ['citation_author_institution', x.affiliation], ['citation_author_orcid', x.orcid && `https://orcid.org/${x.orcid}`]] as [string, string][]),
@@ -182,11 +183,13 @@ publicRoutes.get('/article/:id', async (c) => {
       <article class="panel">
         <h1 lang={a.language} dir="auto">{a.title}</h1>
         {a.title_alt && <p class="title-alt" lang={other} dir="auto">{a.title_alt}</p>}
+        {notices.map((n) => <section class={`record ${n.kind}`} id={`notice-${n.id}`}><h2>{t(NOTICE_KINDS[n.kind])}</h2><p class="muted"><When at={n.created_at} /></p><p class="keep prose" dir="auto">{n.body}</p></section>)}
         <ul class="bare stack prose">{a.authors.map((x) => <li><strong>{x.given_name} {x.family_name}</strong>{x.orcid && <> · <a class="mono" href={`https://orcid.org/${x.orcid}`}>ORCID {x.orcid}</a></>}<br /><span class="muted">{[x.affiliation, countryName(x.country)].filter(Boolean).join(', ')}</span></li>)}</ul>
         <div class="prose">
           <h2>{t('Abstract')}</h2><p class="keep" lang={a.language} dir="auto">{a.abstract}</p>{a.abstract_alt && <><h2 lang={other} dir="auto">{other === 'ur' ? 'خلاصہ' : 'Abstract'}</h2><p class="keep" lang={other} dir="auto">{a.abstract_alt}</p></>}
           {a.keywords && <><h2>{t('Keywords')}</h2><p dir="auto">{list(a.keywords).join('; ')}</p></>}
           <h2 id="citation">{t('How to cite')}</h2><p dir="auto">{cite(a, s, 'apa', url)}</p>
+          {DECLARATIONS.some(([k]) => a[k]) && <><h2>{t('Declarations')}</h2><Statements s={{ ...a, declarations: '' }} /></>}
           {a.refs && <><h2>{t('References')}</h2>{list(a.refs, /\n/).map((r) => <p dir="auto">{r}</p>)}</>}
         </div>
       </article>

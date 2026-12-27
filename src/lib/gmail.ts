@@ -1,5 +1,5 @@
 import { type Env, UserError } from '../types'
-import { now, one, run } from './db'
+import { all, now, one, run } from './db'
 import { LOGO } from './logo'
 
 /** Permission to send, and to learn which mailbox agreed. It cannot read any mail. */
@@ -8,7 +8,7 @@ const SCOPE = 'openid email https://www.googleapis.com/auth/gmail.send'
 const DRIVE = 'https://www.googleapis.com/auth/drive.file'
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 
-export interface Mailbox { address: string; token: string; connected_at: string; last_error: string; backup: number; backup_folder: string; backup_error: string }
+export interface Mailbox { address: string; token: string; connected_at: string; last_error: string; backup: number; backup_folder: string; backup_error: string; data_at: string; data_error: string }
 export const mailbox = (env: Env) => one<Mailbox>(env.DB, 'SELECT * FROM mailbox WHERE id = 1')
 /** Google refused the mailbox itself or its limit is reached, so no message can go out now. */
 export class MailboxError extends Error {}
@@ -50,13 +50,16 @@ export async function connect(env: Env, code: string, back: string, wantsBackup:
   const backup = answer.scope.split(' ').includes(DRIVE)
   if (wantsBackup && !backup) throw new UserError('Google did not give permission to store files. Please try again and tick the Google Drive permission.')
   const address = email.toLowerCase()
-  const same = (await mailbox(env))?.address === address
+  // Remembered apart from the mailbox, so that the copies are found again after a disconnection or a restored database
+  const kept = Object.fromEntries((await all<{ key: string; value: string }>(env.DB, "SELECT key, value FROM settings WHERE key IN ('backup_account', 'backup_folder')")).map((r) => [r.key, r.value]))
+  const same = kept.backup_account === address
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO mailbox (id, address, token, connected_at, backup) VALUES (1, ?, ?, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET address = excluded.address, token = excluded.token, connected_at = excluded.connected_at, backup = excluded.backup, last_error = '', backup_error = ''`).bind(address, await seal(env, answer.refresh_token), now(), backup ? 1 : 0),
+    env.DB.prepare(`INSERT INTO mailbox (id, address, token, connected_at, backup, backup_folder) VALUES (1, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET address = excluded.address, token = excluded.token, connected_at = excluded.connected_at, backup = excluded.backup, backup_folder = excluded.backup_folder, last_error = '', backup_error = '', data_error = ''`).bind(address, await seal(env, answer.refresh_token), now(), backup ? 1 : 0, same ? kept.backup_folder ?? '' : ''),
+    env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'backup_account'").bind(address),
     // The site cannot reach copies in another account's Drive, so they are made again
-    ...(same ? [] : [env.DB.prepare("UPDATE mailbox SET backup_folder = ''"), env.DB.prepare("UPDATE files SET backup_id = '', backup_at = ''")]),
-    ...(backup ? [env.DB.prepare("UPDATE pages SET body = replace(body, 'Google Workspace delivers its email.', 'Google Workspace delivers its email and stores backup copies of uploaded files.') WHERE slug = 'privacy'")] : []),
+    ...(same ? [] : [env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'backup_folder'"), env.DB.prepare("UPDATE files SET backup_id = '', backup_at = ''")]),
+    ...(backup ? [env.DB.prepare("UPDATE pages SET body = replace(body, 'Google Workspace delivers its email.', 'Google Workspace delivers its email and stores backup copies of uploaded files and of the journal’s records.') WHERE slug = 'privacy'")] : []),
   ])
 }
 

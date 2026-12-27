@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { FC, PropsWithChildren } from 'hono/jsx'
-import { type App, type C, type FileRow, type Issue, type Review, type Settings, type Status, type Submission, type User, UserError } from '../types'
+import { type App, type C, type FileRow, type Issue, type Notice, type NoticeKind, type Review, type Settings, type Status, type Submission, type User, UserError } from '../types'
 import { handled, isAuthor } from '../lib/access'
 import { adminOnly, editorOnly, issueToken, me, sameSecret, sessionProof } from '../lib/auth'
 import { all, authorsOf, commit, inDays, issueName, logEvent, move, now, one, reindex, run } from '../lib/db'
@@ -11,8 +11,10 @@ import { mail, nameOf, wordings } from '../lib/mail'
 import { compose, DETAILS, detailsOf, examples, isMessage, type MessageKey, MESSAGES, PLACEHOLDER, type Wording } from '../lib/messages'
 import { LOGO } from '../lib/logo'
 import { day, list, mailDate } from '../lib/text'
-import { Check, Field, names, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
-import { Files, readSubmission, saveAuthors, SubmissionFields } from '../views/submission'
+import { Check, Field, names, NOTICE_KINDS, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
+import { Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
+import { exportData } from '../lib/data'
+import { turnOff } from './twostep'
 import { active, PLUGINS } from '../plugins'
 import { Notes, SendForm, stageNotes, Steps } from './production'
 import { RECOMMENDATIONS } from './workspace'
@@ -47,6 +49,8 @@ editor.get('/editor', async (c) => {
   return c.html(<Office c={c} title="Editorial office">
     <div class="page-head"><h1>Submissions</h1></div>
     {(!box || box.last_error) && <p class="warning">{box ? `Email has stopped: ${box.last_error}` : 'Email is not set up yet, so nothing is being sent.'} {queue!.n} {queue!.n === 1 ? 'message is' : 'messages are'} waiting. An administrator can give people sign-in links under People.</p>}
+    {!!me(c).is_admin && !me(c).totp_on && <p class="warning">Your account can open and change everything here, and only a password protects it. <a href="/profile/two-step">Turn on two-step sign-in</a></p>}
+    {!!box?.backup && !!box.data_error && <p class="warning">The daily backup of the database has a problem: {box.data_error}</p>}
     {!!box?.backup_error && <p class="warning">The backup of uploaded files has a problem: {box.backup_error}</p>}
     <nav class="tabs" aria-label="Status"><a href="/editor" aria-current={status ? undefined : 'page'}>Active</a>{(Object.keys(STATUS) as Status[]).filter(n).map((s) => <a href={`/editor?status=${s}`} aria-current={status === s ? 'page' : undefined}>{STATUS[s][0]} ({n(s)})</a>)}</nav>
     <div class="panel">{rows.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Reviews</th><th scope="col">Updated</th></tr></thead><tbody>
@@ -62,7 +66,7 @@ const inReview = (s: Submission) => s.status === 'submitted' || s.status === 'in
 editor.get('/editor/submissions/:id', async (c) => {
   const s = await handled(c)
   const db = c.env.DB
-  const [people, section, files, reviews, decisions, events, reviewers, issues, submitter, notes, staff, panels] = await Promise.all([
+  const [people, section, files, reviews, decisions, events, reviewers, issues, submitter, notes, staff, panels, notices] = await Promise.all([
     authorsOf(db, [s.id]), one<{ title: string }>(db, 'SELECT title FROM sections WHERE id = ?', s.section_id), all<FileRow>(db, 'SELECT * FROM files WHERE submission_id = ? ORDER BY id', s.id),
     all<Review & { given_name: string; family_name: string }>(db, 'SELECT r.*, u.given_name, u.family_name FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? ORDER BY r.round DESC, r.id', s.id),
     all<{ round: number; decision: string; message: string; created_at: string }>(db, 'SELECT * FROM decisions WHERE submission_id = ? ORDER BY id DESC', s.id),
@@ -71,6 +75,7 @@ editor.get('/editor/submissions/:id', async (c) => {
       AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = ? AND a.email = u.email) AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = ? AND r.reviewer_id = u.id AND r.round = ?) ORDER BY u.family_name LIMIT 500`, s.submitter_id, s.id, s.id, s.round),
     all<Issue>(db, 'SELECT * FROM issues ORDER BY volume DESC, number DESC'), one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id),
     stageNotes(db, s.id), all<User>(db, 'SELECT * FROM users WHERE is_copyeditor = 1 AND disabled = 0 ORDER BY family_name'), Promise.all(active(c.get('settings')).map((p) => p.editorPanel?.(c, s))),
+    all<Notice>(db, 'SELECT * FROM notices WHERE submission_id = ? ORDER BY id DESC', s.id),
   ])
   const authors = people.get(s.id) ?? []
   const completed = new Set(reviews.filter((r) => r.status === 'completed').map((r) => r.reviewer_id)).size
@@ -99,8 +104,13 @@ editor.get('/editor/submissions/:id', async (c) => {
         <Field label="Issue" name="issue" value={s.issue_id ?? ''} options={[...(s.status === 'published' ? [] : [['', 'Not scheduled'] as const]), ...issues.filter((i) => s.status !== 'published' || i.id === s.issue_id).map((i) => [i.id, `${issueName(i)}${i.published_at ? ', published' : ''}`] as const)]} optional hint={s.status === 'published' ? undefined : 'Choosing a published issue publishes the article immediately.'} />
         <div class="pair"><Field label="Pages" name="pages" value={s.pages} optional max={20} hint="For example 12-34" /><Field label="DOI" name="doi" value={s.doi} optional max={200} hint={active(c.get('settings')).some((p) => p.id === 'crossref') ? 'Leave empty to have one assigned on publication.' : 'Register it with your DOI agency first.'} /></div>
         <Field label={files.some((f) => f.kind === 'galley') ? 'Replace the final PDF' : 'Final PDF'} name="file" type="file" accept=".pdf" optional hint="Needed before scheduling. The latest PDF is the one readers get." /><div><button class="button">Save</button></div></form>}
+      {s.status === 'published' && <section class="panel"><h2>Corrections and retractions</h2>
+        {notices.length > 0 && <ul class="entries bare">{notices.map((n) => <li><strong>{NOTICE_KINDS[n.kind]}</strong> <span class="muted"><When at={n.created_at} /></span><p class="keep prose">{n.body}</p><form method="post" action={`/editor/submissions/${s.id}/notices/${n.id}/remove`} data-confirm="Remove this notice from the article? Do this only if it was a mistake or a concern has been settled."><button class="button quiet small">Remove</button></form></li>)}</ul>}
+        <details><summary>Add a notice</summary><form method="post" action={`/editor/submissions/${s.id}/notices`} class="fields space" data-confirm="Publish this notice with the article and email the author?">
+          <Field label="Type" name="kind" options={[['', 'Choose…'], ...Object.entries(NOTICE_KINDS)]} hint="Correction: an error that leaves the findings sound. Expression of concern: a serious doubt that is still being looked into. Retraction: the findings cannot be relied on." />
+          <Field label="Notice" name="body" rows={6} max={5000} hint="Readers see this above the article. Say what is wrong, why, and who decided. For a retraction, the article stays online and its title begins with RETRACTED; also replace its PDF above with one marked as retracted on every page." /><div><button class="button">Publish notice</button></div></form></details></section>}
       {decisions.length > 0 && <section class="panel"><h2>Decisions</h2><ul class="entries bare">{decisions.map((d) => <li><strong>{{ accept: 'Accept', revisions: 'Revisions', decline: 'Decline' }[d.decision]}</strong> <span class="muted">round {d.round} · <When at={d.created_at} /></span><p class="keep">{d.message}</p></li>)}</ul></section>}
-      <section class="panel prose"><h2>Abstract</h2><p class="keep" dir="auto">{s.abstract}</p>{s.title_alt && <><h3 dir="auto">{s.title_alt}</h3><p class="keep" dir="auto">{s.abstract_alt}</p></>}<p class="muted">{s.keywords}</p><h2>Declarations</h2><p class="keep">{s.declarations || 'None given.'}</p>{s.note && <><h2>{s.round > 1 ? 'Response to the reviewers' : 'Note to the editor'}</h2><p class="keep">{s.note}</p></>}</section>
+      <section class="panel prose"><h2>Abstract</h2><p class="keep" dir="auto">{s.abstract}</p>{s.title_alt && <><h3 dir="auto">{s.title_alt}</h3><p class="keep" dir="auto">{s.abstract_alt}</p></>}<p class="muted">{s.keywords}</p><h2>Declarations</h2><Statements s={s} />{s.note && <><h2>{s.round > 1 ? 'Response to the reviewers' : 'Note to the editor'}</h2><p class="keep">{s.note}</p></>}</section>
     </div>
     <aside class="side" aria-label="Submission details">
       <section class="block"><h2>Files</h2><div><Files files={files} /></div></section>
@@ -121,7 +131,7 @@ editor.post('/editor/submissions/:id/edit', async (c) => {
   const s = await handled(c)
   const db = c.env.DB
   const v = readSubmission(await readForm(c), await all<{ id: number }>(db, 'SELECT id FROM sections'))
-  await db.batch([db.prepare('UPDATE submissions SET section_id = ?, title = ?, abstract = ?, keywords = ?, refs = ?, declarations = ?, language = ?, title_alt = ?, abstract_alt = ?, updated_at = ? WHERE id = ?').bind(v.section, v.title, v.abstract, v.keywords, v.refs, v.declarations, v.language, v.title_alt, v.abstract_alt, now(), s.id), ...saveAuthors(db, s.id, v.authors), logEvent(db, s.id, me(c).id, 'Details edited'), ...active(c.get('settings')).flatMap((p) => p.changed?.(c, s.id) ?? [])])
+  await db.batch([db.prepare('UPDATE submissions SET section_id = ?, title = ?, abstract = ?, keywords = ?, refs = ?, language = ?, title_alt = ?, abstract_alt = ?, updated_at = ? WHERE id = ?').bind(v.section, v.title, v.abstract, v.keywords, v.refs, v.language, v.title_alt, v.abstract_alt, now(), s.id), ...saveAuthors(db, s.id, v.authors), saveDeclarations(db, s.id, v.declared), logEvent(db, s.id, me(c).id, 'Details edited'), ...active(c.get('settings')).flatMap((p) => p.changed?.(c, s.id) ?? [])])
   await db.batch(await reindex(db, [s.id]))
   return back(c, s, 'saved')
 })
@@ -219,6 +229,31 @@ editor.post('/editor/submissions/:id/production', async (c) => {
     ...(submitter ? [mail(db, submitter, 'published', { title: s.title, issue: issueName(issue!) }, `${origin(c)}/article/${s.id}`)] : []),
   ])
   return back(c, s, goesLive ? 'live' : to === 'scheduled' ? 'scheduled' : 'saved')
+})
+
+// ---------- Corrections and retractions ----------
+/** Statements that let harvesters and Crossref know the article's record changed. */
+const recordChanged = (c: C, s: Submission) => [c.env.DB.prepare('UPDATE submissions SET updated_at = ? WHERE id = ?').bind(now(), s.id), ...active(c.get('settings')).flatMap((p) => p.changed?.(c, s.id) ?? [])]
+editor.post('/editor/submissions/:id/notices', async (c) => {
+  const s = await handled(c)
+  const f = await readForm(c)
+  const db = c.env.DB
+  if (s.status !== 'published') throw new UserError('Only published articles can have a notice.', 409)
+  const kind = text(f, 'kind', 'Type') as NoticeKind
+  if (!Object.hasOwn(NOTICE_KINDS, kind)) throw new UserError('Please choose a type.')
+  const body = text(f, 'body', 'Notice', { max: 5000 })
+  const author = (await one<User>(db, 'SELECT * FROM users WHERE id = ?', s.submitter_id))!
+  await db.batch([db.prepare('INSERT INTO notices (submission_id, kind, body, user_id, created_at) VALUES (?, ?, ?, ?, ?)').bind(s.id, kind, body, me(c).id, now()), logEvent(db, s.id, me(c).id, `${NOTICE_KINDS[kind]} published`),
+    mail(db, author, 'notice', { title: s.title, notice: NOTICE_KINDS[kind].toLowerCase(), message: body }, `${origin(c)}/article/${s.id}`), ...recordChanged(c, s)])
+  return back(c, s, 'saved')
+})
+editor.post('/editor/submissions/:id/notices/:notice/remove', async (c) => {
+  const s = await handled(c)
+  const n = await one<Notice>(c.env.DB, 'DELETE FROM notices WHERE id = ? AND submission_id = ? RETURNING *', id(c, 'notice'), s.id)
+  if (!n) throw new UserError('This notice was not found.', 404)
+  // The history keeps the words, so the record shows what readers once saw
+  await c.env.DB.batch([logEvent(c.env.DB, s.id, me(c).id, `${NOTICE_KINDS[n.kind]} of ${day(n.created_at)} removed. It said: ${n.body}`), ...recordChanged(c, s)])
+  return back(c, s, 'saved')
 })
 
 // ---------- Issues ----------
@@ -324,7 +359,7 @@ editor.get('/editor/users', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100)
   const users = await all<User>(c.env.DB, "SELECT * FROM users WHERE ? = '' OR instr(lower(email || ' ' || given_name || ' ' || family_name), lower(?)) ORDER BY is_admin DESC, is_editor DESC, family_name LIMIT 200", q, q)
   return c.html(<Office c={c} title="People"><div class="page-head"><h1>People</h1></div><form class="panel row" role="search"><label class="sr" for="uq">Search people</label><input id="uq" name="q" type="search" value={q} placeholder="Name or email" style="flex:1;width:auto" /><button class="button">Search</button></form>
-    <div class="panel scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th></tr></thead><tbody>{users.map((u) => <tr><th scope="row"><a href={`/editor/users/${u.id}`}>{u.family_name}, {u.given_name}</a></th><td>{u.email}{!u.verified_at && <> <span class="status act">Not confirmed</span></>}</td><td>{u.disabled ? <span class="status bad">Disabled</span> : ROLES.filter(([k]) => u[k]).map(([, l]) => l).join(', ') || 'Author'}</td></tr>)}</tbody></table></div>
+    <div class="panel scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th></tr></thead><tbody>{users.map((u) => <tr><th scope="row"><a href={`/editor/users/${u.id}`}>{u.family_name}, {u.given_name}</a></th><td>{u.email}{!u.verified_at && <> <span class="status act">Not confirmed</span></>}{!!u.totp_on && <> <span class="status good">Two-step</span></>}</td><td>{u.disabled ? <span class="status bad">Disabled</span> : ROLES.filter(([k]) => u[k]).map(([, l]) => l).join(', ') || 'Author'}</td></tr>)}</tbody></table></div>
     <form method="post" class="panel fields"><h2>Add a person</h2><div class="pair"><Field label="Given name" name="given_name" max={100} /><Field label="Family name" name="family_name" max={100} /></div><Field label="Email" name="email" type="email" />{ROLES.map(([k, l]) => <Check name={k} label={l} />)}<div><button class="button">Add and send invitation</button></div></form></Office>)
 })
 editor.post('/editor/users', async (c) => {
@@ -339,7 +374,8 @@ const userOf = async (c: C) => { const u = await one<User>(c.env.DB, 'SELECT * F
 const UserPage: FC<{ c: C; u: User; link?: string }> = ({ c, u, link }) => <Office c={c} title={`${u.given_name} ${u.family_name}`}><div class="page-head"><div><h1>{u.given_name} {u.family_name}</h1><p class="muted">{u.email}{u.affiliation && ` · ${u.affiliation}`}</p></div></div>
   {link && <section class="panel"><h2>Password link</h2><p>Send this to {u.given_name} privately. It works once, for seven days, and is not shown again.</p><p id="pw-link" class="mono prose">{link}</p><button type="button" class="button" data-copy-from="pw-link">Copy</button></section>}
   <form method="post" action={`/editor/users/${u.id}`} class="panel fields"><h2>Roles</h2>{ROLES.map(([k, l]) => <Check name={k} label={l} checked={!!u[k]} />)}<Check name="disabled" label="Disabled: cannot sign in" checked={!!u.disabled} /><div><button class="button">Save</button></div></form>
-  <form method="post" action={`/editor/users/${u.id}/link`} class="panel fields" data-plain><h2>Password link</h2><p>If email does not reach this person, create a link they can use to choose a password.</p><div><button class="button quiet">Create link</button></div></form></Office>
+  <form method="post" action={`/editor/users/${u.id}/link`} class="panel fields" data-plain><h2>Password link</h2><p>If email does not reach this person, create a link they can use to choose a password.</p><div><button class="button quiet">Create link</button></div></form>
+  {!!u.totp_on && <form method="post" action={`/editor/users/${u.id}/two-step`} class="panel fields" data-confirm="Turn off two-step sign-in for this person?"><h2>Two-step sign-in</h2><p>This account needs a code from a phone. Turn it off only if {u.given_name} has lost both the phone and the recovery codes, and only after you have made sure that it is really them who asks.</p><div><button class="button danger">Turn off</button></div></form>}</Office>
 editor.get('/editor/users/:id', async (c) => c.html(<UserPage c={c} u={await userOf(c)} />))
 editor.post('/editor/users/:id', async (c) => {
   const u = await userOf(c)
@@ -348,6 +384,11 @@ editor.post('/editor/users/:id', async (c) => {
   const disabled = f.disabled === '1' ? 1 : 0
   if (u.id === me(c).id && (!admin || disabled)) throw new UserError('You cannot remove your own administrator access. Ask another administrator.')
   await c.env.DB.batch([c.env.DB.prepare('UPDATE users SET is_admin = ?, is_editor = ?, is_reviewer = ?, is_copyeditor = ?, disabled = ? WHERE id = ?').bind(admin, ed, reviewer, copyeditor, disabled, u.id), c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND ? = 1').bind(u.id, disabled)])
+  return c.redirect(`/editor/users/${u.id}?ok=saved`, 303)
+})
+editor.post('/editor/users/:id/two-step', async (c) => {
+  const u = await userOf(c)
+  await c.env.DB.batch(turnOff(c.env.DB, u.id))
   return c.redirect(`/editor/users/${u.id}?ok=saved`, 303)
 })
 editor.post('/editor/users/:id/link', async (c) => {
@@ -467,9 +508,11 @@ editor.get('/editor/settings', async (c) => {
         : <><p>Sign in with the Workspace mailbox that should send the journal's email. The site gets permission to send, and cannot read any mail.</p><p><a class="button" href="/editor/settings/mail/connect">Connect Google mailbox</a></p></>}</section>
     <section class="panel"><h2>File storage</h2><p>{Math.ceil(stored!.bytes / 1_000_000)} MB used of 1,000 MB on Cloudflare's free plan. Other sites in the same Cloudflare account share this limit.</p>{stored!.bytes > 800_000_000 && <p class="warning">Storage is almost full. When it is full, uploads fail. Move to Workers Paid, or to R2 storage, before then.</p>}
       <h3 class="space">Backup</h3>{box?.backup ? <>{box.backup_error && <p class="warning">{box.backup_error}</p>}<p>{stored!.copied} of {stored!.n} {stored!.n === 1 ? 'file is' : 'files are'} copied to the Google Drive of {box.address}. New files follow within minutes, and a file lost from this site is put back from its copy when someone opens it.</p>
+        {box.data_error && <p class="warning">{box.data_error}</p>}<p>{box.data_at ? <>The database was last copied on {day(box.data_at)}.</> : 'The database has not been copied yet.'} This happens once on every day that the site is visited, and copies are kept for 30 days.</p>
         <div class="card-actions"><form method="post" action="/editor/settings/backup/run"><button class="button">Back up now</button></form>{box.backup_folder && <a class="button quiet" href={`https://drive.google.com/drive/folders/${box.backup_folder}`} rel="noopener">Open the folder</a>}<form method="post" action="/editor/settings/backup/stop" data-confirm="Stop the backup? Copies already in Google Drive stay there, but new files will not be copied."><button class="button quiet">Turn off</button></form></div></>
-      : box ? <><p>Uploaded files have no backup. Turn it on to copy every file to a private folder in the Google Drive of {box.address}. The site can see only the files it puts there.</p><p><a class="button" href="/editor/settings/backup/connect">Turn on backup</a></p></>
+      : box ? <><p>Uploaded files and the database have no backup outside Cloudflare. Turn it on to copy every file, and the database once a day, to a private folder in the Google Drive of {box.address}. The site can see only the files it puts there.</p><p><a class="button" href="/editor/settings/backup/connect">Turn on backup</a></p></>
         : <p class="muted">Connect the Google mailbox first. Then uploaded files can be copied to its Google Drive.</p>}</section>
+    <section class="panel"><h2>Export</h2><p>Download the journal's records in one JSON file: submissions, authors, reviews, decisions, issues, pages, people and settings. Passwords and sign-in keys are left out. Uploaded files are in the Google Drive folder instead, which Drive can download as one ZIP.</p><p class="muted">The file shows who reviewed what, so store it where only editors can open it.</p><p><a class="button quiet" href="/editor/settings/export">Download the records</a></p></section>
     <form method="post" class="panel fields">{SETTINGS.map((x) => <Field label={x.label} name={x.key} value={s[x.key]} rows={x.rows} max={2000} hint={x.hint} optional={!x.required} />)}
       <Check name="accepting" checked={s.accepting === '1'} label="Accept new submissions" /><Check name="launched" checked={s.launched === '1'} label="The journal is launched: let search engines list this site" /><div><button class="button">Save settings</button></div></form>
     <section class="panel"><h2>Sections</h2><div class="stack">{[...sections, { id: 0, title: '', description: '', position: sections.length + 1, open: 1 }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
@@ -481,6 +524,11 @@ editor.post('/editor/settings', async (c) => {
   await saveSettings(c.env.DB, [...values, ['accepting', f.accepting === '1' ? '1' : '0'], ['launched', f.launched === '1' ? '1' : '0']])
   return c.redirect('/editor/settings?ok=saved', 303)
 })
+editor.get('/editor/settings/export', (c) => {
+  const pieces = exportData(c.env.DB)
+  const body = new ReadableStream<string>({ async pull(out) { const { done, value } = await pieces.next(); if (done) out.close(); else out.enqueue(value) } }).pipeThrough(new TextEncoderStream())
+  return c.body(body, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, no-store', 'content-disposition': `attachment; filename="journal-records-${day(now())}.json"` })
+})
 editor.get('/editor/settings/mail/connect', async (c) => {
   if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) throw new UserError('Please add the Google secrets in Cloudflare first.')
   return c.redirect(consentUrl(c.env, mailReturn(c), await sessionProof(c, 'mailbox'), !!(await mailbox(c.env))?.backup))
@@ -491,11 +539,11 @@ editor.get('/editor/settings/backup/connect', async (c) => {
 })
 editor.post('/editor/settings/backup/run', async (c) => {
   // The copying starts by itself once this answer is sent
-  await run(c.env.DB, "UPDATE files SET backup_at = '' WHERE backup_id = ''")
+  await c.env.DB.batch([c.env.DB.prepare("UPDATE files SET backup_at = '' WHERE backup_id = ''"), c.env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'last_data'")])
   return c.redirect('/editor/settings?ok=backingup', 303)
 })
 editor.post('/editor/settings/backup/stop', async (c) => {
-  await run(c.env.DB, "UPDATE mailbox SET backup = 0, backup_error = ''")
+  await run(c.env.DB, "UPDATE mailbox SET backup = 0, backup_error = '', data_error = ''")
   return c.redirect('/editor/settings?ok=saved', 303)
 })
 editor.get('/editor/settings/mail/return', async (c) => {

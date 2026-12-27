@@ -11,7 +11,8 @@
     "deploy": "npm run typecheck && npm run db:migrate && wrangler deploy"
   },
   "dependencies": {
-    "hono": "^5.0.6"
+    "hono": "^5.0.6",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",

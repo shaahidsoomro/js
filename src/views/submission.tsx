@@ -6,6 +6,19 @@ import { lang, LANGS, t } from '../lib/i18n'
 import { Field } from './ui'
 
 type Form = Awaited<ReturnType<typeof readForm>>
+/** What authors declare. Stored with the submission and published with the article. */
+export const DECLARATIONS = [
+  ['funding', 'Funding', 'Name the funders and grant numbers, or write that there was no funding.'],
+  ['conflicts', 'Conflicts of interest', 'Name any financial or personal interest of any author, or write that there are none.'],
+  ['ethics', 'Ethical approval and consent', 'For research with people: who approved it, how they consented, and how confidentiality is protected. Otherwise write that it does not apply.'],
+  ['data_access', 'Data availability', 'Say where readers can find the data, or why they cannot be shared.'],
+  ['ai_use', 'Use of AI tools', 'Name each tool and what you used it for, or write that you used none. Spelling and grammar checks need no statement.'],
+] as const
+type Declarations = Record<(typeof DECLARATIONS)[number][0], string>
+export const Statements: FC<{ s: Partial<Declarations> & { declarations?: string }; heading?: 'h3' | 'h4' }> = ({ s, heading: H = 'h3' }) => <>
+  {DECLARATIONS.filter(([k]) => s[k]).map(([k, label]) => <><H>{t(label)}</H><p class="keep" dir="auto">{s[k]}</p></>)}{s.declarations && <p class="keep" dir="auto">{s.declarations}</p>}
+</>
+
 export type NewAuthor = Omit<Author, 'id' | 'submission_id'>
 
 const AuthorRow: FC<{ a?: Partial<NewAuthor>; n: number }> = ({ a, n }) => (
@@ -36,7 +49,8 @@ export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<Ne
       <button type="button" class="button quiet" data-add hidden>{t('Add an author')}</button>
     </div>
     <Field label={t('References')} name="refs" value={s?.refs} rows={6} max={60000} optional hint={t('One reference per line.')} />
-    <Field label={t('Declarations')} name="declarations" value={s?.declarations} rows={5} max={5000} hint={t('State funding sources and any conflicts of interest, or that there are none. For research with people, also state informed consent, how confidentiality is protected, and any ethical approval. Editors see this; reviewers do not.')} />
+    <fieldset class="fields"><legend>{t('Declarations')}</legend><p class="muted">{t('These statements are published with the article. Until then only editors see them, not reviewers.')}</p>
+      {DECLARATIONS.map(([k, label, hint]) => <Field label={t(label)} name={k} value={s?.[k]} rows={3} max={2000} hint={t(hint)} />)}</fieldset>
   </>
 )
 
@@ -66,9 +80,11 @@ export function readSubmission(f: Form, sections: { id: number }[]) {
   const translated = { title_alt: text(f, 'title_alt', 'Translated title', { max: 400, optional: true }).replace(/\s+/g, ' '), abstract_alt: text(f, 'abstract_alt', 'Translated abstract', { max: 6000, optional: true }) }
   // Indexes and Crossref need English
   if (language === 'ur' && !(translated.title_alt && translated.abstract_alt)) throw new UserError('Please add the title and abstract in English.')
-  return { section, language, ...translated, title: text(f, 'title', 'Title', { max: 400 }).replace(/\s+/g, ' '), abstract: text(f, 'abstract', 'Abstract', { max: 6000 }), keywords: text(f, 'keywords', 'Keywords', { max: 500 }), refs: text(f, 'refs', 'References', { max: 60000, optional: true }), declarations: text(f, 'declarations', 'Declarations', { max: 5000 }), authors }
+  return { section, language, ...translated, title: text(f, 'title', 'Title', { max: 400 }).replace(/\s+/g, ' '), abstract: text(f, 'abstract', 'Abstract', { max: 6000 }), keywords: text(f, 'keywords', 'Keywords', { max: 500 }), refs: text(f, 'refs', 'References', { max: 60000, optional: true }), declared: Object.fromEntries(DECLARATIONS.map(([k, label]) => [k, text(f, k, label, { max: 2000 })])) as Declarations, authors }
 }
 
+export const saveDeclarations = (db: D1Database, submission: number, d: Declarations) =>
+  db.prepare(`UPDATE submissions SET ${DECLARATIONS.map(([k]) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...DECLARATIONS.map(([k]) => d[k]), submission)
 export const saveAuthors = (db: D1Database, submission: number, authors: NewAuthor[]) => [
   db.prepare('DELETE FROM authors WHERE submission_id = ?').bind(submission),
   ...authors.map((a, i) => db.prepare('INSERT INTO authors (submission_id, position, given_name, family_name, email, affiliation, country, orcid) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(submission, i, a.given_name, a.family_name, a.email, a.affiliation, a.country, a.orcid)),

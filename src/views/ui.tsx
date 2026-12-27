@@ -1,6 +1,6 @@
 import { raw } from 'hono/html'
 import type { Child, FC, PropsWithChildren } from 'hono/jsx'
-import type { Article, Author, C, PageLink, Stage, Status } from '../types'
+import type { Article, Author, C, NoticeKind, PageLink, Stage, Status } from '../types'
 import { STYLES } from '../lib/cite'
 import { issueName } from '../lib/db'
 import { type Lang, lang, LANGS, t } from '../lib/i18n'
@@ -11,6 +11,7 @@ export { origin } from '../lib/access'
 
 const NOTICES: Record<string, string> = {
   mailbox: 'The mailbox is connected. Waiting email is sent within a few minutes.', testmail: 'The test email is on its way. If it does not arrive within a few minutes, see Email below.',
+  twostep: 'Two-step sign-in is on. One thing is left: create your recovery codes.', twostepoff: 'Two-step sign-in is off.',
   backup: 'The backup is on. Files are copied a few at a time.', backingup: 'The backup has started. Reload this page in a moment to see the result.',
   example: 'An example is on its way to your address.',
   saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
@@ -148,13 +149,14 @@ const CiteDialog = () => (
   </dialog>
 )
 
+export const NOTICE_KINDS: Record<NoticeKind, string> = { correction: 'Correction', concern: 'Expression of concern', retraction: 'Retraction' }
 export const pageTitle = (p: PageLink) => (lang() === 'ur' && p.title_ur) || p.title
 export const names = (authors: Author[]) => authors.map((a) => `${a.given_name} ${a.family_name}`).join(', ')
 
 export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: boolean }> = ({ a, heading: H = 'h3', showIssue }) => (
   <article class="card">
     <div class="card-top">
-      <span class="tag">{t(a.section)}</span>
+      <span><span class="tag">{t(a.section)}</span>{a.notice && <> <a class={`status ${a.notice === 'correction' ? 'act' : 'bad'}`} href={`/article/${a.id}`}>{t(NOTICE_KINDS[a.notice])}</a></>}</span>
       <span class="mono">{showIssue && `${issueName(a.issue)} · `}{a.pages && <>{t('pp.')} <bdi dir="ltr">{a.pages}</bdi> · </>}<time dir="ltr" datetime={a.published_at!.slice(0, 10)}>{a.published_at!.slice(0, 10)}</time></span>
     </div>
     <H><a class="title-link" href={`/article/${a.id}`} lang={a.language} dir="auto">{a.title}</a></H>
