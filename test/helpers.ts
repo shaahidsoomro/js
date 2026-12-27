@@ -56,8 +56,16 @@ export async function person(by: Client, email: string, roles: Fields = {}) {
 }
 export const pdf = (name = 'paper.pdf') => new File([PDF], name, { type: 'application/pdf' })
 export const manuscript = (over: Fields = {}): Fields => ({
-  section: '1', title: 'Kinship and labour in Skardu', abstract: 'An abstract about households.', keywords: 'kinship; labour', refs: 'Ref one\nRef two', note: 'Secret cover note', declarations: 'Funded by the Hidden Grant.',
+  section: '1', language: 'en', title: 'Kinship and labour in Skardu', abstract: 'An abstract about households.', keywords: 'kinship; labour', refs: 'Ref one\nRef two', note: 'Secret cover note', declarations: 'Funded by the Hidden Grant.',
   author_given: ['Sana', 'Omar'], author_family: ['Author', 'Coauthor'], author_email: ['author@example.org', 'coauthor@example.org'], author_orcid: ['', ''], author_affiliation: ['Example University', ''], author_country: ['PK', 'GB'],
   file: pdf('Sana Author draft.pdf'), original: '1', agreed: '1', ...over,
 })
 export const idIn = (path: string) => Number(path.match(/\/(\d+)/)![1])
+export const docx = () => new File(['PK'], 'edited.docx')
+/** Take an accepted submission through copyediting and proof to "ready". */
+export async function produce(editor: Client, author: Client, id: number) {
+  await editor.post(`/production/${id}/send`, { stage: 'copyediting', file: docx() })
+  await author.post(`/production/${id}/reply`, { stage: 'copyedit_author' })
+  await editor.post(`/production/${id}/send`, { stage: 'typesetting', file: pdf('proof.pdf') })
+  await author.post(`/production/${id}/reply`, { stage: 'proof_author', approved: '1' })
+}

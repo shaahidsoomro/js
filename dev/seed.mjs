@@ -12,7 +12,7 @@ const hash = `scrypt:${salt.toString('base64')}:${scryptSync(password, salt, 32,
 const at = (days) => new Date(Date.now() - days * 86_400_000).toISOString()
 const run = (sql, ...p) => db.prepare(sql).bind(...p).run()
 
-for (const [email, given, family, a, e, r] of [['admin@example.org', 'Demo', 'Administrator', 1, 1, 0], ['author@example.org', 'Demo', 'Author', 0, 0, 0], ['reviewer@example.org', 'Demo', 'Reviewer', 0, 0, 1], ['reviewer2@example.org', 'Second', 'Reviewer', 0, 0, 1]])
+for (const [email, given, family, a, e, r] of [['admin@example.org', 'Demo', 'Administrator', 1, 1, 0], ['author@example.org', 'Demo', 'Author', 0, 0, 0], ['reviewer@example.org', 'Demo', 'Reviewer', 0, 0, 1], ['reviewer2@example.org', 'Second', 'Reviewer', 0, 0, 1], ['copyeditor@example.org', 'Demo', 'Copyeditor', 0, 0, 0]])
   await run('INSERT INTO users (email, password_hash, given_name, family_name, is_admin, is_editor, is_reviewer, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', email, hash, given, family, a, e, r, at(400), at(400))
 
 function pdf(title) {
@@ -57,5 +57,9 @@ for (let d = 0; d < 370; d += 3) for (let a = 1; a <= papers.length; a++) if (d 
 for (let i = 0; i < usage.length; i += 100) await db.batch(usage.slice(i, i + 100))
 await run('INSERT INTO announcements (title, body, published_at) VALUES (?, ?, ?)', 'Demonstration announcement: call for papers', 'This is demonstration text for an announcement.', at(20))
 await run("INSERT INTO board (name, role, affiliation, position) VALUES ('Example Person', 'Editor-in-chief', 'Example University', 0), ('Sample Person', 'Associate editors', 'Sample Institute', 1)")
-console.log(`Demo content added. Accounts: admin@example.org, author@example.org, reviewer@example.org\nPassword for all: ${password}`)
+await run("UPDATE users SET is_copyeditor = 1 WHERE email = 'copyeditor@example.org'")
+await run("UPDATE submissions SET stage = CASE status WHEN 'published' THEN 'ready' WHEN 'accepted' THEN 'copyediting' ELSE '' END")
+await run("UPDATE submissions SET staff_id = (SELECT id FROM users WHERE is_copyeditor = 1) WHERE status = 'accepted'")
+await run("UPDATE submissions SET language = 'ur', title_alt = title, abstract_alt = abstract, title = 'دستکاری کی شاگردی اور پوشیدہ علم کی منتقلی', abstract = 'یہ نمائشی متن ہے جو خلاصے کی جگہ دیا گیا ہے۔ اس میں ایک فرضی تحقیق، اس کا مقام، طریقۂ کار اور نتائج بیان کیے گئے ہیں۔' WHERE id = 5")
+console.log(`Demo content added. Accounts: admin@example.org, author@example.org, reviewer@example.org, copyeditor@example.org\nPassword for all: ${password}`)
 await dispose()

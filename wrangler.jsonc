@@ -17,5 +17,6 @@
     // Sender on a domain set up in Cloudflare Email Service. While empty, mail waits in the queue.
     "MAIL_FROM": ""
   }
+  // Secrets for the Crossref plugin: CROSSREF_USER and CROSSREF_PASSWORD
   // Secret, needed once to create the first administrator: npx wrangler secret put SETUP_TOKEN
 }

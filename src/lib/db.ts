@@ -1,4 +1,5 @@
-import { type Article, type Author, type Issue, type Status, type Submission, UserError } from '../types'
+import { type Article, type Author, type Issue, type Stage, type Status, type Submission, UserError } from '../types'
+import { t } from './i18n'
 
 type Value = string | number | null
 
@@ -12,7 +13,7 @@ export const inDays = (days: number) => new Date(Date.now() + days * 86_400_000)
 export const logEvent = (db: D1Database, submission: number, user: number | null, action: string) =>
   db.prepare('INSERT INTO events (submission_id, user_id, action, created_at) VALUES (?, ?, ?, ?)').bind(submission, user, action, now())
 
-export const issueName = (i: Issue) => `Vol. ${i.volume} No. ${i.number} (${i.year})`
+export const issueName = (i: Issue) => t('Vol. {volume} No. {number} ({year})', { volume: i.volume, number: i.number, year: i.year })
 
 export const publishedIssues = (db: D1Database) =>
   all<Issue>(db, 'SELECT * FROM issues WHERE published_at IS NOT NULL ORDER BY volume DESC, number DESC')
@@ -50,7 +51,7 @@ export async function reindex(db: D1Database, ids: number[]) {
     const names = (people.get(id) ?? []).map((a) => `${a.given_name} ${a.family_name}`).join(', ')
     return [db.prepare('DELETE FROM article_search WHERE rowid = ?').bind(id),
       db.prepare(`INSERT INTO article_search (rowid, title, authors, keywords, abstract, doi)
-        SELECT id, title, ?, keywords, abstract, doi FROM submissions WHERE id = ? AND status = 'published'`).bind(names, id)]
+        SELECT id, title || ' ' || title_alt, ?, keywords, abstract || ' ' || abstract_alt, doi FROM submissions WHERE id = ? AND status = 'published'`).bind(names, id)]
   })
 }
 
@@ -61,13 +62,20 @@ export async function reindex(db: D1Database, ids: number[]) {
 export const move = (db: D1Database, id: number, from: Status[], to: Status) =>
   db.prepare('UPDATE submissions SET status = CASE WHEN status IN (SELECT value FROM json_each(?)) THEN ? END, updated_at = ? WHERE id = ?').bind(JSON.stringify(from), to, now(), id)
 
+/** Change the production stage of an accepted submission, under the same rule. */
+export const moveStage = (db: D1Database, id: number, from: Stage[], to: Stage) =>
+  db.prepare("UPDATE submissions SET stage = CASE WHEN status = 'accepted' AND stage IN (SELECT value FROM json_each(?)) THEN ? END, updated_at = ? WHERE id = ?").bind(JSON.stringify(from), to, now(), id)
+
 /** Run statements as one transaction. */
 export async function commit(db: D1Database, statements: D1PreparedStatement[]) {
   try { return await db.batch(statements) } catch (e) {
-    if (/NOT NULL constraint failed: submissions\.status/.test(String(e))) throw new UserError('This submission has changed since you opened it. Please reload the page.', 409)
+    if (/NOT NULL constraint failed: submissions\.(status|stage)/.test(String(e))) throw new UserError('This submission has changed since you opened it. Please reload the page.', 409)
     throw e
   }
 }
+
+/** Matches text that shares any of the longer words. */
+export const matchAny = (text: string) => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [])].slice(0, 20).map((w) => `"${w}"`).join(' OR ')
 
 export const matchQuery = (text: string) =>
   // Each word quoted, so FTS5 operators typed by a reader are plain text

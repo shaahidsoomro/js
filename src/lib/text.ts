@@ -1,15 +1,19 @@
 import { raw } from 'hono/html'
+import { locale, t } from './i18n'
 
 export const escape = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 /** Drop control characters that XML 1.0 does not allow, then escape. */
 export const xml = (s: string) => escape(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ''))
 
-export const date = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+export const date = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 export const day = (iso: string) => iso.slice(0, 10)
 export const number = (n: number) => n.toLocaleString('en-GB')
 export const list = (s: string, separator: RegExp = /[;,\n]/) => s.split(separator).map((x) => x.trim()).filter(Boolean)
-/** Put the journal's current name where a text says {journal} or {acronym}. */
-export const fill = (s: Record<string, string>, text: string) => text.replaceAll('{journal}', s.name ?? '').replaceAll('{acronym}', s.acronym || s.name || '')
+const feeText = (s: Record<string, string>) => (s.plugin_fees === '1' && s.fees_amount
+  ? `${t('Submission is free. Authors of accepted articles pay a publication fee of {fee}. The fee never influences the editorial decision.', { fee: `${s.fees_currency} ${s.fees_amount}` })} ${s.fees_waiver ?? ''}`.trim()
+  : t('The journal charges no submission, review or publication fees.'))
+/** Put the journal's current name where a text says {journal} or {acronym}, and the fee policy where it says {fees}. */
+export const fill = (s: Record<string, string>, text: string) => text.replaceAll('{journal}', s.name ?? '').replaceAll('{acronym}', s.acronym || s.name || '').replaceAll('{fees}', feeText(s))
 export const plain = (s: string) => s.replace(/^#+\s*|\*\*|\[([^\]]+)\]\([^)]+\)/gm, '$1').replace(/\s+/g, ' ').trim()
 
 /** Only web, mail and same-site addresses may become links. */

@@ -1,0 +1,52 @@
+/// <reference types="vite/client" />
+import { env } from 'cloudflare:workers'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { UR } from '../src/lib/ur'
+import { admin, Client, idIn, manuscript, prepare } from './helpers'
+
+const SOURCES = import.meta.glob('../src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+// Shown only in the English editorial office or during first set-up
+const ENGLISH = ['Set up', 'Create the first administrator', 'Setup token', 'The SETUP_TOKEN secret you set in Cloudflare.', 'Create administrator']
+
+beforeAll(prepare)
+
+describe('languages', () => {
+  it('has an Urdu wording, with the same values, for every phrase', () => {
+    const used = Object.entries(SOURCES).filter(([f]) => !f.endsWith('/ur.ts')).flatMap(([, s]) => [...s.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]!.replace(/\\'/g, "'")))
+    expect(used.length).toBeGreaterThan(200)
+    expect([...new Set(used)].filter((k) => !(k in UR) && !ENGLISH.includes(k))).toEqual([])
+    const values = (s: string) => [...s.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort().join()
+    expect(Object.entries(UR).filter(([k, v]) => values(k) !== values(v)).map(([k]) => k)).toEqual([])
+  })
+
+  it('switches to Urdu, remembers it, and reads right to left', async () => {
+    const c = new Client()
+    expect(await c.get('/')).toContain('<html lang="en" dir="ltr">')
+    const r = await c.fetch('/?lang=ur')
+    expect(r.headers.get('set-cookie')).toMatch(/^lang=ur/)
+    expect(await r.text()).toContain('<html lang="ur" dir="rtl">')
+    const home = await c.get('/')
+    for (const text of ['تلاش', 'سال میں دو شمارے', 'ہم مرتبہ جائزہ شدہ', 'دو طرفہ گمنام']) expect(home).toContain(text)
+    expect(await c.get('/p/privacy')).toContain('صرف انگریزی میں')
+    expect(await c.get('/article/999', 404)).toContain('یہ مضمون نہیں ملا۔')
+    expect(await c.post('/login', { email: '', password: 'x' }, 400)).toBe('«ای میل» لازمی ہے۔')
+    expect(await c.get('/?lang=xx')).toContain('lang="ur"')
+    expect(await c.get('/?lang=en')).toContain('lang="en"')
+  })
+
+  it('keeps the editorial office in English', async () => {
+    const a = await admin()
+    const page = await (await a.fetch('/editor', { headers: { cookie: `${a.cookie}; lang=ur` } })).text()
+    expect(page).toContain('<html lang="en"')
+    expect(page).toContain('Submissions')
+  })
+
+  it('takes Urdu articles only with an English title and abstract', async () => {
+    const a = await admin().catch(() => null) ?? new Client()
+    if (!a.cookie) await a.post('/login', { email: 'admin@example.org', password: 'correct horse battery' })
+    const urdu = { language: 'ur', title: 'پہاڑی گھرانوں کی معیشت' }
+    expect(await a.post('/submit', manuscript(urdu), 400)).toMatch(/in English/)
+    const id = idIn(await a.post('/submit', manuscript({ ...urdu, title_alt: 'Economies of upland households', abstract_alt: 'About households.' })))
+    expect(await env.DB.prepare('SELECT language, title_alt FROM submissions WHERE id = ?').bind(id).first()).toEqual({ language: 'ur', title_alt: 'Economies of upland households' })
+  })
+})

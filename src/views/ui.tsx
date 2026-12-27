@@ -1,38 +1,52 @@
 import { raw } from 'hono/html'
 import type { Child, FC, PropsWithChildren } from 'hono/jsx'
-import type { Article, Author, C, Status } from '../types'
+import type { Article, Author, C, PageLink, Stage, Status } from '../types'
 import { STYLES } from '../lib/cite'
-import { COUNTRIES } from '../lib/form'
+import { issueName } from '../lib/db'
+import { type Lang, lang, LANGS, t } from '../lib/i18n'
 import { date, number, safeUrl } from '../lib/text'
+import { active } from '../plugins'
 
-export const origin = (c: C) => c.get('settings').site_url?.replace(/\/+$/, '') || new URL(c.req.url).origin
+export { origin } from '../lib/access'
 
 const NOTICES: Record<string, string> = {
   saved: 'Your changes are saved.', sent: 'Your submission has been received.', revised: 'Your revised manuscript has been sent to the editor.', withdrawn: 'The submission has been withdrawn.',
   accepted: 'Thank you for agreeing to review. The manuscript is available below.', declined: 'Thank you for letting us know.', reviewed: 'Thank you. Your review has been sent to the editor.',
   invited: 'The invitation is on its way.', decided: 'The decision is recorded and the author will be notified.', cancelled: 'The review has been cancelled.', scheduled: 'The article is scheduled.',
-  published: 'The issue is published.', live: 'The article is published.', verified: 'Your email address is confirmed. You can now sign in.', password: 'Your password is changed. Please sign in.', welcome: 'You are the first administrator. Please complete the journal settings.',
+  published: 'The issue is published.', live: 'The article is published.', stagesent: 'Thank you. The file or answer has been sent.', paymentsent: 'Thank you. The editorial office will check this and reply by email.', queued: 'The DOI is waiting to be registered.', verified: 'Your email address is confirmed. You can now sign in.', password: 'Your password is changed. Please sign in.', welcome: 'You are the first administrator. Please complete the journal settings.',
 }
 
 const Switches = () => (
   <>
-    <div class="switch" role="group" aria-label="Colour mode">
-      {['light', 'ivory', 'dark'].map((m) => <button type="button" data-set-mode={m} aria-pressed={m === 'light' ? 'true' : 'false'}>{m[0]!.toUpperCase() + m.slice(1)}</button>)}
+    <div class="switch" role="group" aria-label={t('Colour mode')}>
+      {['light', 'ivory', 'dark'].map((m) => <button type="button" data-set-mode={m} aria-pressed={m === 'light' ? 'true' : 'false'}>{t(m[0]!.toUpperCase() + m.slice(1))}</button>)}
     </div>
-    <div class="switch" role="group" aria-label="Text size">
-      {[['small', 'A−'], ['normal', 'A'], ['large', 'A+']].map(([size, label]) => <button type="button" data-set-text={size} aria-pressed={size === 'normal' ? 'true' : 'false'} aria-label={`${size} text`}>{label}</button>)}
+    <div class="switch" role="group" dir="ltr" aria-label={t('Text size')}>
+      {[['small', 'A−'], ['normal', 'A'], ['large', 'A+']].map(([size, label]) => <button type="button" data-set-text={size} aria-pressed={size === 'normal' ? 'true' : 'false'} aria-label={t({ small: 'Small text', normal: 'Normal text', large: 'Large text' }[size!]!)}>{label}</button>)}
     </div>
   </>
 )
+
+/** The same page in the other language. */
+const LanguageLink: FC<{ c: C }> = ({ c }) => {
+  const other: Lang = lang() === 'ur' ? 'en' : 'ur'
+  const query = new URLSearchParams(c.req.method === 'GET' ? new URL(c.req.url).search : '')
+  query.delete('ok')
+  query.set('lang', other)
+  return <a class="language" href={`${c.req.method === 'GET' ? c.req.path : '/'}?${query}`} hreflang={other} lang={other}>{LANGS[other]}</a>
+}
+/** Phrases the browser script shows. */
+const PHRASES = ['Copied', 'Copy failed', 'Please wait…', 'Author', 'Showing {shown} of {total}', 'The citation could not be loaded. Please try again.', 'The connection failed. Nothing you typed was lost; please try again.']
 
 export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: string; head?: Child; citing?: boolean }>> = ({ c, title, description, head, citing, children }) => {
   const s = c.get('settings')
   const user = c.get('user')
   const path = c.req.path
+  const plugins = active(s)
   const notice = NOTICES[c.req.query('ok') ?? '']
   const nav: [string, string][] = [['/current', 'Current'], ['/issues', 'Archive'], ['/announcements', 'Announcements'], ['/board', 'Editorial board'], ['/p/about', 'About']]
   return (
-    <>{raw('<!DOCTYPE html>')}<html lang="en">
+    <>{raw('<!DOCTYPE html>')}<html lang={lang()} dir={lang() === 'ur' ? 'rtl' : 'ltr'}>
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -45,9 +59,10 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
         <script src="/prefs.js"></script>
         <script src="/site.js" type="module"></script>
         {head}
+        {plugins.map((p) => p.head?.(s))}
       </head>
-      <body>
-        <a class="skip" href="#main">Skip to content</a>
+      <body data-phrases={lang() === 'en' ? undefined : JSON.stringify(Object.fromEntries(PHRASES.map((p) => [p, t(p)])))}>
+        <a class="skip" href="#main">{t('Skip to content')}</a>
         <header>
           <div class="bar"><div class="wrap">
             <div class="row mono">
@@ -55,53 +70,55 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               {s.issn_print && <span>p-ISSN: {s.issn_print}</span>}
             </div>
             <div class="row">
+              {!path.startsWith('/editor') && <LanguageLink c={c} />}
               <Switches />
               {user ? (
                 <>
-                  <a href="/dashboard">Dashboard</a>
-                  {!!(user.is_editor || user.is_admin) && <a href="/editor">Editorial office</a>}
-                  <a href="/profile">Profile</a>
-                  <form method="post" action="/logout" data-plain><button class="link">Sign out</button></form>
+                  <a href="/dashboard">{t('Dashboard')}</a>
+                  {!!(user.is_editor || user.is_admin) && <a href="/editor">{t('Editorial office')}</a>}
+                  <a href="/profile">{t('Profile')}</a>
+                  <form method="post" action="/logout" data-plain><button class="link">{t('Sign out')}</button></form>
                 </>
-              ) : <><a href="/register">Register</a><a href="/login">Sign in</a></>}
+              ) : <><a href="/register">{t('Register')}</a><a href="/login">{t('Sign in')}</a></>}
             </div>
           </div></div>
           <div class="masthead"><div class="wrap">
             <a class="brand" href="/">
               <span class="monogram" aria-hidden="true">{(s.acronym || s.name || 'J')[0]}</span>
-              <span class="brand-text"><strong>{s.acronym}</strong><span>{s.name}</span></span>
+              <span class="brand-text" lang="en"><strong>{s.acronym}</strong><span>{s.name}</span></span>
             </a>
-            <button type="button" class="nav-toggle button" aria-expanded="false" aria-controls="nav">Menu</button>
-            <nav class="nav" id="nav" aria-label="Main">
-              {nav.map(([href, label]) => <a href={href} aria-current={path === href ? 'page' : undefined}>{label}</a>)}
-              <a class="search" href="/search">Search</a>
+            <button type="button" class="nav-toggle button" aria-expanded="false" aria-controls="nav">{t('Menu')}</button>
+            <nav class="nav" id="nav" aria-label={t('Main')}>
+              {nav.map(([href, label]) => <a href={href} aria-current={path === href ? 'page' : undefined}>{t(label)}</a>)}
+              <a class="search" href="/search">{t('Search')}</a>
             </nav>
           </div></div>
-          {s.launched !== '1' && <div class="preview-note" role="note">This site is being prepared and is hidden from search engines.</div>}
+          {s.launched !== '1' && <div class="preview-note" role="note">{t('This site is being prepared and is hidden from search engines.')}</div>}
         </header>
         <main id="main">
-          {notice && <p class="notice" role="status">{notice}</p>}
+          {notice && <p class="notice" role="status">{t(notice)}</p>}
           {children}
         </main>
         {citing && <CiteDialog />}
         <footer class="footer"><div class="wrap">
           <div class="footer-grid">
             <div>
-              <h2>{s.name}</h2>
-              <p>Published by <a href={safeUrl(s.publisher_url ?? '') ?? '/'}>{s.publisher}</a></p>
+              <h2 lang="en">{s.name}</h2>
+              <p>{t('Published by')}{' '}<a href={safeUrl(s.publisher_url ?? '') ?? '/'}>{s.publisher}</a></p>
+              {plugins.map((p) => p.footer?.(s))}
               {s.licence_name && <p>{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</p>}
             </div>
-            <nav aria-label="Read"><h2>Read</h2><ul class="bare">
-              <li><a href="/current">Current issue</a></li><li><a href="/issues">Archive</a></li><li><a href="/search">Search</a></li><li><a href="/rss.xml">RSS feed</a></li>
+            <nav aria-label={t('Read')}><h2>{t('Read')}</h2><ul class="bare">
+              <li><a href="/current">{t('Current issue')}</a></li><li><a href="/issues">{t('Archive')}</a></li><li><a href="/search">{t('Search')}</a></li><li><a href="/rss.xml">{t('RSS feed')}</a></li>
             </ul></nav>
-            <nav aria-label="Publish"><h2>Publish</h2><ul class="bare">
-              <li><a href="/submit">Submit a manuscript</a></li>
-              {c.get('pages').map((p) => <li><a href={`/p/${p.slug}`}>{p.title}</a></li>)}
+            <nav aria-label={t('Publish')}><h2>{t('Publish')}</h2><ul class="bare">
+              <li><a href="/submit">{t('Submit a manuscript')}</a></li>
+              {c.get('pages').map((p) => <li><a href={`/p/${p.slug}`}>{pageTitle(p)}</a></li>)}
             </ul></nav>
-            <div><h2>Editorial office</h2>
+            <div><h2>{t('Editorial office')}</h2>
               {s.address && <p class="keep">{s.address}</p>}
-              {s.phone && <p><a href={`tel:${s.phone.replace(/[^+\d]/g, '')}`}>{s.phone}</a></p>}
-              {s.contact_email ? <p><a href={`mailto:${s.contact_email}`}>{s.contact_email}</a></p> : <p><a href="/board">Editorial board</a></p>}
+              {s.phone && <p><a dir="ltr" href={`tel:${s.phone.replace(/[^+\d]/g, '')}`}>{s.phone}</a></p>}
+              {s.contact_email ? <p><a href={`mailto:${s.contact_email}`}>{s.contact_email}</a></p> : <p><a href="/board">{t('Editorial board')}</a></p>}
             </div>
           </div>
           <div class="footer-base">© {new Date().getUTCFullYear()} {s.publisher}</div>
@@ -113,35 +130,36 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
 
 const CiteDialog = () => (
   <dialog id="cite" aria-labelledby="cite-title">
-    <h2 id="cite-title">Cite this article</h2>
-    <div class="field"><label for="cite-style">Style</label><select id="cite-style">{Object.entries(STYLES).map(([value, label]) => <option value={value}>{label}</option>)}</select></div>
-    <p id="cite-output" aria-live="polite"></p>
+    <h2 id="cite-title">{t('Cite this article')}</h2>
+    <div class="field"><label for="cite-style">{t('Style')}</label><select id="cite-style">{Object.entries(STYLES).map(([value, label]) => <option value={value}>{label}</option>)}</select></div>
+    <p id="cite-output" dir="auto" aria-live="polite"></p>
     <div class="row">
-      <button type="button" class="button" data-copy-from="cite-output">Copy</button>
+      <button type="button" class="button" data-copy-from="cite-output">{t('Copy')}</button>
       <a class="button quiet" data-format="ris" href="#">RIS</a><a class="button quiet" data-format="bib" href="#">BibTeX</a>
-      <form method="dialog"><button class="button quiet">Close</button></form>
+      <form method="dialog"><button class="button quiet">{t('Close')}</button></form>
     </div>
   </dialog>
 )
 
+export const pageTitle = (p: PageLink) => (lang() === 'ur' && p.title_ur) || p.title
 export const names = (authors: Author[]) => authors.map((a) => `${a.given_name} ${a.family_name}`).join(', ')
 
 export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: boolean }> = ({ a, heading: H = 'h3', showIssue }) => (
   <article class="card">
     <div class="card-top">
-      <span class="tag">{a.section}</span>
-      <span class="mono">{showIssue && `Vol. ${a.issue.volume} No. ${a.issue.number} · `}{a.pages && `pp. ${a.pages} · `}<time datetime={a.published_at!.slice(0, 10)}>{a.published_at!.slice(0, 10)}</time></span>
+      <span class="tag">{t(a.section)}</span>
+      <span class="mono">{showIssue && `${issueName(a.issue)} · `}{a.pages && <>{t('pp.')} <bdi dir="ltr">{a.pages}</bdi> · </>}<time dir="ltr" datetime={a.published_at!.slice(0, 10)}>{a.published_at!.slice(0, 10)}</time></span>
     </div>
-    <H><a class="title-link" href={`/article/${a.id}`}>{a.title}</a></H>
-    <p class="authors">{names(a.authors)}</p>
+    <H><a class="title-link" href={`/article/${a.id}`} lang={a.language} dir="auto">{a.title}</a></H>
+    <p class="authors" dir="auto">{names(a.authors)}</p>
     <div class="meta">
-      {a.doi && <><a class="doi mono" href={`https://doi.org/${a.doi}`}>{a.doi}</a><button type="button" class="button quiet small" data-copy={`https://doi.org/${a.doi}`}>Copy DOI</button></>}
-      <span><strong>{number(a.views)}</strong> views</span><span><strong>{number(a.downloads)}</strong> downloads</span>
+      {a.doi && <><a class="doi mono" dir="ltr" href={`https://doi.org/${a.doi}`}>{a.doi}</a><button type="button" class="button quiet small" data-copy={`https://doi.org/${a.doi}`}>{t('Copy DOI')}</button></>}
+      <span><strong>{number(a.views)}</strong>{' '}{t('views')}</span><span><strong>{number(a.downloads)}</strong>{' '}{t('downloads')}</span>
     </div>
     <div class="card-actions">
-      <details><summary class="button quiet">Abstract<span class="sr">: {a.title}</span></summary><p class="keep">{a.abstract}</p></details>
-      <a class="button quiet" href={`/article/${a.id}#citation`} data-cite={`/article/${a.id}`}>Cite<span class="sr">: {a.title}</span></a>
-      {!!a.galley && <a class="button pdf" href={`/article/${a.id}/pdf`}>PDF<span class="sr">: {a.title}</span></a>}
+      <details><summary class="button quiet">{t('Abstract')}<span class="sr">: {a.title}</span></summary><p class="keep" lang={a.language} dir="auto">{a.abstract}</p></details>
+      <a class="button quiet" href={`/article/${a.id}#citation`} data-cite={`/article/${a.id}`}>{t('Cite')}<span class="sr">: {a.title}</span></a>
+      {!!a.galley && <a class="button pdf" href={`/article/${a.id}/pdf`}>{t('PDF')}<span class="sr">: {a.title}</span></a>}
     </div>
   </article>
 )
@@ -151,10 +169,10 @@ export const Field: FC<FieldProps> = ({ label, name, value, hint, type = 'text',
   const common = { id, name, required: !optional, 'aria-describedby': hint ? `${id}-hint` : undefined }
   return (
     <div class="field">
-      <label for={id}>{label}{optional && <span class="muted"> (optional)</span>}</label>
+      <label for={id}>{label}{optional && <span class="muted">{' '}{t('(optional)')}</span>}</label>
       {options ? <select {...common}>{options.map(([v, l]) => <option value={v} selected={String(v) === String(value ?? '')}>{l}</option>)}</select>
-        : rows ? <textarea {...common} rows={rows} maxlength={max}>{value ?? ''}</textarea>
-        : <input {...common} type={type} value={value ?? undefined} maxlength={max} autocomplete={autocomplete} accept={accept} min={min} />}
+        : rows ? <textarea {...common} dir="auto" rows={rows} maxlength={max}>{value ?? ''}</textarea>
+        : <input {...common} dir={type === 'file' ? undefined : 'auto'} type={type} value={value ?? undefined} maxlength={max} autocomplete={autocomplete} accept={accept} min={min} />}
       {hint && <small id={`${id}-hint`}>{hint}</small>}
     </div>
   )
@@ -162,11 +180,11 @@ export const Field: FC<FieldProps> = ({ label, name, value, hint, type = 'text',
 export const Check: FC<{ name: string; label: Child; checked?: boolean; required?: boolean; value?: string }> = ({ name, label, checked, required, value = '1' }) => (
   <label class="check"><input type="checkbox" name={name} value={value} checked={checked} required={required} /><span>{label}</span></label>
 )
-export const countries = [['', 'Not stated'], ...COUNTRIES] as const
 
 export const STATUS: Record<Status, [string, string]> = {
   submitted: ['Submitted', 'act'], in_review: ['In review', ''], revisions: ['Revisions requested', 'act'], accepted: ['Accepted', 'good'],
   scheduled: ['Scheduled', 'good'], published: ['Published', 'good'], declined: ['Declined', 'bad'], withdrawn: ['Withdrawn', 'bad'],
 }
-export const StatusTag: FC<{ status: Status }> = ({ status }) => <span class={`status ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
+export const StatusTag: FC<{ status: Status }> = ({ status }) => <span class={`status ${STATUS[status][1]}`}>{t(STATUS[status][0])}</span>
+export const STAGES: Record<Exclude<Stage, ''>, string> = { copyediting: 'Copyediting', copyedit_author: 'Author checks the edits', typesetting: 'Typesetting', proof_author: 'Author checks the proof', ready: 'Ready to publish' }
 export const When: FC<{ at: string }> = ({ at }) => <time datetime={at}>{date(at)}</time>

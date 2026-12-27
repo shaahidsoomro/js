@@ -1,4 +1,7 @@
 const root = document.documentElement
+/** The phrase in the page's language. */
+const phrases = JSON.parse(document.body.dataset.phrases ?? '{}')
+const say = (text) => phrases[text] ?? text
 const all = (selector, scope = document) => [...scope.querySelectorAll(selector)]
 
 // Colour mode and text size
@@ -30,7 +33,7 @@ if (filters) {
   const apply = (section) => {
     items.forEach((i) => { i.hidden = section !== '' && i.dataset.section !== section })
     all('button', filters).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === section)))
-    status.textContent = `Showing ${items.filter((i) => !i.hidden).length} of ${items.length}`
+    status.textContent = say('Showing {shown} of {total}').replace('{shown}', items.filter((i) => !i.hidden).length).replace('{total}', items.length)
   }
   filters.hidden = false
   apply('')
@@ -43,7 +46,7 @@ document.addEventListener('click', async (e) => {
   if (!button || button.dataset.label) return
   const text = button.dataset.copy ?? document.getElementById(button.dataset.copyFrom).textContent.trim()
   button.dataset.label = button.textContent
-  try { await navigator.clipboard.writeText(text); button.textContent = 'Copied' } catch { button.textContent = 'Copy failed' }
+  try { await navigator.clipboard.writeText(text); button.textContent = say('Copied') } catch { button.textContent = say('Copy failed') }
   setTimeout(() => { button.textContent = button.dataset.label; delete button.dataset.label }, 1500)
 })
 
@@ -57,7 +60,7 @@ if (dialog) {
   const load = async () => {
     const request = ++latest
     output.textContent = '…'
-    let text = 'The citation could not be loaded. Please try again.'
+    let text = say('The citation could not be loaded. Please try again.')
     try {
       const response = await fetch(`${article}/cite?style=${style.value}`)
       if (response.ok) text = await response.text()
@@ -80,7 +83,7 @@ if (dialog) {
 all('[data-authors]').forEach((box) => {
   const rows = box.querySelector('.author-rows')
   const refresh = () => all('.author', rows).forEach((row, i, list) => {
-    row.querySelector('legend').textContent = `Author ${i + 1}`
+    row.querySelector('legend').textContent = `${say('Author')} ${i + 1}`
     row.querySelector('[data-remove]').hidden = list.length === 1
   })
   const add = box.querySelector('[data-add]')
@@ -110,8 +113,8 @@ document.addEventListener('submit', async (e) => {
   const label = button?.textContent
   // Read the fields before disabling the button, which may carry a value itself
   const data = new FormData(form, button)
-  if (button) { button.disabled = true; button.textContent = 'Please wait…' }
-  let message = 'The connection failed. Nothing you typed was lost; please try again.'
+  if (button) { button.disabled = true; button.textContent = say('Please wait…') }
+  let message = say('The connection failed. Nothing you typed was lost; please try again.')
   try {
     const plain = ![...data.values()].some((v) => v instanceof File)
     const response = await fetch(form.action, { method: 'POST', body: plain ? new URLSearchParams(data) : data, headers: { 'x-form': '1' } })

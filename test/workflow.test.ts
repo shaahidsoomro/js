@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test'
 import { beforeAll, describe, expect, it } from 'vitest'
 import worker from '../src/index'
-import { admin, Client, idIn, lastMail, manuscript, PDF, pdf, person, prepare } from './helpers'
+import { admin, Client, idIn, lastMail, manuscript, PDF, pdf, person, prepare, produce } from './helpers'
 
 describe('from submission to publication', () => {
   let chief: Client, author: Client, coauthor: Client, reviewer: Client, other: Client
@@ -84,6 +84,8 @@ describe('from submission to publication', () => {
     await chief.post('/editor/issues', { volume: '1', number: '1', year: '2027' }, 409)
     await chief.post(`/editor/issues/${issue}/publish`, {}, 400)
     const production = `/editor/submissions/${sub}/production`
+    expect(await chief.post(production, { issue: String(issue), file: pdf() }, 409)).toMatch(/approve the proof/)
+    await chief.post(`/editor/submissions/${sub}/stage`, { from: 'copyediting', stage: 'ready' })
     expect(await chief.post(production, { issue: String(issue) }, 400)).toMatch(/final PDF/)
     expect(await chief.post(production, { doi: 'nonsense' }, 400)).toMatch(/DOI/)
     await chief.post(production, { issue: String(issue), pages: '1 – 18', doi: 'https://doi.org/10.5555/jihss.1', file: pdf('final.pdf') })
@@ -132,6 +134,7 @@ describe('from submission to publication', () => {
     expect(await v.get('/search?q=renamed')).toContain('Renamed &lt;b&gt;study&lt;/b&gt; &amp; more')
     const late = idIn(await author.post('/submit', manuscript({ title: 'Late paper' })))
     await chief.post(`/editor/submissions/${late}/decide`, { decision: 'accept', message: 'Yes' })
+    await produce(chief, author, late)
     expect(await chief.post(`/editor/submissions/${late}/production`, { issue: String(issue), doi: '10.5555/jihss.1', file: pdf() }, 400)).toMatch(/already has this DOI/)
     expect(await chief.post(`/editor/submissions/${late}/production`, { issue: String(issue), file: pdf() })).toContain('ok=live')
     expect(await v.get('/search?q=late')).toContain('Late paper')

@@ -1,11 +1,13 @@
 import { type C, type FileRow, UserError } from '../types'
 import { now } from './db'
+import { t } from './i18n'
 
 const MAX_BYTES = 20 * 1024 * 1024
 const TYPES: Record<string, string> = {
   pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   odt: 'application/vnd.oasis.opendocument.text', rtf: 'application/rtf', tex: 'application/x-tex', zip: 'application/zip',
 }
+const IMAGES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' }
 export const ACCEPT = Object.keys(TYPES).map((t) => `.${t}`).join(',')
 
 /** Store an upload in R2 and return the statement that records it. */
@@ -13,8 +15,9 @@ export async function storeFile(c: C, value: unknown, submission: number, kind: 
   if (!(value instanceof File) || value.size === 0) throw new UserError('Please choose a file.')
   if (value.size > MAX_BYTES) throw new UserError('The file is larger than 20 MB.', 413)
   const extension = value.name.split('.').pop()?.toLowerCase() ?? ''
-  const mime = TYPES[extension]
-  if (!mime || (kind === 'galley' && extension !== 'pdf')) throw new UserError(kind === 'galley' ? 'Please choose a PDF file.' : `Accepted file types: ${Object.keys(TYPES).join(', ')}.`)
+  const types = kind === 'receipt' ? { pdf: TYPES.pdf!, ...IMAGES } : TYPES
+  const mime = Object.hasOwn(types, extension) ? types[extension] : undefined
+  if (!mime || (kind === 'galley' && extension !== 'pdf')) throw new UserError(kind === 'galley' ? 'Please choose a PDF file.' : t('Accepted file types: {types}.', { types: Object.keys(types).join(', ') }))
   if (extension === 'pdf' && (await value.slice(0, 5).text()) !== '%PDF-') throw new UserError('This file is not a valid PDF.')
   const key = `submissions/${submission}/${crypto.randomUUID()}.${extension}`
   await c.env.FILES.put(key, value.stream(), { httpMetadata: { contentType: mime } })

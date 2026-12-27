@@ -1,14 +1,18 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { getCookie, setCookie } from 'hono/cookie'
 import { csrf } from 'hono/csrf'
 import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
-import { type App, type C, type Env, type Settings, UserError } from './types'
+import { type App, type C, type Env, type PageLink, type Settings, UserError } from './types'
 import { currentUser } from './lib/auth'
+import { type Lang, LANGS, t, withLang } from './lib/i18n'
 import { deliver } from './lib/mail'
+import { active, PLUGINS } from './plugins'
 import { account } from './routes/account'
 import { editor } from './routes/editor'
 import { feeds } from './routes/feeds'
+import { production } from './routes/production'
 import { publicRoutes } from './routes/public'
 import { workspace } from './routes/workspace'
 import { daily } from './daily'
@@ -20,6 +24,18 @@ app.use(async (c, next) => {
   await next()
   // Browsers show a PDF in a built-in viewer, which a page policy can block
   if (c.res.headers.get('content-type') === 'application/pdf') c.res.headers.delete('content-security-policy')
+  const policy = c.res.headers.get('content-security-policy')
+  const extra = c.get('settings') ? active(c.get('settings')).flatMap((p) => (p.csp ? [p.csp] : [])) : []
+  if (policy && extra.length) c.header('content-security-policy', `${policy}; script-src 'self' ${extra.map((x) => x.script ?? '').join(' ')}; connect-src 'self' ${extra.map((x) => x.connect ?? '').join(' ')}`)
+})
+app.use((c, next) => {
+  // The editorial office is in English
+  if (/^\/(editor|setup)(\/|$)/.test(c.req.path)) return next()
+  const asked = c.req.query('lang') ?? ''
+  const known = (v: string): v is Lang => Object.hasOwn(LANGS, v)
+  if (known(asked)) setCookie(c, 'lang', asked, { path: '/', maxAge: 31_536_000, sameSite: 'Lax', secure: new URL(c.req.url).protocol === 'https:' })
+  const saved = getCookie(c, 'lang') ?? ''
+  return withLang(known(asked) ? asked : known(saved) ? saved : 'en', next)
 })
 app.use(secureHeaders({
   strictTransportSecurity: 'max-age=15552000',
@@ -27,7 +43,7 @@ app.use(secureHeaders({
   xFrameOptions: 'DENY', referrerPolicy: 'strict-origin-when-cross-origin',
 }))
 app.use(async (c, next) => {
-  const [settings, pages] = await c.env.DB.batch<{ key: string; value: string; slug: string; title: string }>([c.env.DB.prepare('SELECT key, value FROM settings'), c.env.DB.prepare('SELECT slug, title FROM pages WHERE published = 1 ORDER BY position')])
+  const [settings, pages] = await c.env.DB.batch<{ key: string; value: string } & PageLink>([c.env.DB.prepare('SELECT key, value FROM settings'), c.env.DB.prepare('SELECT slug, title, title_ur FROM pages WHERE published = 1 ORDER BY position')])
   c.set('settings', Object.fromEntries(settings!.results.map((r) => [r.key, r.value])) as Settings)
   c.set('pages', pages!.results)
   c.set('user', await currentUser(c))
@@ -35,7 +51,7 @@ app.use(async (c, next) => {
   // Pages differ by who is signed in; files and feeds set their own rule
   if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')
   if (c.get('settings').launched !== '1') c.header('x-robots-tag', 'noindex')
-  if (c.req.method === 'POST' && c.res.status < 400) c.executionCtx.waitUntil(deliver(c.env))
+  if (c.req.method === 'POST' && c.res.status < 400) c.executionCtx.waitUntil(background(c.env, c.get('settings')))
 })
 // OAI-PMH harvesters post from other sites and change nothing
 const guard = csrf()
@@ -46,13 +62,16 @@ app.route('/', publicRoutes)
 app.route('/', feeds)
 app.route('/', account)
 app.route('/', workspace)
+app.route('/', production)
 app.route('/', editor)
+// A plugin's pages exist only while it is on
+for (const p of PLUGINS) for (const r of p.routes?.routes ?? []) app.on(r.method, r.path, (c, next) => (active(c.get('settings')).includes(p) ? r.handler(c, next) : next()))
 
 const problem = (c: C, message: string, status: 400 | 403 | 404 | 409 | 413 | 429 | 500) => {
-  if (c.req.header('x-form')) return c.json({ error: message }, status)
+  if (c.req.header('x-form')) return c.json({ error: t(message) }, status)
   // Settings are missing when the database itself failed
   if (!c.get('settings')) return c.text(message, status)
-  return c.html(<Page c={c} title="Something went wrong"><div class="panel narrow"><h1>{status === 404 ? 'Not found' : 'Something went wrong'}</h1><p>{message}</p><p><a href="/">Go to the homepage</a></p></div></Page>, status)
+  return c.html(<Page c={c} title={t('Something went wrong')}><div class="panel narrow"><h1>{status === 404 ? t('Not found') : t('Something went wrong')}</h1><p>{t(message)}</p><p><a href="/">{t('Go to the homepage')}</a></p></div></Page>, status)
 }
 app.notFound((c) => problem(c, 'This page was not found.', 404))
 app.onError((e, c) => {
@@ -62,10 +81,18 @@ app.onError((e, c) => {
   return problem(c, 'The site had a problem. Please try again in a few minutes.', 500)
 })
 
+/** Work that should not keep a reader waiting: email and plugin queues. */
+const background = async (env: Env, settings: Settings) => {
+  for (const work of [() => deliver(env), ...active(settings).map((p) => () => p.tick?.(env, settings))]) {
+    try { await work() } catch (e) { console.error(e) }
+  }
+}
+
 export default {
   fetch: app.fetch,
   async scheduled(event, env) {
     if (event.cron === '17 3 * * *') await daily(env)
-    await deliver(env)
+    const rows = await env.DB.prepare('SELECT key, value FROM settings').all<{ key: string; value: string }>()
+    await background(env, Object.fromEntries(rows.results.map((r) => [r.key, r.value])))
   },
 } satisfies ExportedHandler<Env>

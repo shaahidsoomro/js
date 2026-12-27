@@ -1,6 +1,7 @@
 import type { C } from '../types'
 import { all, one } from './db'
 import { countryName } from './form'
+import { locale } from './i18n'
 
 // Crawlers and command-line clients are not readers
 const ROBOTS = /bot|crawl|spider|slurp|scholar|preview|monitor|curl|wget|python|java\/|okhttp|go-http|headless|^$/i
@@ -34,7 +35,7 @@ export async function homeMetrics(db: D1Database) {
   const months = Array.from({ length: 12 }, (_, i) => {
     const d = month(i - 12)
     const row = usage.find((u) => u.month === d.toISOString().slice(0, 7))
-    return { label: d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }), name: d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }), views: row?.views ?? 0, downloads: row?.downloads ?? 0 }
+    return { label: d.toLocaleDateString(locale(), { month: 'short', timeZone: 'UTC' }), name: d.toLocaleDateString(locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' }), views: row?.views ?? 0, downloads: row?.downloads ?? 0 }
   })
   return { totals: totals!, countries: countries.map((c) => ({ name: countryName(c.country), authors: c.authors })), months: usage.length ? months : null, read }
 }

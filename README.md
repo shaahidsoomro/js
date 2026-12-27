@@ -1,6 +1,6 @@
 # Journal of Integrative Humanities and Social Sciences
 
-A complete journal website that runs on Cloudflare: public site, submissions, double-anonymous peer review, editorial decisions, issues and publication.
+A complete journal website that runs on Cloudflare: public site, submissions, double-anonymous peer review, editorial decisions, copyediting, proofs, issues and publication, in English and Urdu.
 
 | Need | Cloudflare service |
 |---|---|
@@ -30,9 +30,32 @@ For email, set up a sending domain in Cloudflare Email Service, put the sender a
 ## Before launch
 
 - Apply for an ISSN
-- Complete the draft pages under **Content**: author guidelines, privacy, archiving. In any page, `{journal}` and `{acronym}` become the names in Settings
-- Add the editorial board and frequency, and check the contact email
+- Read every page under **Content** and confirm the figures in it: word counts, June and December, the 19% similarity limit, 6 to 8 weeks to a decision, and 30 days to appeal
+- Ask a fluent Urdu speaker to read the Urdu interface (`src/lib/ur.ts`) and introduction
+- Complete the draft archiving page, and add the editorial board
 - Tick *The journal is launched* in Settings. Until then search engines are asked not to list the site
+
+## Production
+
+An accepted article passes through copyediting, the author's check, typesetting, the author's proof approval, and only then can it join an issue. Give people the *Copyeditor* role under **People** and assign them on the submission page. Editors can also do each step themselves, repeat it or skip it.
+
+## Plugins
+
+Administrators switch these on under **Editorial office > Plugins**.
+
+| Plugin | What it needs |
+|---|---|
+| Crossref DOIs | Crossref membership and prefix, an ISSN, and two secrets: `npx wrangler secret put CROSSREF_USER` and `CROSSREF_PASSWORD`. Try it with *Use Crossref's test system* first. DOIs are assigned on publication, sent within minutes, and sent again when an article changes |
+| Publication fee | An amount, and bank instructions or a payment link from a provider. Editors confirm each payment or waive it |
+| Social profiles | On, with the Association's profiles |
+| Related articles | On |
+| Cloudflare Web Analytics | A site token |
+
+To write one, add a file to `src/plugins` that follows `Plugin` in `types.ts`, and list it in `index.ts`. A plugin can add pages, panels, settings and scheduled work, and react when an article is accepted, published or changed. Plugins are part of the deployed code: Cloudflare Workers cannot install one from a browser, and OJS plugins (PHP) do not run here.
+
+## Languages
+
+Readers, authors, reviewers and copyeditors can use the site in English or Urdu. Articles can be in either; Urdu articles also need an English title and abstract. Pages show their Urdu text when there is one, and otherwise the English with a note. The editorial office and all email are in English.
 
 ## Work on it
 
@@ -40,7 +63,7 @@ For email, set up a sending domain in Cloudflare Email Service, put the sender a
 - `npm run dev` starts the site at http://localhost:8787
 - `npm test` runs the tests in the Workers runtime; `npm run typecheck` checks types
 
-`src/routes` holds the pages by audience: `public`, `feeds` (OAI-PMH, RSS, sitemap), `account`, `workspace` (authors and reviewers) and `editor`. `migrations` holds the database schema; add a new numbered file for each change and never edit one that has been applied.
+`src/routes` holds the pages by audience: `public`, `feeds` (OAI-PMH, RSS, sitemap), `account`, `workspace` (authors and reviewers), `production` (copyediting and proofs) and `editor`. `migrations` holds the database schema; add a new numbered file for each change and never edit one that has been applied.
 
 ## Rules the code enforces
 
@@ -48,7 +71,10 @@ For email, set up a sending domain in Cloudflare Email Service, put the sender a
 - Reviewers never see author names, the cover note or the uploaded file name. They can still see names written inside a file, so check each manuscript before inviting reviewers
 - Authors see reviewers' comments only after a decision, and never see their names, confidential comments or attachments
 - Unpublished files are served only to people with a role in that submission
+- An article is published only after the author approves the proof, or an editor skips that step, and after any fee is paid or waived
+- A copyeditor can open only the accepted articles assigned to them
+- A DOI that is registered with Crossref cannot be changed
 
 ## Not included
 
-Compared with Open Journal Systems, this site has no DOI registration with Crossref (enter DOIs you have registered), payments, subscriptions, copyediting stages, plugins, import from OJS, PKP Preservation Network archiving (it accepts only OJS journals), or languages other than English.
+Compared with Open Journal Systems, this site has no subscriptions, automatic confirmation of online payments, import from OJS, languages beyond English and Urdu, or PKP Preservation Network archiving (it accepts only OJS journals).
