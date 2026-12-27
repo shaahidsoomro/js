@@ -1,3 +1,4 @@
+import type { Front } from './lib/front'
 import type { Context } from 'hono'
 
 export interface Env {
@@ -33,7 +34,7 @@ export interface User {
 
 export type Settings = Record<string, string>
 export interface PageLink { slug: string; title: string; title_ur: string }
-export type App = { Bindings: Env; Variables: { user: User | null; settings: Settings; pages: PageLink[]; /** The answer is an email to show in a frame. */ email?: boolean; /** What to write in the activity log, instead of the usual words. */ audit?: string; /** The page holds the check for people. */ human?: boolean; /** Set in the practice journal, where env.DB is the practice database: who the visitor plays, and the real environment. */ practice?: { role: string; real: Env } } }
+export type App = { Bindings: Env; Variables: { user: User | null; settings: Settings; pages: PageLink[]; /** For public pages, see lib/front.ts. */ front?: Front; /** The answer is an email to show in a frame. */ email?: boolean; /** What to write in the activity log, instead of the usual words. */ audit?: string; /** The page holds the check for people. */ human?: boolean; /** Set in the practice journal, where env.DB is the practice database: who the visitor plays, and the real environment. */ practice?: { role: string; real: Env } } }
 export type C = Context<App>
 
 export type Status = 'submitted' | 'in_review' | 'revisions' | 'accepted' | 'scheduled' | 'published' | 'declined' | 'withdrawn'

@@ -62,7 +62,7 @@ publicRoutes.get('/', async (c) => {
           <span class="label">{issue ? t('Current issue') : t('First issue')}</span>
           {issue?.cover_key ? <Cover i={issue} /> : <div class="cover" aria-hidden="true">
             {s.issn_online && <span class="mono">{t('e-ISSN')}{' '}{s.issn_online}</span>}
-            <strong lang="en">{s.name}</strong><Mark /><small>{issue ? issueName(issue) : s.publisher}</small>
+            <strong lang="en" translate="no">{s.name}</strong><Mark /><small>{issue ? issueName(issue) : s.publisher}</small>
           </div>}
           {issue ? <><h2>{issueName(issue)}</h2><p>{t('Published')}{' '}<When at={issue.published_at!} /></p><a class="button" href={`/issues/${issue.id}`}>{t('Table of contents')}</a></>
             : <><h2>{t('In preparation')}</h2><p>{t('Articles will appear here when the first issue is published.')}</p></>}
@@ -220,13 +220,13 @@ export async function articlePage(c: C, a: Article, preview?: { pdf: string }) {
         <h1 lang={a.language} dir="auto">{a.title}</h1>
         {a.title_alt && <p class="title-alt" lang={other} dir="auto">{a.title_alt}</p>}
         {notices.map((n) => <section class={`record ${n.kind}`} id={`notice-${n.id}`}><h2>{t(NOTICE_KINDS[n.kind])}</h2><p class="muted"><When at={n.created_at} /></p><p class="keep prose" dir="auto">{n.body}</p></section>)}
-        <ul class="bare stack prose">{a.authors.map((x) => <li><strong>{x.given_name} {x.family_name}</strong>{x.orcid && <> · <a class="mono" href={`https://orcid.org/${x.orcid}`}>ORCID {x.orcid}</a></>}<br /><span class="muted">{[x.affiliation, countryName(x.country)].filter(Boolean).join(', ')}</span>{x.ror && <> · <a class="mono" href={`https://ror.org/${x.ror}`}>ROR</a></>}</li>)}</ul>
+        <ul class="bare stack prose">{a.authors.map((x) => <li><strong translate="no">{x.given_name} {x.family_name}</strong>{x.orcid && <> · <a class="mono" href={`https://orcid.org/${x.orcid}`}>ORCID {x.orcid}</a></>}<br /><span class="muted">{[x.affiliation, countryName(x.country)].filter(Boolean).join(', ')}</span>{x.ror && <> · <a class="mono" href={`https://ror.org/${x.ror}`}>ROR</a></>}</li>)}</ul>
         <div class="prose">
           <h2>{t('Abstract')}</h2><p class="keep" lang={a.language} dir="auto">{a.abstract}</p>{a.abstract_alt && <><h2 lang={other} dir="auto">{other === 'ur' ? 'خلاصہ' : 'Abstract'}</h2><p class="keep" lang={other} dir="auto">{a.abstract_alt}</p></>}
           {a.keywords && <><h2>{t('Keywords')}</h2><p dir="auto">{list(a.keywords).join('; ')}</p></>}
-          <h2 id="citation">{t('How to cite')}</h2><p dir="auto">{cite(a, s, 'apa', url)}</p>
+          <h2 id="citation">{t('How to cite')}</h2><p dir="auto" translate="no">{cite(a, s, 'apa', url)}</p>
           {DECLARATIONS.some(([k]) => a[k]) && <><h2>{t('Declarations')}</h2><Statements s={{ ...a, declarations: '' }} /></>}
-          {a.refs && <><h2>{t('References')}</h2>{list(a.refs, /\n/).map((r) => <p dir="auto">{r}</p>)}</>}
+          {a.refs && <><h2>{t('References')}</h2>{list(a.refs, /\n/).map((r) => <p dir="auto" translate="no">{r}</p>)}</>}
         </div>
       </article>
       <aside class="side" aria-label={t('Article details')}>

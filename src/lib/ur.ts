@@ -30,6 +30,10 @@ export const UR: Record<string, string> = {
   'Invitations and reviews to write come first, with the days that are left.': 'دعوتیں اور لکھے جانے والے جائزے باقی دنوں کے ساتھ سب سے پہلے آتے ہیں۔', 'Certificates stay here, so you can open them again at any time.': 'اسناد یہیں رہتی ہیں، اس لیے آپ انہیں کسی بھی وقت دوبارہ کھول سکتے ہیں۔', 'Keep your interests up to date, so that editors send you the right papers.': 'اپنی دلچسپیاں تازہ رکھیے تاکہ مدیر آپ کو مناسب مقالے بھیجیں۔',
   '“Your turn” lists the articles to copyedit or typeset. Open one to download the files and send the result.': '«آپ کی باری» میں وہ مضامین ہیں جن کی تدوین یا صفحہ سازی کرنی ہے۔ فائلیں لینے اور نتیجہ بھیجنے کے لیے کسی ایک کو کھولیے۔', 'While an article is with its author, there is nothing for you to do.': 'جب تک مضمون مصنف کے پاس ہے، آپ کو کچھ نہیں کرنا۔',
   'Open an issue to see its papers and what each of them needs next.': 'کسی شمارے کو کھول کر اس کے مقالے اور ہر ایک کا اگلا مرحلہ دیکھیے۔', 'The newest issue, calls for papers and announcements.': 'تازہ ترین شمارہ، مقالات کی دعوتیں اور اعلانات۔', 'Sign up to get an email when a new issue is published.': 'نیا شمارہ شائع ہونے پر ای میل پانے کے لیے اندراج کیجیے۔',
+  // Announcement bar, machine translation, visits
+  News: 'خبریں', 'Pause the moving news': 'چلتی خبریں روکیں', 'Call for papers: {title}, open until {date}': 'مقالات کی دعوت: {title}، آخری تاریخ {date}', 'More languages': 'مزید زبانیں', 'Read in your language': 'اپنی زبان میں پڑھیے', 'The journal itself writes in two languages:': 'جریدہ خود دو زبانوں میں لکھتا ہے:', 'Machine translation': 'مشینی ترجمہ',
+  'Your browser makes the translation, and the text you read is not sent anywhere. The first time, it downloads a language file of 15 to 40 MB. PDF files are not translated.': 'ترجمہ آپ کا براؤزر خود کرتا ہے، اور آپ جو متن پڑھتے ہیں وہ کہیں نہیں بھیجا جاتا۔ پہلی بار 15 سے 40 ایم بی کی زبان کی فائل ڈاؤن لوڈ ہوتی ہے۔ پی ڈی ایف فائلوں کا ترجمہ نہیں ہوتا۔',
+  Visits: 'ملاحظات', Today: 'آج', 'Counted since': 'شمار کا آغاز',
   // Footer
   'Journal desk': 'جریدے کا دفتر',
   'General inquiries': 'عمومی معلومات',

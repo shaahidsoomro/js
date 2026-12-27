@@ -40,6 +40,7 @@ import { alerts } from './routes/alerts'
 import { guests } from './routes/guests'
 import { addressOf, isRole, practiceEnv, REAL_ONLY } from './lib/practice'
 import { isEditor, origin } from './lib/access'
+import { countVisit, frontOf, frontQueries, isVisit } from './lib/front'
 import { sendAlerts } from './lib/alerts'
 import { publishDue } from './lib/publish'
 import { daily } from './daily'
@@ -89,14 +90,16 @@ app.use(async (c, next) => {
   await next()
 })
 app.use(async (c, next) => {
-  const [settings, pages] = await c.env.DB.batch<{ key: string; value: string } & PageLink>([c.env.DB.prepare('SELECT key, value FROM settings'), c.env.DB.prepare('SELECT slug, title, title_ur FROM pages WHERE published = 1 ORDER BY position')])
+  const [settings, pages, ...front] = await c.env.DB.batch<{ key: string; value: string } & PageLink>([c.env.DB.prepare('SELECT key, value FROM settings'), c.env.DB.prepare('SELECT slug, title, title_ur FROM pages WHERE published = 1 ORDER BY position'), ...frontQueries(c)])
   c.set('settings', Object.fromEntries(settings!.results.map((r) => [r.key, r.value])) as Settings)
   c.set('pages', pages!.results)
   const role = c.get('practice')?.role
   c.set('user', role ? await one<User>(c.env.DB, 'SELECT * FROM users WHERE email = ? AND disabled = 0', addressOf(role)) : await currentUser(c))
+  c.set('front', frontOf(c, c.get('settings'), front))
   if (role && REAL_ONLY.test(c.req.path)) throw new UserError('This is not part of the practice journal. Leave it first.', 409)
   await next()
   await record(c)
+  if (c.res.status === 200 && c.res.headers.get('content-type')?.startsWith('text/html') && isVisit(c)) c.executionCtx.waitUntil(countVisit(c))
   // Pages differ by who is signed in; files and feeds set their own rule
   if (role) c.header('cache-control', 'private, no-store')
   else if (!c.res.headers.has('cache-control')) c.header('cache-control', 'private, no-cache')

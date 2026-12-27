@@ -4,7 +4,7 @@ import { countryName } from './form'
 import { locale } from './i18n'
 
 // Crawlers and command-line clients are not readers
-const ROBOTS = /bot|crawl|spider|slurp|scholar|preview|monitor|curl|wget|python|java\/|okhttp|go-http|headless|^$/i
+export const ROBOTS = /bot|crawl|spider|slurp|scholar|preview|monitor|curl|wget|python|java\/|okhttp|go-http|headless|^$/i
 
 export function countUse(c: C, article: number, kind: 'views' | 'downloads') {
   if (ROBOTS.test(c.req.header('user-agent') ?? '') || c.req.header('sec-purpose')?.includes('prefetch')) return

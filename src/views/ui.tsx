@@ -5,6 +5,7 @@ import { STYLES } from '../lib/cite'
 import { issueName } from '../lib/db'
 import { type Lang, lang, LANGS, t } from '../lib/i18n'
 import { date, names, number, safeUrl } from '../lib/text'
+import { type Item, LANGUAGES } from '../lib/front'
 import { helpFor } from '../lib/help'
 import { logoOf } from '../lib/logos'
 import { ROLES } from '../lib/practice'
@@ -54,6 +55,14 @@ const LanguageLink: FC<{ c: C }> = ({ c }) => {
   query.set('lang', other)
   return <a class="language" href={`${c.req.method === 'GET' ? c.req.path : '/'}?${query}`} hreflang={other} lang={other}>{LANGS[other]}</a>
 }
+/** News that moves along above the header. The browser script starts the movement and offers the pause button; without it the bar can be scrolled. */
+const Ticker: FC<{ items: Item[] }> = ({ items }) => <section class="ticker" aria-label={t('News')}><strong class="ticker-name" aria-hidden="true">{t('News')}</strong>
+  <div class="ticker-view" tabindex={0}><div class="ticker-track"><ul>{items.map((x) => <li dir="auto">{x.link ? <a href={x.link}>{x.text}</a> : x.text}</li>)}</ul></div></div>
+  <button type="button" hidden data-ticker aria-label={t('Pause the moving news')} aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="pause" d="M4 3h3v10H4zM9 3h3v10H9z" /><path class="play" d="M4 2.5v11l9-5.5z" /></svg></button></section>
+const Languages: FC<{ c: C }> = ({ c }) => <dialog id="languages" aria-labelledby="languages-title"><h2 id="languages-title">{t('Read in your language')}</h2>
+  <p>{t('The journal itself writes in two languages:')}</p><ul class="language-list">{(Object.entries(LANGS) as [Lang, string][]).map(([code, name]) => <li><a class="button quiet" href={`${c.req.path}?lang=${code}`} lang={code} data-own aria-current={lang() === code ? 'true' : undefined}>{name}</a></li>)}</ul>
+  <h3>{t('Machine translation')}</h3><ul class="language-list">{Object.entries(LANGUAGES).map(([code, name]) => <li><button type="button" class="button quiet" lang={code} data-language={code}>{name}</button></li>)}</ul>
+  <p class="muted">{t('Your browser makes the translation, and the text you read is not sent anywhere. The first time, it downloads a language file of 15 to 40 MB. PDF files are not translated.')}</p><form method="dialog"><button class="button quiet">{t('Close')}</button></form></dialog>
 /** Phrases the browser script shows. */
 const PHRASES = ['Reading the file…', 'Nothing was changed, because these fields are filled in already.', 'The details could not be read from this file. Please fill them in yourself.', 'Filled in from your file. Please check:', 'Chosen:', 'Choose the right one:', 'Nothing was found. Try the full English name, or leave the ROR ID empty.', 'Draft saved at {time}.', 'The draft could not be saved. Please keep a copy of your text.', 'Delete this draft and start again?', 'The file is larger than 1 MB.', 'Copied', 'Copy failed', 'Please wait…', 'Author', 'Showing {shown} of {total}', 'The citation could not be loaded. Please try again.', 'The connection failed. Nothing you typed was lost; please try again.']
 
@@ -61,6 +70,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
   const s = c.get('settings')
   const user = c.get('user')
   const path = c.req.path
+  const front = c.get('front')
   const plugins = active(s)
   const footerPages = (fits: (slug: string) => boolean) => c.get('pages').filter((p) => fits(p.slug)).map((p) => <li><a href={`/p/${p.slug}`}>{pageTitle(p)}</a></li>)
   const notice = NOTICES[c.req.query('ok') ?? '']
@@ -86,6 +96,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
       </head>
       <body data-phrases={lang() === 'en' ? undefined : JSON.stringify(Object.fromEntries(PHRASES.map((p) => [p, t(p)])))}>
         <a class="skip" href="#main">{t('Skip to content')}</a>
+        {front && front.ticker.length > 0 && <Ticker items={front.ticker} />}
         <header>
           <div class="bar"><div class="wrap">
             <div class="row mono">
@@ -94,6 +105,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
             </div>
             <div class="row">
               {!/^\/(editor|guest|publisher\/office)\//.test(`${path}/`) && <LanguageLink c={c} />}
+              {front && <button type="button" class="link" hidden data-languages aria-haspopup="dialog">{t('More languages')}</button>}
               <Switches />
               {user ? (
                 <>
@@ -109,7 +121,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
           <div class="masthead"><div class="wrap">
             <a class="brand" href="/">
               <HeaderLogo s={s} />
-              <span class="brand-text" lang="en"><strong>{s.acronym}</strong><span>{s.name}</span></span>
+              <span class="brand-text" lang="en" translate="no"><strong>{s.acronym}</strong><span>{s.name}</span></span>
             </a>
             <button type="button" class="nav-toggle button" aria-expanded="false" aria-controls="nav">{t('Menu')}</button>
             <nav class="nav" id="nav" aria-label={t('Main')}>
@@ -128,13 +140,14 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
           {children}
         </main>
         {citing && <CiteDialog />}
+        {front && <Languages c={c} />}
         <footer class="footer"><div class="wrap">
           <div class="footer-grid">
             <div class="footer-about">
               <svg class="logo" role="img" aria-label="Pakistan Anthropological Association"><use href="/brand.svg#logo" /></svg>
-              <h2 lang="en">{s.name}</h2>
+              <h2 lang="en" translate="no">{s.name}</h2>
               {(s.issn_online || s.issn_print) && <p dir="ltr">{[s.issn_online && `ISSN ${s.issn_online} (online)`, s.issn_print && `ISSN ${s.issn_print} (print)`].filter(Boolean).join(' · ')}</p>}
-              <p>{t('Published by')}{' '}<a href={safeUrl(s.publisher_url ?? '') ?? '/'}>{s.publisher}{s.publisher_short && ` (${s.publisher_short})`}</a></p>
+              <p>{t('Published by')}{' '}<a translate="no" href={safeUrl(s.publisher_url ?? '') ?? '/'}>{s.publisher}{s.publisher_short && ` (${s.publisher_short})`}</a></p>
               {s.publisher_registration && <p class="small" dir="auto">{s.publisher_registration}</p>}
               {plugins.map((p) => p.footer?.(s))}
             </div>
@@ -151,10 +164,11 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               {s.contact_email && <div><dt>{t('Journal desk')}</dt><dd><a href={`mailto:${s.contact_email}`}>{s.contact_email}</a></dd></div>}
               {s.publisher_email && <div><dt>{t('General inquiries')}</dt><dd><a href={`mailto:${s.publisher_email}`}>{s.publisher_email}</a></dd></div>}
               {s.phone && <div><dt>{t('Landline')}</dt><dd><a dir="ltr" href={`tel:${s.phone.replace(/[^+\d]/g, '')}`}>{s.phone}</a></dd></div>}
-              {s.address && <div><dt>{t('Office address')}</dt><dd class="keep" dir="auto">{s.address.split('\n').filter((l) => l.trim() !== s.publisher).join('\n').split(/(\S+-\d\S*)/).map((x, i) => (i % 2 ? <span class="whole">{x}</span> : x))}</dd></div>}
+              {s.address && <div><dt>{t('Office address')}</dt><dd class="keep" dir="auto" translate="no">{s.address.split('\n').filter((l) => l.trim() !== s.publisher).join('\n').split(/(\S+-\d\S*)/).map((x, i) => (i % 2 ? <span class="whole">{x}</span> : x))}</dd></div>}
             </dl></address></div>
           </div>
-          <div class="footer-base"><span dir="ltr">© {new Date().getUTCFullYear()} {s.publisher}{s.licence_name && <>{' · '}{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</>}</span><span>{t('Designed, Developed, and Maintained by')} <a href="https://www.mentisera.pk" rel="noopener" dir="ltr">MENTISERA</a></span></div>
+          {front?.visits && <dl class="visits"><div><dt>{t('Visits')}</dt><dd>{number(front.visits.total)}</dd></div><div><dt>{t('Today')}</dt><dd>{number(front.visits.today)}</dd></div><div><dt>{t('Counted since')}</dt><dd><When at={front.visits.since} /></dd></div></dl>}
+          <div class="footer-base"><span dir="ltr" translate="no">© {new Date().getUTCFullYear()} {s.publisher}{s.licence_name && <>{' · '}{s.licence_url ? <a href={s.licence_url} rel="license">{s.licence_name}</a> : s.licence_name}</>}</span><span>{t('Designed, Developed, and Maintained by')} <a href="https://www.mentisera.pk" rel="noopener" dir="ltr" translate="no">MENTISERA</a></span></div>
         </div></footer>
       </body>
     </html></>
@@ -165,7 +179,7 @@ const CiteDialog = () => (
   <dialog id="cite" aria-labelledby="cite-title">
     <h2 id="cite-title">{t('Cite this article')}</h2>
     <div class="field"><label for="cite-style">{t('Style')}</label><select id="cite-style">{Object.entries(STYLES).map(([value, label]) => <option value={value}>{label}</option>)}</select></div>
-    <p id="cite-output" dir="auto" aria-live="polite"></p>
+    <p id="cite-output" dir="auto" translate="no" aria-live="polite"></p>
     <div class="row">
       <button type="button" class="button" data-copy-from="cite-output">{t('Copy')}</button>
       <a class="button quiet" data-format="ris" href="#">RIS</a><a class="button quiet" data-format="bib" href="#">BibTeX</a>
@@ -184,7 +198,7 @@ export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: bo
       <span class="mono">{showIssue && `${issueName(a.issue)} · `}{a.pages && <>{t('pp.')} <bdi dir="ltr">{a.pages}</bdi> · </>}<time dir="ltr" datetime={a.published_at!.slice(0, 10)}>{a.published_at!.slice(0, 10)}</time></span>
     </div>
     <H><a class="title-link" href={preview ? `/editor/submissions/${a.id}/preview` : `/article/${a.id}`} lang={a.language} dir="auto">{a.title}</a></H>
-    <p class="authors" dir="auto">{names(a.authors)}</p>
+    <p class="authors" dir="auto" translate="no">{names(a.authors)}</p>
     <div class="meta">
       {a.doi && <><a class="doi mono" dir="ltr" href={`https://doi.org/${a.doi}`}>{a.doi}</a><button type="button" class="button quiet small" data-copy={`https://doi.org/${a.doi}`}>{t('Copy DOI')}</button></>}
       <span><strong>{number(a.views)}</strong>{' '}{t('views')}</span><span><strong>{number(a.downloads)}</strong>{' '}{t('downloads')}</span>

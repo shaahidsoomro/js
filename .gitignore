@@ -5,3 +5,6 @@ node_modules/
 # Copies of the journal's records hold personal data
 restore.sql
 journal-records-*.json
+
+# The translation engine and its language files, made by: npm run languages
+public/languages/

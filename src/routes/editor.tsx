@@ -12,7 +12,7 @@ import { mail, nameOf, signed, wordings } from '../lib/mail'
 import { DAILY_ALERTS } from '../lib/alerts'
 import { compose, DETAILS, detailsOf, examples, isMessage, type MessageKey, MESSAGES, PLACEHOLDER, type Wording } from '../lib/messages'
 import { asLink, emailLogo } from '../lib/logos'
-import { day, fill, fromPakistan, inPakistan, list, mailDate, markup } from '../lib/text'
+import { safeUrl, day, fill, fromPakistan, inPakistan, list, mailDate, markup } from '../lib/text'
 import { Check, Field, names, NOTICE_KINDS, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
 import { Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
 import { documentsFor, stageOf } from '../lib/documents'
@@ -403,6 +403,11 @@ editor.get('/editor/content', async (c) => {
   return c.html(<Office c={c} title="Content"><div class="page-head"><h1>Content</h1></div>
     <section class="panel"><h2>Pages</h2><ul class="entries bare">{pages.map((p) => <li><a href={`/editor/pages/${p.slug}`}>{p.title}</a> <span class={`status ${p.published ? 'good' : 'act'}`}>{p.published ? 'Published' : 'Draft'}</span></li>)}</ul></section>
     <section class="panel"><h2>Announcements</h2>{news.length > 0 && <ul class="entries bare">{news.map((n) => <li><a href={`/editor/announcements/${n.id}`}>{n.title}</a> <span class="muted">{day(n.published_at)}</span></li>)}</ul>}<p><a class="button" href="/editor/announcements/new">New announcement</a></p></section>
+    <form method="post" action="/editor/front" class="panel fields" id="front"><h2>Announcement bar and visit counter</h2>
+      <Field label="Moving announcements" name="ticker" rows={4} max={2000} optional value={c.get('settings').ticker ?? ''} hint="One per line, at most eight. To add a link, write: Text | /p/about or Text | https://address. They move along above the header of every public page. Leave empty for none. {journal} inserts the journal's name." />
+      <Field label="Moving announcements in Urdu" name="ticker_ur" rows={3} max={2000} optional value={c.get('settings').ticker_ur ?? ''} hint="Shown on the Urdu pages. When empty, the English lines are shown." />
+      <Check name="ticker_news" checked={c.get('settings').ticker_news === '1'} label="Also show open calls for papers and the announcements of the last 90 days" /><Check name="visits_shown" checked={c.get('settings').visits_shown === '1'} label="Show the number of visits in the footer" />
+      <div><button class="button">Save</button></div></form>
     <form method="post" action="/editor/board" class="panel fields"><h2>Editorial board</h2><Field label="Members" name="board" rows={8} max={40000} optional value={board.map((b) => [b.name, b.role, b.affiliation].join(' | ')).join('\n')} hint="One person per line: Name | Role | Affiliation. List people only once they have agreed." /><div><button class="button">Save board</button></div></form></Office>)
 })
 editor.get('/editor/pages/:slug', async (c) => {
@@ -455,6 +460,20 @@ editor.post('/editor/announcements/:id/delete', async (c) => {
   const n = await one<{ id: number; title: string }>(c.env.DB, 'SELECT id, title FROM announcements WHERE id = ?', id(c))
   if (!n) throw new UserError('This announcement was not found.', 404)
   return c.redirect(`/editor/content?ok=trashed&undo=${await discard(c, 'announcement', n.id, n.title)}`, 303)
+})
+editor.post('/editor/front', async (c) => {
+  const f = await readForm(c)
+  const next: [string, string][] = [...(['ticker', 'ticker_ur'] as const).map((key): [string, string] => {
+    const lines = text(f, key, 'Moving announcements', { max: 2000, optional: true }).split('\n').map((l) => l.trim()).filter(Boolean)
+    if (lines.length > 8) throw new UserError('Please write at most eight moving announcements.')
+    for (const line of lines) {
+      const [label = '', link, ...rest] = line.split('|').map((x) => x.trim())
+      if (!label || label.length > 160 || rest.length) throw new UserError(`Each announcement needs a text of up to 160 letters, and at most one link: ${line.slice(0, 80)}`)
+      if (link !== undefined && !safeUrl(link)) throw new UserError(`This link does not work: ${link.slice(0, 80)}. Start it with https:// or, for a page of the journal, with /.`)
+    }
+    return [key, lines.join('\n')]
+  }), ['ticker_news', f.ticker_news === '1' ? '1' : '0'], ['visits_shown', f.visits_shown === '1' ? '1' : '0']]
+  return c.redirect(`/editor/content?ok=saved${await changeSettings(c, 'Announcement bar and visit counter', next)}`, 303)
 })
 editor.post('/editor/board', async (c) => {
   const people = list(text(await readForm(c), 'board', 'Members', { max: 40000, optional: true }), /\n/).map((l) => l.split('|').map((x) => x.trim()))
@@ -643,14 +662,19 @@ editor.post('/editor/settings', async (c) => {
   const values = SETTINGS.map((x) => { const v = text(f, x.key, x.label, { max: 2000, optional: !x.required }); return [x.key, x.check ? x.check(v) : v] as const })
   if (!isReviewType(f.review_type)) throw new UserError('Please choose a kind of review.')
   const next = [...values, ['review_type', f.review_type], ['accepting', f.accepting === '1' ? '1' : '0'], ['launched', f.launched === '1' ? '1' : '0']] as [string, string][]
+  return c.redirect(`/editor/settings?ok=saved${await changeSettings(c, 'Settings', next)}`, 303)
+})
+/** Saves settings so that the change can be undone. Returns what the address needs to offer that. */
+async function changeSettings(c: C, name: string, next: [string, string][]) {
   const old: Settings = c.get('settings')
   const undo = newUndo()
   const changed = next.filter(([k, v]) => old[k] !== undefined && old[k] !== v)
   await saveSettings(c.env.DB, next)
-  if (changed.length) c.set('audit', `Settings changed: ${changed.map(([k]) => k).join(', ')}`)
-  if (changed.length) await undoable(c, undo, 'Settings', changed.map(([key, value]) => ({ do: 'set', table: 'settings', where: { key, value }, values: { value: old[key]! } }))).run()
-  return c.redirect(`/editor/settings?ok=saved${changed.length ? `&undo=${undo}` : ''}`, 303)
-})
+  if (!changed.length) return ''
+  c.set('audit', `${name} changed: ${changed.map(([k]) => k).join(', ')}`)
+  await undoable(c, undo, name, changed.map(([key, value]) => ({ do: 'set', table: 'settings', where: { key, value }, values: { value: old[key]! } }))).run()
+  return `&undo=${undo}`
+}
 editor.get('/editor/settings/export', (c) => {
   c.set('audit', 'Records of the journal downloaded')
   const pieces = exportData(c.env.DB)

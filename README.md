@@ -135,6 +135,12 @@ Everyone lands on **Dashboard** after signing in. It opens with what waits for t
 
 A person can have several roles. Nobody sees their own paper as an editor, and authors learn nothing about reviewers.
 
+## Announcement bar, languages and visits
+
+- **Announcement bar** above the header of public pages: lines typed under Content, then open calls and the announcements of the last 90 days. It has a pause button, stops while someone points at it, and stands still for readers whose device asks for less motion.
+- **More languages**: 11 machine translations, made in the reader's browser by [Bergamot](https://github.com/browsermt/bergamot-translator), the free engine of Firefox Translations, with Mozilla's language files (both MPL 2.0). No key, no fee, no limit, and no text leaves the browser. Only public pages offer it. Names, citations, references and DOIs stay as they are. `npm run languages` fetches the files (about 230 MB) into `public/languages`, checks them against `dev/languages.json`, and is part of `npm run deploy`. To add a language, add its files there, its name in `src/lib/front.ts` and its menu words in `public/translate.js`.
+- **Visits** in the footer: arrivals from outside the site, without robots, editors or administrators. Only a number for each day is stored. See `src/lib/front.ts`.
+
 ## Submission and review
 
 - **Submission** has five steps and starts with the file. The author's browser reads a DOCX or PDF file (`public/autofill.js`) and fills in the title, abstract, keywords, references and statements that are still empty. Authors are not guessed, and DOC files cannot be read.

@@ -256,6 +256,25 @@ dialog h2 { margin-bottom: 1rem; }
 
 .evidence { max-width: 100%; border: 1px solid var(--line); } .whole-file { overflow-wrap: anywhere; font-size: .8rem; } .steps-list { padding-inline-start: 1.5rem; } .steps-list li { padding-inline-start: .3rem; }
 
+/* Above the header: moving news */
+.ticker { display: flex; align-items: stretch; font-size: .92rem; font-weight: 600; color: #000; background: var(--river); }
+.ticker-name { display: flex; align-items: center; padding: .45rem 1rem; color: #fff; background: #000; }
+.ticker-view { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; } .moves .ticker-view { overflow: hidden; }
+.ticker-track { display: flex; width: max-content; } .ticker ul { display: flex; flex: none; margin: 0; padding: 0; list-style: none; }
+.ticker li { padding: .45rem 1.5rem; white-space: nowrap; } .ticker li + li, .moves .ticker li { border-inline-start: 2px solid rgb(0 0 0 / 25%); }
+.ticker a { color: #000; text-decoration: underline; text-underline-offset: .2em; } .ticker :focus-visible { outline: 3px solid #000; outline-offset: -3px; }
+.ticker button { flex: none; width: 2.75rem; padding: 0; color: #fff; background: #000; border: 0; cursor: pointer; } .ticker button:focus-visible { outline-color: var(--river); }
+.ticker button svg { width: 1rem; height: 1rem; fill: currentcolor; vertical-align: middle; } .ticker [aria-pressed=false] .play, .ticker [aria-pressed=true] .pause { display: none; }
+
+/* Machine translation. Arabic and Persian are read in Naskh letters, which devices bring along; Nastaliq is for Urdu */
+:is(html:lang(ar), html:lang(fa)) { --display: "Montserrat", "Segoe UI", "Geeza Pro", "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, sans-serif; --sans: var(--display); } :is(html:lang(ar), html:lang(fa)) :is(h1, h2, h3) { line-height: 1.5; }
+:is(html:lang(ar), html:lang(fa)) :lang(ur) { font-family: "Noto Nastaliq Urdu", sans-serif; } [data-language=ar], [data-language=fa] { font-family: "Segoe UI", "Geeza Pro", "Noto Naskh Arabic", Tahoma, sans-serif; }
+.language-list { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.25rem; padding: 0; list-style: none; } .language-list [aria-current] { border-color: var(--brand-text); border-width: 2px; }
+.translated { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; justify-content: center; padding: .6rem 1rem; color: var(--ink); background: var(--surface); border-bottom: 3px solid var(--river); } .translated p { margin: 0; }
+
+/* Visits, in the footer */
+.visits { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; margin: 2rem 0 0; } .visits dt { font-size: .82rem; color: rgb(255 255 255 / 75%); } .visits dd { margin: 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
 /* Workspaces */
 .page-head > div:first-child:not(:last-child) { flex: 1 1 18rem; min-width: 0; }
 .count { display: inline-block; min-width: 1.4rem; padding: 0 .4rem; font-size: .8rem; text-align: center; color: #000; background: var(--river); border-radius: 99px; }
@@ -298,7 +317,7 @@ dialog h2 { margin-bottom: 1rem; }
   .bars { height: 17rem; } .month-label { display: inline-block; font-size: .7rem; writing-mode: vertical-rl; }
 }
 @media (max-width: 26rem) { .footer-grid { grid-template-columns: 1fr; } }
-@media print { .bar, .nav, .nav-toggle, .card-actions, .filters, .side, .footer-grid { display: none !important; } .columns { display: block; } }
+@media print { .ticker, .translated, .visits, .bar, .nav, .nav-toggle, .card-actions, .filters, .side, .footer-grid { display: none !important; } .columns { display: block; } }
 
 /* Corrections and retractions on an article */
 .record { margin: 1.25rem 0; padding: 1rem 1.25rem; background: var(--bad-soft); border-inline-start: 4px solid var(--bad); border-radius: 10px; }

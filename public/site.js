@@ -20,6 +20,64 @@ for (const [name, fallback] of [['mode', 'light'], ['text', 'normal']]) {
   }))
 }
 
+// News above the header: moves unless the reader prefers stillness, and stops while it is pointed at or used
+const news = document.querySelector('.ticker')
+if (news?.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  const [view, track, button] = ['.ticker-view', '.ticker-track', '[data-ticker]'].map((s) => news.querySelector(s))
+  const first = track.firstElementChild
+  let moving, stopped = false, held = false
+  try { stopped = localStorage.getItem('journal-ticker') === 'off' } catch { /* it moves */ }
+  const play = () => { button.setAttribute('aria-pressed', String(stopped)); if (stopped || held) moving?.pause(); else moving?.play() }
+  const lay = () => {
+    const at = moving?.effect.getComputedTiming().progress ?? 0
+    moving?.cancel()
+    while (first.nextSibling) first.nextSibling.remove()
+    const width = first.getBoundingClientRect().width
+    if (!width) return
+    // Copies fill the line, for the eye only
+    for (let filled = width; filled < view.clientWidth + width; filled += width) { const copy = first.cloneNode(true); copy.inert = true; copy.setAttribute('aria-hidden', 'true'); track.append(copy) }
+    const duration = width * 22
+    moving = track.animate([{ transform: 'none' }, { transform: `translateX(${getComputedStyle(track).direction === 'rtl' ? '' : '-'}${width}px)` }], { duration, iterations: Infinity })
+    moving.currentTime = at * duration
+    play()
+  }
+  news.classList.add('moves')
+  button.hidden = false
+  view.removeAttribute('tabindex')
+  button.addEventListener('click', () => { stopped = !stopped; try { localStorage.setItem('journal-ticker', stopped ? 'off' : 'on') } catch { /* this page only */ } play() })
+  for (const [name, hold] of [['pointerenter', true], ['pointerleave', false], ['focusin', true], ['focusout', false]]) view.addEventListener(name, () => {
+    held = hold
+    // A link reached with the keyboard comes into view from the start of the line
+    if (moving && name === 'focusin' && view.querySelector(':focus-visible')) moving.currentTime = 0
+    if (name === 'focusout') view.scrollLeft = 0
+    play()
+  })
+  new ResizeObserver(lay).observe(first)
+  addEventListener('resize', lay)
+}
+
+// Machine translation, loaded only when a reader asks for it
+const languages = document.querySelector('[data-languages]')
+if (languages) {
+  const box = document.getElementById('languages')
+  const kept = { get: () => { try { return localStorage.getItem('journal-language') } catch { return null } }, set: (v) => { try { v ? localStorage.setItem('journal-language', v) : localStorage.removeItem('journal-language') } catch { /* this page only */ } } }
+  const go = (code) => import('./translate.js').then((m) => m.translate(code))
+  languages.hidden = false
+  languages.addEventListener('click', () => box.showModal())
+  box.addEventListener('click', (e) => {
+    const code = e.target.closest('[data-language]')?.dataset.language
+    if (!code) return
+    kept.set(code)
+    box.close()
+    // The engine reads English, on a page that is not translated yet
+    if (root.lang === 'en') go(code)
+    else if (root.lang === 'ur') location.search = '?lang=en'
+    else location.reload()
+  })
+  all('a.language, [data-own]').forEach((a) => a.addEventListener('click', () => kept.set('')))
+  if (root.lang === 'en' && kept.get()) go(kept.get())
+}
+
 // Mobile menu
 const toggle = document.querySelector('.nav-toggle')
 toggle?.addEventListener('click', () => {
