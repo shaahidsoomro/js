@@ -150,7 +150,7 @@ export const Page: FC<PropsWithChildren<{ c: C; title?: string; description?: st
               <h2 lang="en" translate="no">{s.name}</h2>
               {(s.issn_online || s.issn_print) && <p dir="ltr">{[s.issn_online && `ISSN ${s.issn_online} (online)`, s.issn_print && `ISSN ${s.issn_print} (print)`].filter(Boolean).join(' · ')}</p>}
               <p>{t('Published by')}{' '}<a translate="no" href={safeUrl(s.publisher_url ?? '') ?? '/'}>{s.publisher}{s.publisher_short && ` (${s.publisher_short})`}</a></p>
-              {s.publisher_registration && <p class="small" dir="auto">{s.publisher_registration}</p>}
+              {s.publisher_registration && <p class="small" dir="auto">{t(s.publisher_registration)}</p>}
               {plugins.map((p) => p.footer?.(s))}
             </div>
             <nav aria-label={t('Read')}><h2>{t('Read')}</h2><ul class="bare">

@@ -37,6 +37,20 @@ describe('languages', () => {
     expect(await c.get('/?lang=en')).toContain('lang="en"')
   })
 
+  it('has hand-written Urdu for About, guidelines and ethics, with the same parts, numbers and links as the English', async () => {
+    const { results } = await env.DB.prepare("SELECT slug, body, body_ur FROM pages WHERE slug IN ('about', 'guidelines', 'ethics')").all<{ slug: string; body: string; body_ur: string }>()
+    expect(results.length).toBe(3)
+    for (const { slug, body, body_ur } of results) {
+      const count = (s: string, p: RegExp) => (s.match(p) ?? []).length
+      for (const part of [/^## /gm, /^- /gm, /\n\n/g, /\*\*/g]) expect(count(body_ur, part), `${slug} ${part}`).toBe(count(body, part))
+      for (const part of [/\]\([^)]+\)/g, /\{\w+\}/g, /\d,\d{3}/g]) expect((body_ur.match(part) ?? []).sort(), `${slug} ${part}`).toEqual((body.match(part) ?? []).sort())
+      const page = await new Client().get(`/p/${slug}?lang=ur`)
+      expect(page).not.toContain('data-english-only')
+      expect(page).toContain('<div class="prose" lang="ur" dir="rtl" translate="no">')
+      expect(page).not.toMatch(/\{(journal|acronym|fees)\}/)
+    }
+  })
+
   it('keeps the editorial office in English', async () => {
     const a = await admin()
     const page = await (await a.fetch('/editor', { headers: { cookie: `${a.cookie}; lang=ur` } })).text()

@@ -316,7 +316,7 @@ publicRoutes.get('/search', async (c) => {
 /** Shown by the browser when there is no connection. It is kept once for all readers, so it speaks both languages. */
 publicRoutes.get('/offline', (c) => c.html(<Page c={c} title="No connection"><section class="panel prose offline"><h1 lang="en" dir="ltr">You are offline</h1><p lang="en" dir="ltr">This page needs a connection. The pages and articles you opened before still open:</p>
   <h2 lang="ur" dir="rtl">آپ آف لائن ہیں</h2><p lang="ur" dir="rtl">اس صفحے کے لیے انٹرنیٹ درکار ہے۔ جو صفحات اور مضامین آپ پہلے کھول چکے ہیں وہ اب بھی کھل سکتے ہیں:</p>
-  <ul data-kept></ul><p><button type="button" class="button" data-again>Try again <span lang="ur">· دوبارہ کوشش کریں</span></button></p></section></Page>))
+  <ul data-kept></ul><p><button type="button" class="button" translate="no" data-again>Try again <span lang="ur">· دوبارہ کوشش کریں</span></button></p></section></Page>))
 
 publicRoutes.get('/announcements', async (c) => {
   const items = await all<Announcement>(c.env.DB, 'SELECT * FROM announcements ORDER BY published_at DESC, id DESC LIMIT 100')
@@ -340,5 +340,5 @@ publicRoutes.get('/p/:slug', async (c) => {
   const urdu = lang() === 'ur'
   const body = fill(c.get('settings'), (urdu && p.body_ur) || p.body)
   const title = pageTitle(p)
-  return c.html(<Page c={c} title={title} description={plain(body)}><article class="panel"><h1>{title}</h1>{urdu && !p.body_ur && <p class="muted" data-english-only>{t('This page is available in English only.')}</p>}{!p.published && <p class="warning">{t('This page is a draft. Only editors can see it.')}</p>}<div class="prose" lang={urdu && !p.body_ur ? 'en' : undefined} dir="auto">{markup(body)}</div></article></Page>)
+  return c.html(<Page c={c} title={title} description={plain(body)}><article class="panel"><h1>{title}</h1>{urdu && !p.body_ur && <p class="muted" data-english-only>{t('This page is available in English only.')}</p>}{!p.published && <p class="warning">{t('This page is a draft. Only editors can see it.')}</p>}<div class="prose" {...(urdu && p.body_ur ? { lang: 'ur', dir: 'rtl', translate: 'no' } : { lang: urdu ? 'en' : undefined, dir: 'auto' })}>{markup(body)}</div></article></Page>)
 })

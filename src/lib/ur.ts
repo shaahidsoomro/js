@@ -38,6 +38,7 @@ export const UR: Record<string, string> = {
   'Your browser makes the translation, and the text you read is not sent anywhere. The first time, it downloads a language file of 15 to 40 MB. PDF files are not translated.': 'ترجمہ آپ کا براؤزر خود کرتا ہے، اور آپ جو متن پڑھتے ہیں وہ کہیں نہیں بھیجا جاتا۔ پہلی بار 15 سے 40 ایم بی کی زبان کی فائل ڈاؤن لوڈ ہوتی ہے۔ پی ڈی ایف فائلوں کا ترجمہ نہیں ہوتا۔',
   Visits: 'ملاحظات', Today: 'آج', 'Counted since': 'شمار کا آغاز',
   // Footer
+  'Registered charity under the Islamabad Capital Territory Charities Act, 2021 (certificate no. CRRFA/ICT/428 of 2025)': 'اسلام آباد کیپیٹل ٹیریٹری چیریٹیز ایکٹ 2021 کے تحت رجسٹرڈ فلاحی ادارہ (سرٹیفکیٹ نمبر CRRFA/ICT/428 بابت 2025)',
   'Journal desk': 'جریدے کا دفتر',
   'General inquiries': 'عمومی معلومات',
   'Landline': 'لینڈ لائن',
