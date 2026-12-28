@@ -63,6 +63,7 @@ describe('backup', () => {
     await chief.get(on.back, 302)
     expect(await chief.get('/editor/settings')).toContain('0 of 0 files are copied')
     expect(await env.DB.prepare("SELECT body FROM pages WHERE slug = 'privacy'").first('body')).toContain('stores backup copies')
+    expect(await env.DB.prepare("SELECT body_ur FROM pages WHERE slug = 'privacy'").first('body_ur')).toContain('حفاظتی نقول')
     // Connecting again keeps the backup
     expect((await connect('/editor/settings/mail/connect')).scope).toContain(DRIVE)
   })

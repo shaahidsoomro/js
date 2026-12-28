@@ -58,7 +58,7 @@ export async function connect(env: Env, code: string, back: string, wantsBackup:
     env.DB.prepare("UPDATE settings SET value = ? WHERE key = 'backup_account'").bind(address),
     // The site cannot reach copies in another account's Drive, so they are made again
     ...(same ? [] : [env.DB.prepare("UPDATE settings SET value = '' WHERE key = 'backup_folder'"), env.DB.prepare("UPDATE files SET backup_id = '', backup_at = ''"), env.DB.prepare("UPDATE documents SET backup_id = '', backup_at = ''")]),
-    ...(backup ? [env.DB.prepare("UPDATE pages SET body = replace(body, 'Google Workspace delivers its email.', 'Google Workspace delivers its email and stores backup copies of uploaded files and of the journal’s records.') WHERE slug = 'privacy'")] : []),
+    ...(backup ? [env.DB.prepare("UPDATE pages SET body = replace(body, 'Google Workspace delivers its email.', 'Google Workspace delivers its email and stores backup copies of uploaded files and of the journal’s records.'), body_ur = replace(body_ur, 'اس کی ای میل Google Workspace پہنچاتا ہے۔', 'اس کی ای میل Google Workspace پہنچاتا ہے، جو اپ لوڈ کی گئی فائلوں اور جریدے کے ریکارڈ کی حفاظتی نقول بھی محفوظ رکھتا ہے۔') WHERE slug = 'privacy'")] : []),
   ])
 }
 

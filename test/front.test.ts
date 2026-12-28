@@ -57,9 +57,14 @@ describe('announcement bar, languages and visits', () => {
       expect(script).toMatch(new RegExp(`\\n  ${code}: \\[(?:'[^']+'(?:, )?){28}\\],`))
       for (const file of Object.values(pinned.languages[code as keyof typeof pinned.languages])) expect(file.sha256).toMatch(/^[0-9a-f]{64}$/)
     }
+    // A call for papers is not a telephone call, in any of the languages
+    for (const code of [...Object.keys(LANGUAGES), 'ur']) expect(script.match(/const CALLS = \{(.*)\}/)![1]).toMatch(new RegExp(`\\b${code}: '`))
     // Urdu has menus of its own, and the engine for the rest
     expect(Object.keys(pinned.languages).sort()).toEqual([...Object.keys(LANGUAGES), 'ur'].sort())
+    const kept = await env.DB.prepare("SELECT body_ur FROM pages WHERE slug = 'privacy'").first('body_ur')
+    await env.DB.prepare("UPDATE pages SET body_ur = '' WHERE slug = 'privacy'").run()
     const urdu = await new Client().get('/p/privacy?lang=ur')
+    await env.DB.prepare("UPDATE pages SET body_ur = ? WHERE slug = 'privacy'").bind(kept).run()
     expect(urdu).toContain('data-english-only')
     expect(urdu).toContain('اصل متن دکھائیں')
   })

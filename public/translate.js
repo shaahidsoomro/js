@@ -66,12 +66,26 @@ const isSkipped = (el) => ![null, document.documentElement].includes(el.closest(
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 /** Text that is English, and not an address, a number or an abbreviation. */
 const words = (s) => /[a-z]{2}/.test(s) && !/^\s*Vol\. \d+ No\. \d+( \(\d+\))?\s*$/.test(s) && !/^\s*\S*[@/]\S*\s*$/.test(s) && (s.match(/[A-Za-z]/g)?.length ?? 0) > (s.match(/[^\x00-\u024f\u2000-\u20ff]/g)?.length ?? 0)
+// "Call for Papers" opens many announcements, and an engine makes a telephone call of it
+const CALL = /^(\s*)(call for papers\b[:\s]*)/i
+const CALLS = { ar: 'دعوة لتقديم الأبحاث', fa: 'فراخوان مقاله', tr: 'Makale çağrısı', zh: '征稿启事', fr: 'Appel à contributions', es: 'Convocatoria de artículos', de: 'Aufruf zur Einreichung von Beiträgen', ru: 'Приглашение к публикации', bn: 'প্রবন্ধ আহ্বান', hi: 'शोध-पत्र आमंत्रण', id: 'Panggilan naskah', ur: 'مقالات کی دعوت' }
 /** On an Urdu page: a sentence that is already Urdu, though it may hold an English name. */
 const isUrdu = (el) => document.documentElement.lang === 'ur' && (el.textContent.match(/[\u0600-\u06ff]/g)?.length ?? 0) > (el.textContent.match(/[A-Za-z]/g)?.length ?? 0)
 const isInline = (el) => el.localName === 'br' || (getComputedStyle(el).display.startsWith('inline') && [...el.children].every(isInline))
 
 /** Words in another script than English inside an English text, such as a country in Urdu, are set apart so that the engine never sees them. */
 function setApart(root) {
+  const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const calls = []
+  while (texts.nextNode()) if (CALL.test(texts.currentNode.data) && !isSkipped(texts.currentNode.parentElement)) calls.push(texts.currentNode)
+  for (const node of calls) {
+    const [, space, phrase] = node.data.match(CALL)
+    const span = document.createElement('span')
+    span.dataset.call = ''
+    span.translate = false
+    span.textContent = phrase
+    node.replaceWith(space, span, node.data.slice(space.length + phrase.length))
+  }
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const mixed = []
   while (walk.nextNode()) if (words(walk.currentNode.data) && /[^\x00-\u02ff\u1e00-\u20ff]/.test(walk.currentNode.data) && !isSkipped(walk.currentNode.parentElement) && !isUrdu(walk.currentNode.parentElement)) mixed.push(walk.currentNode)
@@ -175,7 +189,11 @@ export async function translate(code) {
       some.forEach((unit, i) => { if (place(unit, answers[i])) relabel(unit, code); else units.push(...pieces(unit.el)) })
       meter.value = Math.min(1, done / total)
     }
-    if (words(document.title)) document.title = (await engine.run([{ text: document.title, html: false }]))[0]
+    for (const span of document.querySelectorAll('[data-call]')) { span.textContent = CALLS[code] + span.textContent.match(/[:\s]*$/)[0]; span.lang = code }
+    if (words(document.title)) {
+      const [start = ''] = document.title.match(CALL) ?? []
+      document.title = (start && CALLS[code] + start.match(/[:\s]*$/)[0]) + (await engine.run([{ text: document.title.slice(start.length), html: false }]))[0]
+    }
     document.querySelectorAll('[data-english-only]').forEach((el) => el.remove())
     if (!urdu) remember(code)
   } catch (e) {
