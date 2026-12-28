@@ -12,7 +12,7 @@ import { type Answer, answersOf, DECLINE_REASONS, inLetters, optionsOf, type Que
 import { mail } from '../lib/mail'
 import { date, day } from '../lib/text'
 import { Check, Field, origin, Page, STAGES, StatusTag, When } from '../views/ui'
-import { DECLARATIONS, Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
+import { DECLARATIONS, Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields, type Section } from '../views/submission'
 
 import { active } from '../plugins'
 import { drafted, draftedList, draftOf, dropDraft } from '../lib/drafts'
@@ -27,7 +27,7 @@ export const RECOMMENDATIONS: Record<string, string> = { accept: 'Accept', minor
 const PER_DAY = 5
 const OPEN = ['submitted', 'in_review', 'revisions'] as const
 
-const openSections = (db: D1Database) => all<{ id: number; title: string; description: string }>(db, 'SELECT id, title, description FROM sections WHERE open = 1 ORDER BY position')
+const openSections = (db: D1Database) => all<Section>(db, 'SELECT id, title, description, title_ur, description_ur FROM sections WHERE open = 1 ORDER BY position')
 const mustAccept = (c: C) => { if (c.get('settings').accepting !== '1') throw new UserError('The journal is not accepting submissions at the moment.', 403) }
 
 /** The kind of review that new submissions get. */

@@ -6,7 +6,7 @@ import { HTTPException } from 'hono/http-exception'
 import { secureHeaders } from 'hono/secure-headers'
 import { type App, type C, type Env, type PageLink, type Settings, type User, UserError } from './types'
 import { currentUser } from './lib/auth'
-import { now, one, run } from './lib/db'
+import { inDays, now, one, run } from './lib/db'
 import { TURNSTILE } from './lib/human'
 import { type Lang, LANGS, t, withLang } from './lib/i18n'
 import { backup, backupData } from './lib/backup'
@@ -167,7 +167,10 @@ const background = async (c: C, urgent: boolean) => {
     (settings[key] ?? '') < before && (await run(env.DB, 'UPDATE settings SET value = ? WHERE key = ? AND value < ?', value, key, before)) === 1
   const time = now()
   try {
-    if (await claim('last_daily', time.slice(0, 10), time.slice(0, 10))) await daily(env)
+    if ((settings.daily_retry ?? '') <= time && await claim('last_daily', time.slice(0, 10), time.slice(0, 10))) {
+      // What failed is tried again an hour later, not on the next day
+      if (!(await daily(env))) await env.DB.batch(([['last_daily', settings.last_daily ?? ''], ['daily_retry', inDays(1 / 24)]] as const).map(([key, value]) => env.DB.prepare('UPDATE settings SET value = ? WHERE key = ?').bind(value, key)))
+    }
     // On a visit of its own, because one visit may use only a little processor time
     else if (await claim('last_data', time.slice(0, 10), time.slice(0, 10))) return await backupData(env)
     if (!(await claim('last_queue', new Date(Date.now() - 5 * 60_000).toISOString(), time)) && !urgent) return

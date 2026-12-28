@@ -15,3 +15,5 @@ export function t(text: string, values: Record<string, string | number> = {}) {
 }
 /** Dates and names in the reader's language, always with Western digits. */
 export const locale = () => (lang() === 'ur' ? 'ur-PK-u-nu-latn' : 'en-GB')
+/** What the office wrote in Urdu if there is any, otherwise the site's own translation. */
+export const both = (text: string, urdu = '') => (lang() === 'ur' && urdu) || t(text)

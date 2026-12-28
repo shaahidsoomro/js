@@ -50,9 +50,8 @@ export async function remindDocuments(db: D1Database, site: string) {
   const dated = await all<Doc>(db, `SELECT d.* FROM documents d WHERE d.expires_on <> '' AND d.reminded < 3 AND ${CURRENT}`)
   const due = dated.filter((d) => stageOf(d) > d.reminded)
   if (!due.length) return []
-  // Claimed first, so that two rounds do not both write
-  const claimed = (await db.batch<{ id: number }>(due.map((d) => db.prepare('UPDATE documents SET reminded = ? WHERE id = ? AND reminded = ? RETURNING id').bind(stageOf(d), d.id, d.reminded)))).flatMap((r) => r.results.map((x) => x.id))
   const people = await all<User>(db, 'SELECT * FROM users WHERE (is_admin = 1 OR is_publisher = 1) AND disabled = 0')
-  return due.filter((d) => claimed.includes(d.id)).flatMap((d) => people.filter((u) => u.is_admin || !d.admin_only).map((u) =>
-    mail(db, u, 'document_due', { paper: d.title, expiry: `${stageOf(d) === 3 ? 'ended' : 'ends'} on ${mailDate(d.expires_on)}` }, site && `${site}/publisher/office/documents`)))
+  // If another round was faster, the NULL is refused and nothing of this one is saved
+  return due.flatMap((d) => [db.prepare('UPDATE documents SET reminded = CASE WHEN reminded = ? THEN ? END WHERE id = ?').bind(d.reminded, stageOf(d), d.id), ...people.filter((u) => u.is_admin || !d.admin_only).map((u) =>
+    mail(db, u, 'document_due', { paper: d.title, expiry: `${stageOf(d) === 3 ? 'ended' : 'ends'} on ${mailDate(d.expires_on)}` }, site && `${site}/publisher/office/documents`))])
 }

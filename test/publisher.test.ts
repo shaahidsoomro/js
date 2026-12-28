@@ -109,7 +109,8 @@ describe('publisher', () => {
     expect(validity({ expires_on: day(0), remind_days: 60 })).toEqual(['bad', 'Ends today'])
     await chief.post(VAULT, doc({ title: 'Agreement', kind: 'agreement', expires_on: day(30) }))
     const d = await latest()
-    const round = async () => { const mails = await remindDocuments(env.DB, 'https://journal.test'); if (mails.length) await env.DB.batch(mails); return mails.length }
+    const written = async () => Number(await env.DB.prepare("SELECT COUNT(*) AS n FROM outbox WHERE template = 'document_due'").first('n'))
+    const round = async () => { const before = await written(); const work = await remindDocuments(env.DB, 'https://journal.test'); if (work.length) await env.DB.batch(work); return await written() - before }
     expect(await round()).toBe(2)
     expect((await lastMail('officer@example.org')).body).toContain('Agreement')
     expect(await round()).toBe(0)

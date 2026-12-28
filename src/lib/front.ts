@@ -1,6 +1,6 @@
 // What every public page carries: the announcement bar, the languages for machine translation, and the count of visits.
 import type { C, Settings } from '../types'
-import { lang, t } from './i18n'
+import { both, lang, t } from './i18n'
 import { ROBOTS } from './metrics'
 import { date, fill, inPakistan, links } from './text'
 
@@ -32,18 +32,18 @@ export function frontQueries(c: C) {
   const today = inPakistan(new Date()).date
   return [
     c.env.DB.prepare("SELECT (SELECT n FROM visits WHERE day = 'total') AS total, (SELECT n FROM visits WHERE day = ?) AS today, (SELECT MIN(day) FROM visits) AS since").bind(today),
-    c.env.DB.prepare("SELECT title, call_until FROM issues WHERE published_at IS NULL AND title <> '' AND call_until >= ? ORDER BY call_until LIMIT 3").bind(today),
+    c.env.DB.prepare("SELECT title, title_ur, call_until FROM issues WHERE published_at IS NULL AND title <> '' AND call_until >= ? ORDER BY call_until LIMIT 3").bind(today),
     c.env.DB.prepare('SELECT id, title, title_ur FROM announcements WHERE published_at >= ? ORDER BY published_at DESC, id DESC LIMIT 3').bind(new Date(Date.now() - 90 * 86_400_000).toISOString()),
   ]
 }
 export function frontOf(c: C, s: Settings, results: { results: unknown[] }[]): Front | undefined {
   if (!results.length) return
-  const [[visits], calls, news] = results.map((r) => r.results) as [{ total: number | null; today: number | null; since: string | null }[], { title: string; call_until: string }[], { id: number; title: string; title_ur: string }[]]
+  const [[visits], calls, news] = results.map((r) => r.results) as [{ total: number | null; today: number | null; since: string | null }[], { title: string; title_ur: string; call_until: string }[], { id: number; title: string; title_ur: string }[]]
   const now = isVisit(c) ? 1 : 0
   return {
     ticker: [
       ...links(fill(s, (lang() === 'ur' && s.ticker_ur) || s.ticker || '')).map((x) => ({ text: x.label, link: x.url })),
-      ...(s.ticker_news === '1' ? [...calls.map((i) => ({ text: t('Call for papers: {title}, open until {date}', { title: i.title, date: date(i.call_until) }), link: '/calls' })), ...news.map((n) => ({ text: (lang() === 'ur' && n.title_ur) || n.title, link: `/announcements/${n.id}` }))] : []),
+      ...(s.ticker_news === '1' ? [...calls.map((i) => ({ text: t('Call for papers: {title}, open until {date}', { title: both(i.title, i.title_ur), date: date(i.call_until) }), link: '/calls' })), ...news.map((n) => ({ text: both(n.title, n.title_ur), link: `/announcements/${n.id}` }))] : []),
     ],
     visits: s.visits_shown === '1' ? { total: (visits!.total ?? 0) + now, today: (visits!.today ?? 0) + now, since: visits!.since ?? inPakistan(new Date()).date } : null,
   }

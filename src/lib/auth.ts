@@ -1,3 +1,5 @@
+import { origin } from './access'
+import { mail } from './mail'
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
@@ -69,11 +71,21 @@ export async function pendingUser(c: C, trying = false): Promise<User | null> {
 }
 export const endOtherSessions = async (c: C, userId: number) => run(c.env.DB, 'DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', userId, await digest(getCookie(c, cookieName(c)) ?? ''))
 
-/** Check a code from the app or a recovery code, and use it up. */
-export async function checkCode(db: D1Database, user: User, code: string) {
+/** So many wrong codes in a row close the account to codes from the app: for 15 minutes at first, then twice as long each time, up to a day. */
+const WRONG_CODES = 5
+/** Check a code from the app or a recovery code, and use it up. Recovery codes are too long to guess, so they always work. */
+export async function checkCode(c: C, user: User, code: string) {
+  const db = c.env.DB
   if (!/^\d{6}$/.test(code)) return !!(await run(db, 'DELETE FROM recovery_codes WHERE code_hash = ? AND user_id = ?', await digest(code.toLowerCase().replace(/-/g, '')), user.id))
+  // Counted before the code is looked at, so that many tries at one moment cannot slip through
+  const tried = await one<{ code_fails: number }>(db, `UPDATE users SET code_fails = code_fails + 1, code_locked_until = CASE WHEN (code_fails + 1) % ${WRONG_CODES} = 0
+    THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || MIN(1440, 15 * (1 << MIN(10, (code_fails + 1) / ${WRONG_CODES} - 1))) || ' minutes') ELSE code_locked_until END WHERE id = ? AND code_locked_until <= ? RETURNING code_fails`, user.id, now())
+  if (!tried) throw new UserError('There were too many wrong codes, so codes from the app do not work for a while: 15 minutes at first, and longer if it happens again. A recovery code works now.', 429)
   const step = stepOf(user.totp_secret, code)
-  return !!step && !!(await run(db, 'UPDATE users SET totp_step = ? WHERE id = ? AND totp_on = 1 AND totp_step < ?', step, user.id, step))
+  if (step && await run(db, "UPDATE users SET totp_step = ?1, code_fails = 0, code_locked_until = '' WHERE id = ?2 AND totp_on = 1 AND totp_step < ?1", step, user.id)) return true
+  // Whoever came this far knew the password, so its owner should hear of it
+  if (tried.code_fails % WRONG_CODES === 0) await mail(db, user, 'wrong_codes', {}, `${origin(c)}/profile`).run()
+  return false
 }
 
 /** Only paths on this site; "//host" and "/\\host" lead elsewhere. */

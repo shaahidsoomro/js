@@ -56,7 +56,7 @@ export const isFilled = async (env: Env) => !!(await env.PRACTICE!.prepare('SELE
 export async function fillPractice(real: Env) {
   const db = real.PRACTICE!
   const copy = async (table: string, columns: string) => all<Record<string, unknown>>(real.DB, `SELECT ${columns} FROM ${table}`)
-  const [settings, pages, sections, letters, questions] = await Promise.all([copy('settings', 'key, value'), copy('pages', 'slug, title, body, title_ur, body_ur, position, published'), copy('sections', 'id, title, position, open, description'), copy('letters', 'id, name, decision, body'), copy('review_questions', '*')])
+  const [settings, pages, sections, letters, questions] = await Promise.all([copy('settings', 'key, value'), copy('pages', 'slug, title, body, title_ur, body_ur, position, published'), copy('sections', 'id, title, position, open, description, title_ur, description_ur'), copy('letters', 'id, name, decision, body'), copy('review_questions', '*')])
   const name = (settings.find((x) => x.key === 'name')?.value as string | undefined) ?? 'Journal'
   const values = settings.map(({ key, value }) => ({ key, value: key === 'name' ? `${name} (practice)` : key === 'launched' ? '0' : key === 'accepting' ? '1' : /^plugin_/.test(key as string) && key !== 'plugin_related' ? '0' : key === 'backup_folder' || /^(cert_.*_image|logo_.*)$/.test(key as string) ? '' : value }))
   const at = (days: number) => inDays(-days)

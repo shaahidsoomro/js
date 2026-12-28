@@ -98,6 +98,16 @@ production.post('/production/:id/reply', async (c) => {
   return c.redirect(`/submissions/${s.id}?ok=stagesent`, 303)
 })
 
+/** Messages about a step that an editor chose by hand: to the author when it is their turn, and to the copyeditor who has the paper. */
+export async function tellStage(c: C, s: Submission, stage: Stage, undo: string) {
+  if (s.stage === stage && s.status === 'accepted') return []
+  const [submitter, staff] = await people(c, s)
+  if (submitter && (stage === 'copyedit_author' || stage === 'proof_author')) return [mail(c.env.DB, submitter, stage === 'proof_author' ? 'proof' : 'check', { title: s.title, id: String(s.id), note: '' }, `${origin(c)}/submissions/${s.id}`, undo)]
+  // Taking a finished article out of an issue changes nothing for the copyeditor
+  const news = stage && !(s.status === 'scheduled' && stage === 'ready') && staff && staff.id !== me(c).id
+  return news ? [mail(c.env.DB, staff, 'step_moved', { title: s.title, step: STAGES[stage] }, `${origin(c)}/production/${s.id}`, undo)] : []
+}
+
 /** Editors assign a copyeditor and can move the work to any step. */
 production.post('/editor/submissions/:id/stage', editorOnly, async (c) => {
   const s = await handled(c)
@@ -112,6 +122,6 @@ production.post('/editor/submissions/:id/stage', editorOnly, async (c) => {
   if (staff && await isAuthor(db, staff, s)) throw new UserError('This person is an author of the submission.')
   const undo = newUndo()
   await commit(db, [undoable(c, undo, 'Production step', [{ do: 'set', table: 'submissions', where: { id: s.id, status: 'accepted', stage, staff_id: staff?.id ?? null }, values: { stage: s.stage, staff_id: s.staff_id } }], s.id), moveStage(db, s.id, [text(f, 'from', 'Step') as Stage], stage as Stage), db.prepare('UPDATE submissions SET staff_id = ? WHERE id = ?').bind(staff?.id ?? null, s.id), logEvent(db, s.id, me(c).id, `Production: ${STAGES[stage as keyof typeof STAGES]}${staff ? `, ${staff.given_name} ${staff.family_name}` : ''}`),
-    ...(staff && staff.id !== s.staff_id ? [mail(db, staff, 'copyediting', { title: s.title }, `${origin(c)}/production/${s.id}`, undo)] : [])])
+    ...await tellStage(c, { ...s, staff_id: staff && staff.id !== s.staff_id ? null : staff?.id ?? null }, stage as Stage, undo), ...(staff && staff.id !== s.staff_id ? [mail(db, staff, 'copyediting', { title: s.title }, `${origin(c)}/production/${s.id}`, undo)] : [])])
   return c.redirect(`/editor/submissions/${s.id}?ok=saved&undo=${undo}`, 303)
 })

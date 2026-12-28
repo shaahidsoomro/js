@@ -4,7 +4,7 @@ import { issueName } from '../lib/db'
 import { countries, country, email, orcid, type readForm, strings, text } from '../lib/form'
 import { ror } from '../lib/ror'
 import { day } from '../lib/text'
-import { lang, LANGS, t } from '../lib/i18n'
+import { both, lang, LANGS, t } from '../lib/i18n'
 import { Field } from './ui'
 
 type Form = Awaited<ReturnType<typeof readForm>>
@@ -38,12 +38,13 @@ const AuthorRow: FC<{ a?: Partial<NewAuthor>; n: number }> = ({ a, n }) => (
 /** Looks the affiliation up in the public registry. Shown by the browser script, which does the work. */
 const FindPlace = () => <div class="ror" data-ror hidden><button type="button" class="button quiet small" data-ror-find>{t('Find the affiliation in ROR')}</button><p role="status" data-ror-status></p><ul class="bare" data-ror-list></ul></div>
 
-export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<NewAuthor>[]; sections: { id: number; title: string; description: string }[]; specials?: Issue[] }> = ({ s, authors, sections, specials = [] }) => (
+export interface Section { id: number; title: string; description: string; title_ur: string; description_ur: string }
+export const SubmissionFields: FC<{ s?: Partial<Submission>; authors: Partial<NewAuthor>[]; sections: Section[]; specials?: Issue[] }> = ({ s, authors, sections, specials = [] }) => (
   <>
     <div class="fields" data-step={t('The article')}>
-    <Field label={t('Section')} name="section" value={s?.section_id} options={sections.map((x) => [x.id, t(x.title)] as const)} />
-    {sections.some((x) => x.description) && <details><summary>{t('About the sections')}</summary><dl class="facts prose">{sections.filter((x) => x.description).map((x) => <><dt><strong>{t(x.title)}</strong></dt><dd class="left">{t(x.description)}</dd></>)}</dl></details>}
-    {specials.length > 0 && <Field label={t('Special issue')} name="special" value={s?.special_id} optional options={[['', t('No, for a regular issue')], ...specials.map((i) => [i.id, i.title || issueName(i)] as const)]} />}
+    <Field label={t('Section')} name="section" value={s?.section_id} options={sections.map((x) => [x.id, both(x.title, x.title_ur)] as const)} />
+    {sections.some((x) => x.description) && <details><summary>{t('About the sections')}</summary><dl class="facts prose">{sections.filter((x) => x.description).map((x) => <><dt><strong>{both(x.title, x.title_ur)}</strong></dt><dd class="left">{both(x.description, x.description_ur)}</dd></>)}</dl></details>}
+    {specials.length > 0 && <Field label={t('Special issue')} name="special" value={s?.special_id} optional options={[['', t('No, for a regular issue')], ...specials.map((i) => [i.id, both(i.title, i.title_ur) || issueName(i)] as const)]} />}
     <Field label={t('Language of the article')} name="language" value={s?.language ?? lang()} options={[['en', LANGS.en], ['ur', LANGS.ur]]} />
     <Field label={t('Title')} name="title" value={s?.title} max={400} />
     <Field label={t('Abstract')} name="abstract" value={s?.abstract} rows={9} max={6000} />

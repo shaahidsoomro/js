@@ -1,3 +1,4 @@
+import { day } from './text'
 import type { Env, Settings } from '../types'
 import { active } from '../plugins'
 import { inDays, now, one } from './db'
@@ -65,14 +66,14 @@ export async function inspect(env: Env, s: Settings, box: Mailbox | null): Promi
           : { name: 'Backup of files', state: 'good', text: f.files ? `${count(f.files, 'file')}, all copied.` : 'On. There are no files yet.' },
     !box?.backup ? { name: 'Backup of the database', state: 'bad', text: 'Off. Cloudflare can take the database back 7 days, but there is no copy elsewhere.', ...settings }
       : box.data_error ? { name: 'Backup of the database', state: 'bad', text: box.data_error, ...settings }
-        : !box.data_at || age(box.data_at) > 3 ? { name: 'Backup of the database', state: 'act', text: box.data_at ? `Last copied on ${box.data_at.slice(0, 10)}.` : 'Not copied yet.', ...settings }
-          : { name: 'Backup of the database', state: 'good', text: `Last copied on ${box.data_at.slice(0, 10)}.` },
+        : !box.data_at || age(box.data_at) > 3 ? { name: 'Backup of the database', state: 'act', text: box.data_at ? `Last copied on ${day(box.data_at)}.` : 'Not copied yet.', ...settings }
+          : { name: 'Backup of the database', state: 'good', text: `Last copied on ${day(box.data_at)}.` },
     f.open_admins ? { name: 'Security', state: 'bad', text: `${count(f.open_admins, 'administrator')} of ${f.admins} without two-step sign-in.`, link: '/editor/users', action: 'See who' }
       : env.SETUP_TOKEN ? { name: 'Security', state: 'act', text: 'The secret SETUP_TOKEN is still stored in Cloudflare. It is no longer needed; delete it there.' }
         : { name: 'Security', state: 'good', text: 'Every administrator uses two-step sign-in.' },
     (f.migration ?? '') < LATEST ? { name: 'Updates', state: 'bad', text: 'The site was updated, but its database was not. Whoever looks after the site should run "npm run db:migrate".' }
-      : env.VERSION && age(env.VERSION.timestamp) > 365 ? { name: 'Updates', state: 'act', text: `The site was last updated on ${env.VERSION.timestamp.slice(0, 10)}. Ask whoever looks after it to update its parts once a year.` }
-        : { name: 'Updates', state: 'good', text: env.VERSION?.timestamp ? `Up to date since ${env.VERSION.timestamp.slice(0, 10)}. Cloudflare keeps the servers updated.` : 'Up to date. Cloudflare keeps the servers updated.' },
+      : env.VERSION && age(env.VERSION.timestamp) > 365 ? { name: 'Updates', state: 'act', text: `The site was last updated on ${day(env.VERSION.timestamp)}. Ask whoever looks after it to update its parts once a year.` }
+        : { name: 'Updates', state: 'good', text: env.VERSION?.timestamp ? `Up to date since ${day(env.VERSION.timestamp)}. Cloudflare keeps the servers updated.` : 'Up to date. Cloudflare keeps the servers updated.' },
     f.bytes > 950_000_000 ? { name: 'Storage', state: 'bad', text: `${Math.ceil(f.bytes / 1e6)} of 1,000 MB used. Uploads will fail soon.`, ...settings }
       : { name: 'Storage', state: f.bytes > 800_000_000 ? 'act' : 'good', text: `${Math.ceil(f.bytes / 1e6)} of 1,000 MB used.` },
     // One day's grace, because the work starts with the first visit of a day

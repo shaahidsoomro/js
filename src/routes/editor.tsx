@@ -8,13 +8,13 @@ import { storeFile } from '../lib/files'
 import { email, id, integer, readForm, text, webUrl } from '../lib/form'
 import { googleOn } from '../lib/google'
 import { connect, consentUrl, disconnect, type Mailbox, mailbox } from '../lib/gmail'
-import { mail, nameOf, signed, wordings } from '../lib/mail'
+import { mail, MAX_ATTEMPTS, nameOf, signed, wordings } from '../lib/mail'
 import { DAILY_ALERTS } from '../lib/alerts'
 import { compose, DETAILS, detailsOf, examples, isMessage, type MessageKey, MESSAGES, PLACEHOLDER, type Wording } from '../lib/messages'
 import { asLink, emailLogo } from '../lib/logos'
 import { safeUrl, day, fill, fromPakistan, inPakistan, list, mailDate, markup } from '../lib/text'
 import { Check, Field, names, NOTICE_KINDS, origin, Page, STAGES, STATUS, StatusTag, When } from '../views/ui'
-import { Files, readSubmission, saveAuthors, saveDeclarations, Statements, SubmissionFields } from '../views/submission'
+import { Files, readSubmission, saveAuthors, saveDeclarations, type Section, Statements, SubmissionFields } from '../views/submission'
 import { documentsFor, stageOf } from '../lib/documents'
 import { exportData } from '../lib/data'
 import { inspect } from '../lib/checks'
@@ -35,7 +35,7 @@ import { Notes, SendForm, stageNotes, Steps } from './production'
 import { AdviceList, adviceOf, cancel, changeDue, inReview, changeType, invite, InviteForm, remind, Reviews, reviewsOf, TypeForm } from './reviewing'
 import { forAuthor, inLetters, isReviewType, REVIEW_TYPES } from '../lib/review'
 import { reviewersFor } from '../lib/reviewers'
-import { PreviewNote } from './public'
+import { type Member, PreviewNote } from './public'
 import { casesDue, IntegrityCard } from './integrity'
 
 export const editor = new Hono<App>()
@@ -201,7 +201,7 @@ editor.get('/editor/submissions/:id', async (c) => {
         <div data-letters hidden><div class="field"><label for="f-letter">Start from a letter</label><select id="f-letter" name="letter"><option value="">Choose…</option>{templates.map((l) => <option value={l.id} data-decision={l.decision} data-body={fill(c.get('settings'), l.body).replaceAll('{title}', s.title)}>{l.name}</option>)}</select><small><a href="/editor/letters">Change the letters</a></small></div></div>
         <Field label="Decision" name="decision" value={Object.hasOwn(DECISIONS, asked) ? asked : drafted(draft, 'decision')} options={[['', 'Choose…'], ...Object.entries(DECISIONS)]} /><Field label="Message to the author" name="message" value={chosen?.message ?? drafted(draft, 'message')} rows={12} max={20000} hint="The email adds a greeting, the decision, the reviewers' comments for this round without their names, and your signature. Open reviews are cancelled." /><Field label="Revision due" name="due_on" type="date" value={drafted(draft, 'due_on') || day(inDays(REVISION_DAYS))} optional hint="Only used when you ask for revisions." /><div class="row"><button class="button">Record decision</button><button class="button quiet" formaction={`/editor/submissions/${s.id}/decide/preview`} formtarget="_blank">Preview the email</button></div></form>}
       {s.status === 'accepted' && <section class="panel"><h2>Production</h2><Steps stage={s.stage} />
-        <Rare c={c} label="Choose the copyeditor or change the step" open={!s.staff_id}><form method="post" action={`/editor/submissions/${s.id}/stage`} class="fields"><input type="hidden" name="from" value={s.stage} /><div class="pair"><Field label="Copyeditor" name="staff" value={s.staff_id ?? ''} optional options={[['', 'No one yet'], ...staff.map((u) => [u.id, `${u.given_name} ${u.family_name}`] as const)]} hint="Give people the Copyeditor role under People." /><Field label="Step" name="stage" value={s.stage} options={Object.entries(STAGES)} hint="Steps normally move on by themselves. Change this to repeat or skip one." /></div><div><button class="button quiet">Save</button></div></form></Rare>
+        <Rare c={c} label="Choose the copyeditor or change the step" open={!s.staff_id}><form method="post" action={`/editor/submissions/${s.id}/stage`} class="fields"><input type="hidden" name="from" value={s.stage} /><div class="pair"><Field label="Copyeditor" name="staff" value={s.staff_id ?? ''} optional options={[['', 'No one yet'], ...staff.map((u) => [u.id, `${u.given_name} ${u.family_name}`] as const)]} hint="Give people the Copyeditor role under People." /><Field label="Step" name="stage" value={s.stage} options={Object.entries(STAGES)} hint="Steps normally move on by themselves. Change this to repeat or skip one. Whoever has to act next gets an email." /></div><div><button class="button quiet">Save</button></div></form></Rare>
         {s.stage !== 'ready' && <details><summary>Do this step yourself</summary><SendForm s={s} /></details>}</section>}
       {notes.length > 0 && <section class="panel"><h2>Production messages</h2><Notes notes={notes} /></section>}
       {production && <form method="post" action={`/editor/submissions/${s.id}/production`} enctype="multipart/form-data" class="panel fields" data-go={asked === 'schedule' ? '' : undefined}><div class="row"><h2>Publication</h2>{s.status === 'scheduled' && <a class="button quiet small" href={`/editor/submissions/${s.id}/preview`}>Preview the article</a>}</div>
@@ -236,7 +236,7 @@ editor.get('/editor/submissions/:id', async (c) => {
 const specialsFor = (c: C, s: Submission) => all<Issue>(c.env.DB, "SELECT * FROM issues i WHERE i.id = ? OR (published_at IS NULL AND (call_until <> '' OR EXISTS (SELECT 1 FROM guest_editors g WHERE g.issue_id = i.id))) ORDER BY volume DESC, number DESC", s.special_id)
 editor.get('/editor/submissions/:id/edit', async (c) => {
   const s = await handled(c)
-  const [people, sections, specials] = await Promise.all([authorsOf(c.env.DB, [s.id]), all<{ id: number; title: string; description: string }>(c.env.DB, 'SELECT id, title, description FROM sections ORDER BY position'), specialsFor(c, s)])
+  const [people, sections, specials] = await Promise.all([authorsOf(c.env.DB, [s.id]), all<Section>(c.env.DB, 'SELECT id, title, description, title_ur, description_ur FROM sections ORDER BY position'), specialsFor(c, s)])
   return c.html(<Office c={c} title="Edit details"><div class="page-head"><h1>Edit details</h1></div><form method="post" class="panel fields"><SubmissionFields s={s} authors={people.get(s.id) ?? [{}]} sections={sections} specials={specials} /><div class="row"><button class="button">Save</button><a class="button quiet" href={`/editor/submissions/${s.id}`}>Cancel</a></div></form></Office>)
 })
 editor.post('/editor/submissions/:id/edit', async (c) => {
@@ -445,7 +445,7 @@ editor.post('/editor/submissions/:id/notices/:notice/remove', async (c) => {
 // ---------- Content ----------
 const MARKUP = 'Write {journal} or {acronym} to insert the current name, and {fees} for the fee policy. Leave a blank line between paragraphs. Use ## for headings, - for lists, **bold** and [link text](https://address).'
 editor.get('/editor/content', async (c) => {
-  const [pages, news, board] = await Promise.all([all<{ slug: string; title: string; published: number }>(c.env.DB, 'SELECT * FROM pages ORDER BY position'), all<{ id: number; title: string; published_at: string }>(c.env.DB, 'SELECT * FROM announcements ORDER BY published_at DESC'), all<{ name: string; role: string; affiliation: string }>(c.env.DB, 'SELECT * FROM board ORDER BY position')])
+  const [pages, news, board] = await Promise.all([all<{ slug: string; title: string; published: number }>(c.env.DB, 'SELECT * FROM pages ORDER BY position'), all<{ id: number; title: string; published_at: string }>(c.env.DB, 'SELECT * FROM announcements ORDER BY published_at DESC'), all<Member>(c.env.DB, 'SELECT * FROM board ORDER BY position, id')])
   return c.html(<Office c={c} title="Content"><div class="page-head"><h1>Content</h1></div>
     <section class="panel"><h2>Pages</h2><ul class="entries bare">{pages.map((p) => <li><a href={`/editor/pages/${p.slug}`}>{p.title}</a> <span class={`status ${p.published ? 'good' : 'act'}`}>{p.published ? 'Published' : 'Draft'}</span></li>)}</ul></section>
     <section class="panel"><h2>Announcements</h2>{news.length > 0 && <ul class="entries bare">{news.map((n) => <li><a href={`/editor/announcements/${n.id}`}>{n.title}</a> <span class="muted">{day(n.published_at)}</span></li>)}</ul>}<p><a class="button" href="/editor/announcements/new">New announcement</a></p></section>
@@ -454,7 +454,7 @@ editor.get('/editor/content', async (c) => {
       <Field label="Moving announcements in Urdu" name="ticker_ur" rows={3} max={2000} optional value={c.get('settings').ticker_ur ?? ''} hint="Shown on the Urdu pages. When empty, the English lines are shown." />
       <Check name="ticker_news" checked={c.get('settings').ticker_news === '1'} label="Also show open calls for papers and the announcements of the last 90 days" /><Check name="visits_shown" checked={c.get('settings').visits_shown === '1'} label="Show the number of visits in the footer" />
       <div><button class="button">Save</button></div></form>
-    <form method="post" action="/editor/board" class="panel fields"><h2>Editorial board</h2><Field label="Members" name="board" rows={8} max={40000} optional value={board.map((b) => [b.name, b.role, b.affiliation].join(' | ')).join('\n')} hint="One person per line: Name | Role | Affiliation. List people only once they have agreed." /><div><button class="button">Save board</button></div></form></Office>)
+    <form method="post" action="/editor/board" class="panel fields"><h2>Editorial board</h2><Field label="Members" name="board" rows={8} max={40000} optional value={board.map((b) => [b.name, b.role, b.affiliation].join(' | ')).join('\n')} hint="One person per line: Name | Role | Affiliation. List people only once they have agreed." /><Field label="Members in Urdu" name="board_ur" rows={8} max={40000} optional value={board.some((b) => b.name_ur || b.role_ur || b.affiliation_ur) ? board.map((b) => [b.name_ur, b.role_ur, b.affiliation_ur].join(' | ')).join('\n') : ''} hint="The same people in the same order, one per line: Name | Role | Affiliation. Leave a part empty between the lines to show it in English." /><div><button class="button">Save board</button></div></form></Office>)
 })
 editor.get('/editor/pages/:slug', async (c) => {
   const p = await one<{ slug: string; title: string; title_ur: string; body: string; body_ur: string; published: number }>(c.env.DB, 'SELECT * FROM pages WHERE slug = ?', c.req.param('slug'))
@@ -522,11 +522,14 @@ editor.post('/editor/front', async (c) => {
   return c.redirect(`/editor/content?ok=saved${await changeSettings(c, 'Announcement bar and visit counter', next)}`, 303)
 })
 editor.post('/editor/board', async (c) => {
-  const people = list(text(await readForm(c), 'board', 'Members', { max: 40000, optional: true }), /\n/).map((l) => l.split('|').map((x) => x.trim()))
+  const f = await readForm(c)
+  const lines = (name: string, label: string) => list(text(f, name, label, { max: 40000, optional: true }), /\n/).map((l) => l.split('|').map((x) => x.trim()))
+  const [people, urdu] = [lines('board', 'Members'), lines('board_ur', 'Members in Urdu')]
   if (people.some((p) => !p[0] || !p[1])) throw new UserError('Each line needs a name and a role: Name | Role | Affiliation.')
+  if (urdu.length && urdu.length !== people.length) throw new UserError(`The Urdu list needs one line for each member, in the same order. It has ${urdu.length}, and there are ${people.length} members.`)
   const undo = newUndo()
-  const old = await all<{ name: string; role: string; affiliation: string; position: number }>(c.env.DB, 'SELECT name, role, affiliation, position FROM board ORDER BY position, id')
-  await c.env.DB.batch([undoable(c, undo, 'Editorial board', [{ do: 'replace', table: 'board', rows: old }]), c.env.DB.prepare('DELETE FROM board'), ...people.map((p, i) => c.env.DB.prepare('INSERT INTO board (name, role, affiliation, position) VALUES (?, ?, ?, ?)').bind(p[0]!, p[1]!, p[2] ?? '', i))])
+  const old = await all<{ [K in keyof Member]: string } & { position: number }>(c.env.DB, 'SELECT name, role, affiliation, name_ur, role_ur, affiliation_ur, position FROM board ORDER BY position, id')
+  await c.env.DB.batch([undoable(c, undo, 'Editorial board', [{ do: 'replace', table: 'board', rows: old }]), c.env.DB.prepare('DELETE FROM board'), ...people.map((p, i) => c.env.DB.prepare('INSERT INTO board (name, role, affiliation, name_ur, role_ur, affiliation_ur, position) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(p[0]!, p[1]!, p[2] ?? '', urdu[i]?.[0] ?? '', urdu[i]?.[1] ?? '', urdu[i]?.[2] ?? '', i))])
   return c.redirect(`/editor/content?ok=saved&undo=${undo}`, 303)
 })
 
@@ -620,7 +623,7 @@ export const SETTINGS: { key: string; label: string; hint?: string; rows?: numbe
   { key: 'issn_online', label: 'Online ISSN', check: issn, hint: 'Leave empty until the ISSN is assigned.' }, { key: 'issn_print', label: 'Print ISSN', check: issn }, { key: 'frequency', label: 'Frequency', hint: 'For example: Two issues per year' },
   { key: 'licence_name', label: 'Licence', hint: 'For example: CC BY 4.0' }, { key: 'licence_url', label: 'Licence web address', check: webUrl }, { key: 'contact_email', label: 'Contact email', check: (v) => (v ? email(v) : ''), hint: 'Shown publicly. Replies to journal mail go here.' }, { key: 'phone', label: 'Telephone' }, { key: 'address', label: 'Postal address', rows: 3 },
   { key: 'indexing', label: 'Indexed and archived in', rows: 3, hint: 'One per line: Name | https://address. List a service only once it has accepted the journal. Google Scholar, Scopus, Web of Science, Semantic Scholar and Crossref appear with their logo.' }, { key: 'indexing_planned', label: 'Indexing in preparation', rows: 4, hint: 'One name per line. The homepage says that these do not index the journal yet, and shows no logo. Leave empty to say nothing.' }, { key: 'author_links', label: 'Extra links for authors', rows: 3, hint: 'One per line: Name | https://address' },
-  { key: 'review_days', label: 'Days to complete a review', required: true, check: (v) => String(integer(v, 'Days to complete a review', 3, 180)) }, { key: 'site_url', label: 'Public address of this site', check: (v) => webUrl(v).replace(/\/+$/, ''), hint: 'For example https://journal.example.org. Used in links, citations and email.' },
+  { key: 'review_days', label: 'Days to complete a review', required: true, check: (v) => String(integer(v, 'Days to complete a review', 3, 180)) }, { key: 'similarity_limit', label: 'Similarity limit in percent', check: (v) => (v ? String(integer(v, 'Similarity limit in percent', 1, 100)) : ''), hint: 'Scores above it are marked for the editors. The author guidelines name the same limit, so change both.' }, { key: 'site_url', label: 'Public address of this site', check: (v) => webUrl(v).replace(/\/+$/, ''), hint: 'For example https://journal.example.org. Used in links, citations and email.' },
 ]
 // ---------- Emails ----------
 const messageOf = (c: C): MessageKey => { const key = c.req.param('key') ?? ''; if (!isMessage(key)) throw new UserError('This message was not found.', 404); return key }
@@ -679,10 +682,11 @@ editor.post('/editor/emails/:key', async (c) => {
 })
 
 // ---------- Settings ----------
+const stopped = (m: { attempts: number }) => m.attempts >= MAX_ATTEMPTS
 const mailReturn = (c: C) => `${origin(c)}/editor/settings/mail/return`
 editor.get('/editor/settings', async (c) => {
   const s: Settings = c.get('settings')
-  const [box, stored, sections, queue, editors] = await Promise.all([mailbox(c.env), one<{ bytes: number; n: number; copied: number }>(c.env.DB, "SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS n, COUNT(NULLIF(copy, '')) AS copied FROM (SELECT size, backup_id AS copy FROM files UNION ALL SELECT size, backup_id FROM documents UNION ALL SELECT cover_size, cover_copy FROM issues WHERE cover_key <> '')"), all<{ id: number; title: string; description: string; position: number; open: number; editor_id: number | null }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, "SELECT subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL AND digest = '' ORDER BY id DESC LIMIT 20"), all<User>(c.env.DB, 'SELECT * FROM users WHERE is_editor = 1 AND disabled = 0 ORDER BY family_name, given_name')])
+  const [box, stored, sections, queue, editors] = await Promise.all([mailbox(c.env), one<{ bytes: number; n: number; copied: number }>(c.env.DB, "SELECT COALESCE(SUM(size), 0) AS bytes, COUNT(*) AS n, COUNT(NULLIF(copy, '')) AS copied FROM (SELECT size, backup_id AS copy FROM files UNION ALL SELECT size, backup_id FROM documents UNION ALL SELECT cover_size, cover_copy FROM issues WHERE cover_key <> '')"), all<Section & { position: number; open: number; editor_id: number | null }>(c.env.DB, 'SELECT * FROM sections ORDER BY position'), all<{ id: number; recipient: string; template: string; subject: string; attempts: number; last_error: string; created_at: string }>(c.env.DB, "SELECT id, recipient, template, subject, attempts, last_error, created_at FROM outbox WHERE sent_at IS NULL AND digest = '' ORDER BY attempts >= ? DESC, id DESC LIMIT 20", MAX_ATTEMPTS), all<User>(c.env.DB, 'SELECT * FROM users WHERE is_editor = 1 AND disabled = 0 ORDER BY family_name, given_name')])
   return c.html(<Office c={c} title="Settings"><div class="page-head"><h1>Settings</h1></div>
     <section class="panel"><h2>Email</h2>{box?.last_error && <p class="warning">Sending has stopped: {box.last_error}</p>}{!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET
       ? <p class="muted">To send email from Google Workspace, first add the secrets GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare. In Google, the redirect address is <span class="mono" style="overflow-wrap:anywhere">{mailReturn(c)}</span></p>
@@ -700,8 +704,10 @@ editor.get('/editor/settings', async (c) => {
     <form method="post" class="panel fields">{SETTINGS.map((x) => <Field label={x.label} name={x.key} value={s[x.key]} rows={x.rows} max={2000} hint={x.hint} optional={!x.required} />)}
       <Field label="Kind of peer review" name="review_type" value={s.review_type || 'double'} options={Object.entries(REVIEW_TYPES)} hint="For new submissions. An editor can choose another kind for one paper before inviting reviewers. If you change it, also change the peer review policy under Content and the homepage labels." />
       <Check name="accepting" checked={s.accepting === '1'} label="Accept new submissions" /><Check name="launched" checked={s.launched === '1'} label="The journal is launched: let search engines list this site" /><div><button class="button">Save settings</button></div></form>
-    <section class="panel"><h2>Sections</h2><p>New submissions go to the editor of their section. A section without one sends them to every editor, and so does a submission that its section's editor wrote.</p><div class="stack">{[...sections, { id: 0, title: '', description: '', position: sections.length + 1, open: 1, editor_id: null }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Field label="Editor" name="editor" id={`ed-${x.id}`} value={x.editor_id ?? ''} optional options={[['', 'Every editor'], ...editors.map((e) => [e.id, `${e.given_name} ${e.family_name}`] as const)]} /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
-    <section class="panel"><h2>Waiting email</h2>{queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Subject</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{m.subject}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}</td><td>{m.last_error}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
+    <section class="panel"><h2>Sections</h2><p>New submissions go to the editor of their section. A section without one sends them to every editor, and so does a submission that its section's editor wrote. The sections the journal started with are translated already, so their Urdu fields can stay empty.</p><div class="stack">{[...sections, { id: 0, title: '', description: '', title_ur: '', description_ur: '', position: sections.length + 1, open: 1, editor_id: null }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Field label="Title in Urdu" name="title_ur" id={`sec-ur-${x.id}`} value={x.title_ur} max={100} optional /><Field label="Description in Urdu" name="description_ur" id={`desc-ur-${x.id}`} value={x.description_ur} max={300} optional /><Field label="Editor" name="editor" id={`ed-${x.id}`} value={x.editor_id ?? ''} optional options={[['', 'Every editor'], ...editors.map((e) => [e.id, `${e.given_name} ${e.family_name}`] as const)]} /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
+    <section class="panel" id="waiting"><h2>Waiting email</h2>{queue.some(stopped) && <div class="warning row"><p>The site tried some messages {MAX_ATTEMPTS} times and has stopped. Put right what the last error says, then send them again. If a message holds a link to sign in or confirm an address, the link may have expired.</p><form method="post" action="/editor/settings/mail/again"><button class="button small">Send all of them again</button></form></div>}
+      {queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Message</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{m.subject}{stopped(m) && <><br /><small class="muted">{isMessage(m.template) && ['Accounts', 'Authors', 'Readers'].includes(MESSAGES[m.template].group) ? `To ${m.recipient}` : 'To an editor, reviewer or copyeditor'}</small></>}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}{stopped(m) && <> <span class="status bad">Stopped</span></>}</td>
+        <td>{m.last_error}{stopped(m) && <div class="card-actions"><form method="post" action="/editor/settings/mail/again"><input type="hidden" name="message" value={m.id} /><button class="button small">Send again<span class="sr">: {m.subject}</span></button></form><form method="post" action="/editor/settings/mail/drop" data-confirm="Delete this message? The person will not get it."><input type="hidden" name="message" value={m.id} /><button class="button danger small">Delete<span class="sr">: {m.subject}</span></button></form></div>}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
 })
 editor.post('/editor/settings', async (c) => {
   const f = await readForm(c)
@@ -760,6 +766,21 @@ editor.post('/editor/settings/mail/test', async (c) => {
   await mail(c.env.DB, me(c), 'test', {}, origin(c)).run()
   return c.redirect('/editor/settings?ok=testmail', 303)
 })
+/** Only messages that the site has given up on. The others are still being tried. */
+const GIVEN_UP = `sent_at IS NULL AND digest = '' AND attempts >= ${MAX_ATTEMPTS}`
+editor.post('/editor/settings/mail/again', async (c) => {
+  const f = await readForm(c)
+  const one = f.message === undefined ? null : Number(f.message) || 0
+  const n = await run(c.env.DB, `UPDATE outbox SET attempts = 0, next_at = ?1, last_error = '' WHERE ${GIVEN_UP} AND (?2 IS NULL OR id = ?2)`, now(), one)
+  if (!n) throw new UserError('This message is no longer waiting. Please reload the page.', 409)
+  c.set('audit', `${n} ${n === 1 ? 'email' : 'emails'} sent again`)
+  return c.redirect('/editor/settings?ok=mailagain', 303)
+})
+editor.post('/editor/settings/mail/drop', async (c) => {
+  if (!(await run(c.env.DB, `DELETE FROM outbox WHERE ${GIVEN_UP} AND id = ?`, Number((await readForm(c)).message) || 0))) throw new UserError('This message is no longer waiting. Please reload the page.', 409)
+  c.set('audit', 'An email that could not be sent was deleted')
+  return c.redirect('/editor/settings?ok=saved', 303)
+})
 editor.post('/editor/settings/mail/disconnect', async (c) => {
   await disconnect(c.env)
   return c.redirect('/editor/settings?ok=saved', 303)
@@ -769,8 +790,8 @@ editor.post('/editor/settings/sections/:id', async (c) => {
   const chosen = text(f, 'editor', 'Editor', { optional: true })
   const editorOf = chosen ? await one<{ id: number }>(c.env.DB, 'SELECT id FROM users WHERE id = ? AND is_editor = 1 AND disabled = 0', Number(chosen) || 0) : null
   if (chosen && !editorOf) throw new UserError('Please choose an editor from the list.')
-  const v = [text(f, 'title', 'Title', { max: 100 }), integer(text(f, 'position', 'Order'), 'Order', 0, 999), f.open === '1' ? 1 : 0, text(f, 'description', 'Description', { optional: true }), editorOf?.id ?? null] as const
-  if (c.req.param('id') === 'new') await run(c.env.DB, 'INSERT INTO sections (title, position, open, description, editor_id) VALUES (?, ?, ?, ?, ?)', ...v)
-  else await run(c.env.DB, 'UPDATE sections SET title = ?, position = ?, open = ?, description = ?, editor_id = ? WHERE id = ?', ...v, id(c))
+  const v = [text(f, 'title', 'Title', { max: 100 }), integer(text(f, 'position', 'Order'), 'Order', 0, 999), f.open === '1' ? 1 : 0, text(f, 'description', 'Description', { optional: true }), editorOf?.id ?? null, text(f, 'title_ur', 'Title in Urdu', { max: 100, optional: true }), text(f, 'description_ur', 'Description in Urdu', { optional: true })] as const
+  if (c.req.param('id') === 'new') await run(c.env.DB, 'INSERT INTO sections (title, position, open, description, editor_id, title_ur, description_ur) VALUES (?, ?, ?, ?, ?, ?, ?)', ...v)
+  else await run(c.env.DB, 'UPDATE sections SET title = ?, position = ?, open = ?, description = ?, editor_id = ?, title_ur = ?, description_ur = ? WHERE id = ?', ...v, id(c))
   return c.redirect('/editor/settings?ok=saved', 303)
 })

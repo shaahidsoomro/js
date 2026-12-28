@@ -7,7 +7,7 @@ import { handled } from '../lib/access'
 import { editorOnly } from '../lib/auth'
 import { firstPage, lastPage } from '../lib/cite'
 import { all, articles, now, one, run } from '../lib/db'
-import { list, xml } from '../lib/text'
+import { day, list, xml } from '../lib/text'
 
 const MAX_ATTEMPTS = 8
 const DEFAULT_SUFFIX = '{acronym}.v{volume}i{number}.{id}'
@@ -25,7 +25,7 @@ export function doiFor(s: Settings, i: { id: number; volume: number; number: num
 export const assign = (db: D1Database, s: Settings, items: { id: number; volume: number; number: number; year: number }[]) => (s.crossref_prefix ? items.flatMap((i) => [db.prepare("UPDATE submissions SET doi = ? WHERE id = ? AND doi = ''").bind(doiFor(s, i), i.id), queue(db, i.id, s.crossref_prefix!)]) : [])
 
 const el = (name: string, value: string | number | undefined | null) => (value ? `<${name}>${xml(String(value))}</${name}>` : '')
-const published = (iso: string) => `<publication_date media_type="online"><month>${iso.slice(5, 7)}</month><day>${iso.slice(8, 10)}</day><year>${iso.slice(0, 4)}</year></publication_date>`
+const published = (iso: string) => { const [y, m, d] = day(iso).split('-'); return `<publication_date media_type="online"><month>${m}</month><day>${d}</day><year>${y}</year></publication_date>` }
 
 /** One article as a Crossref 5.4.0 deposit, https://www.crossref.org/documentation/schema-library/ */
 export function depositXml(a: Article, s: Settings, stamp: number) {

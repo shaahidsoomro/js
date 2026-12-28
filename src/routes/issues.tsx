@@ -28,9 +28,9 @@ issues.use('/editor/submissions/:id/preview/pdf', editorOnly)
 
 const readIssue = async (c: C) => {
   const f = await readForm(c)
-  return [integer(text(f, 'volume', 'Volume'), 'Volume', 1, 9999), integer(text(f, 'number', 'Number'), 'Number', 1, 9999), integer(text(f, 'year', 'Year'), 'Year', 1900, 2200), text(f, 'title', 'Title', { optional: true }), text(f, 'description', 'Description', { max: 5000, optional: true })] as const
+  return [integer(text(f, 'volume', 'Volume'), 'Volume', 1, 9999), integer(text(f, 'number', 'Number'), 'Number', 1, 9999), integer(text(f, 'year', 'Year'), 'Year', 1900, 2200), text(f, 'title', 'Title', { optional: true }), text(f, 'description', 'Description', { max: 5000, optional: true }), text(f, 'title_ur', 'Title in Urdu', { optional: true }), text(f, 'description_ur', 'Description in Urdu', { max: 5000, optional: true })] as const
 }
-const IssueFields: FC<{ i?: Partial<Issue> }> = ({ i }) => <><div class="pair"><Field label="Volume" name="volume" type="number" value={i?.volume} min={1} /><Field label="Number" name="number" type="number" value={i?.number} min={1} /><Field label="Year" name="year" type="number" value={i?.year ?? new Date().getUTCFullYear()} min={1900} /></div><Field label="Title" name="title" value={i?.title} optional hint="For special issues." /><Field label="Description" name="description" value={i?.description} rows={3} max={5000} optional /></>
+const IssueFields: FC<{ i?: Partial<Issue> }> = ({ i }) => <><div class="pair"><Field label="Volume" name="volume" type="number" value={i?.volume} min={1} /><Field label="Number" name="number" type="number" value={i?.number} min={1} /><Field label="Year" name="year" type="number" value={i?.year ?? new Date().getUTCFullYear()} min={1900} /></div><Field label="Title" name="title" value={i?.title} optional hint="For special issues." /><Field label="Description" name="description" value={i?.description} rows={3} max={5000} optional /><details open={!!(i?.title_ur || i?.description_ur)}><summary>In Urdu</summary><div class="fields space"><Field label="Title in Urdu" name="title_ur" value={i?.title_ur} optional /><Field label="Description in Urdu" name="description_ur" value={i?.description_ur} rows={3} max={5000} optional hint="Readers of the Urdu site see the English text where these are empty." /></div></details></>
 /** The cover as it is, and the form for another one. */
 const Cover: FC<{ i: Issue; guide?: boolean }> = ({ i, guide }) => <section class="panel"><h2>Cover</h2><div class="cover-form">{i.cover_key ? <img class="cover-image" src={coverLink(i)} alt={i.cover_alt || 'The cover, without a description yet'} /> : <p class="muted">No picture yet, so readers see the cover in the journal's own design.</p>}
   <div><form method="post" action={`/editor/issues/${i.id}/cover`} enctype="multipart/form-data" class="fields">{guide && <input type="hidden" name="guide" value="1" />}<Field label={i.cover_key ? 'Another picture' : 'Picture'} name="file" type="file" accept={COVER_ACCEPT} optional={!!i.cover_key} hint="Upright, about 1200 by 1650 pixels. Use only a picture that the journal may publish." />
@@ -125,7 +125,7 @@ issues.post('/editor/issues/:id/publish/details', async (c) => {
   const i = await open(c)
   const v = await readIssue(c)
   await uniqueIssue(c, v, i.id)
-  await run(c.env.DB, 'UPDATE issues SET volume = ?, number = ?, year = ?, title = ?, description = ? WHERE id = ?', ...v, i.id)
+  await run(c.env.DB, 'UPDATE issues SET volume = ?, number = ?, year = ?, title = ?, description = ?, title_ur = ?, description_ur = ? WHERE id = ?', ...v, i.id)
   return go(c, i, 2)
 })
 issues.post('/editor/issues/:id/publish/articles', async (c) => {
@@ -187,7 +187,7 @@ issues.get('/editor/issues', async (c) => {
 issues.post('/editor/issues', async (c) => {
   const v = await readIssue(c)
   await uniqueIssue(c, v)
-  const row = await one<{ id: number }>(c.env.DB, 'INSERT INTO issues (volume, number, year, title, description) VALUES (?, ?, ?, ?, ?) RETURNING id', ...v)
+  const row = await one<{ id: number }>(c.env.DB, 'INSERT INTO issues (volume, number, year, title, description, title_ur, description_ur) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id', ...v)
   return c.redirect(`/editor/issues/${row!.id}?ok=saved`, 303)
 })
 /** Guest editors and the call for papers. Out of the way for an ordinary issue. */
@@ -212,9 +212,9 @@ issues.post('/editor/issues/:id', async (c) => {
   const v = await readIssue(c)
   await uniqueIssue(c, v, i.id)
   const undo = newUndo()
-  const [volume, number, year, title, description] = v
-  await c.env.DB.batch([c.env.DB.prepare('UPDATE issues SET volume = ?, number = ?, year = ?, title = ?, description = ? WHERE id = ?').bind(...v, i.id),
-    undoable(c, undo, `Details of ${issueName(i)}`, [{ do: 'set', table: 'issues', where: { id: i.id, volume, number, year, title, description }, values: { volume: i.volume, number: i.number, year: i.year, title: i.title, description: i.description } }])])
+  const [volume, number, year, title, description, title_ur, description_ur] = v
+  await c.env.DB.batch([c.env.DB.prepare('UPDATE issues SET volume = ?, number = ?, year = ?, title = ?, description = ?, title_ur = ?, description_ur = ? WHERE id = ?').bind(...v, i.id),
+    undoable(c, undo, `Details of ${issueName(i)}`, [{ do: 'set', table: 'issues', where: { id: i.id, volume, number, year, title, description, title_ur, description_ur }, values: { volume: i.volume, number: i.number, year: i.year, title: i.title, description: i.description, title_ur: i.title_ur!, description_ur: i.description_ur! } }])])
   return c.redirect(`/editor/issues/${i.id}?ok=saved&undo=${undo}`, 303)
 })
 issues.post('/editor/issues/:id/delete', async (c) => {

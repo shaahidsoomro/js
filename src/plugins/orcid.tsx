@@ -1,3 +1,4 @@
+import { day } from '../lib/text'
 import { Hono } from 'hono'
 import type { Plugin } from './types'
 import { type App, type C, type Env, type Review, type Settings, UserError } from '../types'
@@ -22,7 +23,7 @@ const ready = (env: Env, s: Settings) => problems(env, { ...s, orcid_sandbox: ''
 export const credit = (s: Settings, r: Pick<Review, 'id' | 'completed_at'>) => ({
   'reviewer-role': 'reviewer', 'review-type': 'review',
   'review-identifiers': { 'external-id': [{ 'external-id-type': 'source-work-id', 'external-id-value': `${s.acronym || 'journal'}-review-${r.id}`, 'external-id-relationship': 'self' }] },
-  'review-completion-date': { year: { value: r.completed_at!.slice(0, 4) } },
+  'review-completion-date': { year: { value: day(r.completed_at!).slice(0, 4) } },
   'review-group-id': `issn:${s.issn_online || s.issn_print}`,
   'convening-organization': { name: s.publisher, address: { city: s.orcid_city, country: 'PK' }, 'disambiguated-organization': { 'disambiguated-organization-identifier': `https://ror.org/${s.orcid_ror}`, 'disambiguation-source': 'ROR' } },
 })

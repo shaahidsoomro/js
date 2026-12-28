@@ -1,3 +1,4 @@
+import { day } from './text'
 import type { Article, Settings } from '../types'
 import { all, articles, issueName, one } from './db'
 import type { IssnResult } from './issn'
@@ -50,7 +51,7 @@ export async function readiness(db: D1Database, s: Settings, year = new Date().g
   const reviewers = is('Two reviews for each article', f.total && !f.underreviewed, 'Every published article had at least two.', f.total ? `${f.underreviewed} of ${f.total} published articles had fewer than two reviews on this site.` : none)
   const contact = is('Contact details', s.contact_email && s.address && s.publisher, 'Publisher, address and email are on every page.', 'Complete the publisher, address and contact email in Settings.')
 
-  const lastYear = issues.filter((i) => i.issue.published_at!.startsWith(String(year - 1)))
+  const lastYear = issues.filter((i) => day(i.issue.published_at!).startsWith(String(year - 1)))
   const thin = lastYear.filter((i) => i.items.length < 5)
   const repeats = latest.flatMap(({ issue, items }) => {
     const count = new Map<string, number>()

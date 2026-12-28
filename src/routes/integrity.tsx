@@ -1,7 +1,7 @@
 // Research integrity: the checks of one manuscript, case files, the identity of reviewers, and the yearly report.
 import { Hono } from 'hono'
 import type { FC } from 'hono/jsx'
-import { type App, type C, type FileRow, type Submission, type User, UserError } from '../types'
+import { type App, type C, type FileRow, type Similarity, type Submission, type User, UserError } from '../types'
 import { handled } from '../lib/access'
 import { adminOnly, editorOnly, me, publisherOnly } from '../lib/auth'
 import { KINDS, isKind, isLetter, type LetterKey, LETTERS, OUTCOMES, outcomeName, SOURCES } from '../lib/cope'
@@ -19,9 +19,13 @@ import { Check, Field, Page, StatusTag, When } from '../views/ui'
 import { t } from '../lib/i18n'
 
 export const integrity = new Hono<App>()
-for (const p of ['/editor/submissions/:id/integrity', '/editor/cases', '/editor/cases/*', '/editor/reviewers/:id', '/editor/reviewers/:id/identity', '/editor/integrity', '/editor/integrity/*']) integrity.use(p, editorOnly)
+for (const p of ['/editor/submissions/:id/integrity', '/editor/submissions/:id/similarity', '/editor/cases', '/editor/cases/*', '/editor/reviewers/:id', '/editor/reviewers/:id/identity', '/editor/integrity', '/editor/integrity/*']) integrity.use(p, editorOnly)
 
 // ---------- One manuscript ----------
+/** The score of each round, the newest first. */
+const scoresOf = (db: D1Database, s: Submission) => all<Similarity>(db, 'SELECT round, percent, service, note, checked_at FROM similarity WHERE submission_id = ? ORDER BY round DESC', s.id)
+const limitOf = (c: C) => Number(c.get('settings').similarity_limit) || 0
+const Score: FC<{ x: Similarity; limit: number }> = ({ x, limit }) => <span class={`status ${limit && x.percent > limit ? 'bad' : 'good'}`}>{x.percent}% similar{limit && x.percent > limit ? `, above the limit of ${limit}%` : ''}</span>
 const latest = (db: D1Database, s: Submission) => one<FileRow>(db, "SELECT * FROM files WHERE submission_id = ? AND kind = 'manuscript' ORDER BY round DESC, id DESC LIMIT 1", s.id)
 /** For the page of a submission: whether it was checked, and its cases. */
 export const IntegrityCard: FC<{ c: C; s: Submission }> = async ({ c, s }) => {
@@ -29,7 +33,8 @@ export const IntegrityCard: FC<{ c: C; s: Submission }> = async ({ c, s }) => {
   const x = (await one<{ checked: string | null; fresh: number; open: number }>(c.env.DB, `SELECT (SELECT checked_at FROM scans WHERE submission_id = ?1) AS checked,
     EXISTS (SELECT 1 FROM files f WHERE f.submission_id = ?1 AND f.kind = 'manuscript' AND f.id > COALESCE((SELECT file_id FROM scans WHERE submission_id = ?1), 0)) AS fresh,
     (SELECT COUNT(*) FROM cases k WHERE k.submission_id = ?1 AND k.status = 'open' AND ${SEES}) AS open`, s.id, u.id, u.is_admin))!
-  return <section class="panel"><h2>Integrity</h2><p>{x.checked ? <>The manuscript was checked on <When at={x.checked} />.{x.fresh ? ' A newer file has come since.' : ''}</> : 'The manuscript has not been checked for copied text, altered pictures and other warning signs yet.'}{x.open > 0 && <> <strong>{x.open === 1 ? 'One case is' : `${x.open} cases are`} open.</strong></>}</p><p><a class="button quiet" href={`/editor/submissions/${s.id}/integrity`}>Open the integrity checks</a></p></section>
+  const [score] = await scoresOf(c.env.DB, s)
+  return <section class="panel"><h2>Integrity</h2><p>{score && <Score x={score} limit={limitOf(c)} />} {!score ? 'No similarity score has been recorded yet.' : <>{score.service}, round {score.round}, <When at={score.checked_at} />.{score.round < s.round && ' The revised manuscript has no score yet.'}</>}</p><p>{x.checked ? <>The manuscript was checked on <When at={x.checked} />.{x.fresh ? ' A newer file has come since.' : ''}</> : 'The manuscript has not been checked for copied text, altered pictures and other warning signs yet.'}{x.open > 0 && <> <strong>{x.open === 1 ? 'One case is' : `${x.open} cases are`} open.</strong></>}</p><p><a class="button quiet" href={`/editor/submissions/${s.id}/integrity`}>Open the integrity checks</a></p></section>
 }
 
 const LEVEL = { look: ['bad', 'Look closely'], weak: ['act', 'Weak hint'], good: ['good', 'Nothing found'] } as const
@@ -46,8 +51,8 @@ const People: FC<{ people: Checked[]; authors?: Parameters<typeof oddities>[1] }
 integrity.get('/editor/submissions/:id/integrity', async (c) => {
   const s = await handled(c)
   const db = c.env.DB
-  const [file, saved, people, looked, same, reviewers, cases] = await Promise.all([
-    latest(db, s), one<{ file_id: number; result: string; checked_at: string }>(db, 'SELECT * FROM scans WHERE submission_id = ?', s.id), authorsOf(db, [s.id]),
+  const [scores, file, saved, people, looked, same, reviewers, cases] = await Promise.all([
+    scoresOf(db, s), latest(db, s), one<{ file_id: number; result: string; checked_at: string }>(db, 'SELECT * FROM scans WHERE submission_id = ?', s.id), authorsOf(db, [s.id]),
     one<{ result: string }>(db, 'SELECT result FROM lookups WHERE submission_id = ?', s.id), shared(db, s.id), identities(db, me(c), 'u.id IN (SELECT reviewer_id FROM reviews WHERE submission_id = ?3)', s.id), casesOf(c, 'k.submission_id = ?4', s.id),
   ])
   const authors = people.get(s.id) ?? []
@@ -57,19 +62,36 @@ integrity.get('/editor/submissions/:id/integrity', async (c) => {
   const cited = stacking(s, authors, reviewers, c.get('settings').name ?? '', looked && (JSON.parse(looked.result) as Lookup))
   const near = same.filter((x) => x.share)
   const wait = <p class="muted">Check the manuscript first.</p>
+  const [last, limit] = [scores.find((x) => x.round === s.round), limitOf(c)]
   return c.html(<Office c={c} title="Integrity checks"><nav aria-label="Breadcrumb"><a href={`/editor/submissions/${s.id}`}>Back to the submission</a></nav><div class="page-head"><div><h1>Integrity checks</h1><p class="muted" dir="auto">{s.title}</p></div><button type="button" class="button quiet no-print" data-print>Print</button></div>
     <p class="warning">These are hints, not proof. Never decline a paper or accuse anyone because of them alone. Look yourself, and ask the authors. Authors and reviewers do not see this page.</p>
     <section class="panel"><h2>The manuscript</h2>{!file ? <p>There is no manuscript file.</p> : <>
       <p>{saved ? <>Checked on <When at={saved.checked_at} />: {scan!.words.toLocaleString('en-GB')} words and {scan!.images} {scan!.images === 1 ? 'picture' : 'pictures'}.</> : 'Not checked yet.'}{old && <strong> A newer file has come since. Check it again.</strong>}</p>
       {/\.docx?$|\.pdf$/i.test(file.name) && !/\.doc$/i.test(file.name) ? <div data-scan={`/editor/submissions/${s.id}/integrity`} data-file={file.id} data-name={file.name} class="no-print"><button type="button" class={saved && !old ? 'button quiet' : 'button'} data-scan-start hidden>{saved ? 'Check again' : 'Check the manuscript'}</button><p role="status" class="muted">This needs JavaScript.</p></div> : <p>Old DOC files cannot be read here. Ask for DOCX or PDF.</p>}
       <p class="muted">Your browser reads the file. The manuscript is not sent to any other service.</p></>}</section>
-    <section class="panel"><h2>Same text in other submissions</h2>{scan ? near.length ? <ul class="entries bare">{near.map((x) => <li><a href={`/editor/submissions/${x.id}`} dir="auto">{x.title}</a> <StatusTag status={x.status} /><p>About {x.share}% of the shorter text is the same as in submission {x.id}.{['submitted', 'in_review', 'revisions', 'accepted', 'scheduled'].includes(x.status) && ' It is still open here at the same time.'}{x.strangers ? ' No author wrote both.' : ''}</p></li>)}</ul> : <p>No long passages were found in other manuscripts.</p> : wait}<p class="muted">Compares the full text, without the references, with every manuscript of this journal that was checked here before. Titles, abstracts and identical files are compared for all submissions, on the <a href={`/editor/submissions/${s.id}#checks`}>page of the submission</a>. What was sent to other journals or published elsewhere needs a similarity service, which this is not.</p></section>
+    <section class="panel" id="similarity"><h2>Similarity score</h2><p>Check the manuscript with the journal's similarity service, such as Turnitin or iThenticate, and write the result here. This site does not send it there.</p>
+      {scores.length > 0 && <ul class="entries bare">{scores.map((x) => <li><strong>Round {x.round}</strong> <Score x={x} limit={limit} /><p class="muted">{x.service}, <When at={x.checked_at} />{x.note && <>. <span dir="auto">{x.note}</span></>}</p></li>)}</ul>}
+      <form method="post" action={`/editor/submissions/${s.id}/similarity`} class="fields space no-print"><input type="hidden" name="round" value={s.round} /><h3>{last ? `Change the score of round ${s.round}` : `Record the score of round ${s.round}`}</h3><div class="pair"><Field label="Similarity in percent" name="percent" type="number" min={0} value={last?.percent} hint={limit ? `The journal's limit is ${limit}%. References, quotations and standard phrases can raise the figure, so read the report too.` : 'Read the report too: references, quotations and standard phrases can raise the figure.'} /><Field label="Service" name="service" value={last?.service ?? scores[0]?.service} max={100} hint="For example Turnitin." /></div>
+        <Field label="Note" name="note" value={last?.note} max={1000} rows={2} optional hint="For example where the report is kept, or what explains a high figure." /><div><button class="button">Save the score</button></div></form></section>
+    <section class="panel"><h2>Same text in other submissions</h2>{scan ? near.length ? <ul class="entries bare">{near.map((x) => <li><a href={`/editor/submissions/${x.id}`} dir="auto">{x.title}</a> <StatusTag status={x.status} /><p>About {x.share}% of the shorter text is the same as in submission {x.id}.{['submitted', 'in_review', 'revisions', 'accepted', 'scheduled'].includes(x.status) && ' It is still open here at the same time.'}{x.strangers ? ' No author wrote both.' : ''}</p></li>)}</ul> : <p>No long passages were found in other manuscripts.</p> : wait}<p class="muted">Compares the full text, without the references, with every manuscript of this journal that was checked here before. Titles, abstracts and identical files are compared for all submissions, on the <a href={`/editor/submissions/${s.id}#checks`}>page of the submission</a>. What was sent to other journals or published elsewhere needs a <a href="#similarity">similarity service</a>, which this is not.</p></section>
     <section class="panel"><h2>Signs of AI-written text</h2><p class="warning">Indicative only. No program can tell reliably who wrote a text, and people who write in a second language are often suspected wrongly.</p>{scan ? <Findings items={machineText(scan, s.ai_use)} none={scan.english ? 'None of the signs was found. That does not show that no AI tool was used.' : 'No chatbot phrases were found. The other signs work for English only.'} /> : wait}</section>
     <section class="panel"><h2>Pictures</h2>{scan ? <Pictures scan={scan} same={same} /> : wait}</section>
     <section class="panel"><h2>Signs of a paper mill</h2><p class="muted">Paper mills write papers and sell the names on them. One sign means little; several together deserve a closer look.</p><Findings items={mill} none="None of the signs was found." />{!scan && <p class="muted">Two of the signs need the manuscript to be checked first.</p>}</section>
     <section class="panel"><h2>Citation patterns</h2><Findings items={cited} none={s.refs.trim() ? 'No person or journal is cited unusually often.' : 'The reference list on the form is empty.'} />{!looked && <p class="muted">The share of each journal is known once the references were looked up.</p>}<p><a href={`/editor/submissions/${s.id}#checks`}>Retracted works and broken DOIs</a></p></section>
     <section class="panel"><h2>Reviewers of this paper</h2>{reviewers.length ? <People people={reviewers} authors={authors} /> : <p>Nobody was invited yet.</p>}<p class="muted">Possible conflicts of interest are shown where you invite a reviewer.</p></section>
     <section class="panel"><h2>Cases</h2>{cases.length > 0 && <CaseList cases={cases} />}<p><a class="button quiet no-print" href={`/editor/cases/new?submission=${s.id}`}>Open a case about this paper</a></p></section></Office>)
+})
+integrity.post('/editor/submissions/:id/similarity', async (c) => {
+  const s = await handled(c)
+  const f = await readForm(c)
+  if (f.round !== String(s.round)) throw new UserError('This submission has changed since you opened it. Please reload the page.', 409)
+  const percent = integer(text(f, 'percent', 'Similarity in percent'), 'Similarity in percent', 0, 100)
+  await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO similarity (submission_id, round, percent, service, note, checked_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET percent = excluded.percent, service = excluded.service, note = excluded.note, checked_at = excluded.checked_at')
+      .bind(s.id, s.round, percent, text(f, 'service', 'Service', { max: 100 }), text(f, 'note', 'Note', { max: 1000, optional: true }), now()),
+    logEvent(c.env.DB, s.id, me(c).id, `Similarity score of round ${s.round}: ${percent}%`),
+  ])
+  return c.redirect(`/editor/submissions/${s.id}/integrity?ok=similarity`, 303)
 })
 integrity.post('/editor/submissions/:id/integrity', async (c) => {
   const s = await handled(c)

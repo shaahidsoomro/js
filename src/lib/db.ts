@@ -20,8 +20,8 @@ export const publishedIssues = (db: D1Database) =>
 
 /** Published articles matching a trusted SQL condition on s (submissions) or i (issues). `preview` adds those that wait in an issue, for editors only. */
 export async function articles(db: D1Database, where = '1', params: Value[] = [], tail = 'ORDER BY i.volume DESC, i.number DESC, sec.position, s.id', preview = false): Promise<Article[]> {
-  const rows = await all<Submission & { section: string; notice: NoticeKind | null; galley: number; views: number; downloads: number; i_volume: number; i_number: number; i_year: number; i_title: string; i_published: string }>(db, `
-    SELECT s.*, sec.title AS section, i.volume AS i_volume, i.number AS i_number, i.year AS i_year, i.title AS i_title, i.published_at AS i_published,
+  const rows = await all<Submission & { section: string; section_ur: string; notice: NoticeKind | null; galley: number; views: number; downloads: number; i_volume: number; i_number: number; i_year: number; i_title: string; i_published: string }>(db, `
+    SELECT s.*, sec.title AS section, sec.title_ur AS section_ur, i.volume AS i_volume, i.number AS i_number, i.year AS i_year, i.title AS i_title, i.published_at AS i_published,
       EXISTS (SELECT 1 FROM files f WHERE f.submission_id = s.id AND f.kind = 'galley') AS galley,
       (SELECT COALESCE(SUM(views), 0) FROM usage_daily u WHERE u.submission_id = s.id) AS views,
       (SELECT COALESCE(SUM(downloads), 0) FROM usage_daily u WHERE u.submission_id = s.id) AS downloads,

@@ -7,6 +7,7 @@ import { all, commit, logEvent, move, moveStage, now } from '../lib/db'
 import { handled, HANDLER } from '../lib/access'
 import { readForm, text } from '../lib/form'
 import { newUndo, type Step, undoable } from '../lib/undo'
+import { tellStage } from './production'
 import { Office } from '../views/office'
 
 export const stages = new Hono<App>()
@@ -104,6 +105,6 @@ stages.post('/editor/stages/:id', async (c) => {
   const undo = newUndo()
   const taken = s.status === 'scheduled'
   const step: Step = { do: 'set', table: 'submissions', where: { id: s.id, status: 'accepted', stage: p.stage, ...(taken && { issue_id: null }) }, values: { status: s.status, stage: s.stage, ...(taken && { issue_id: s.issue_id }) } }
-  await commit(db, [...(taken ? [move(db, s.id, ['scheduled'], 'accepted'), db.prepare('UPDATE submissions SET issue_id = NULL WHERE id = ?').bind(s.id)] : []), moveStage(db, s.id, [s.stage], p.stage), undoable(c, undo, `Move on the board: ${to}`, [step], s.id), logEvent(db, s.id, me(c).id, `${taken ? 'Taken out of the issue. ' : ''}Production: ${to}`)])
+  await commit(db, [...(taken ? [move(db, s.id, ['scheduled'], 'accepted'), db.prepare('UPDATE submissions SET issue_id = NULL WHERE id = ?').bind(s.id)] : []), moveStage(db, s.id, [s.stage], p.stage), undoable(c, undo, `Move on the board: ${to}`, [step], s.id), logEvent(db, s.id, me(c).id, `${taken ? 'Taken out of the issue. ' : ''}Production: ${to}`), ...await tellStage(c, s, p.stage, undo)])
   return c.redirect(`/editor/stages?ok=moved&undo=${undo}${f.mine === '1' ? '&mine=1' : ''}`, 303)
 })

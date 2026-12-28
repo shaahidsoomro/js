@@ -31,7 +31,7 @@ twostep.post('/login/code', async (c) => {
   if (!user) throw new UserError('Please sign in again with your email and password.', 403)
   // Counted for each account too, so that many computers together cannot guess
   if (!(await c.env.AUTH_LIMIT.limit({ key: `code:${user.id}` })).success) throw new UserError('Too many attempts. Please wait a minute and try again.', 429)
-  if (!(await checkCode(c.env.DB, user, code))) throw new UserError('This code is not correct or was already used.')
+  if (!(await checkCode(c, user, code))) throw new UserError('This code is not correct or was already used.')
   await signIn(c, user.id)
   return c.redirect(safeNext(text(f, 'next', 'Next page', { optional: true })), 303)
 })
@@ -71,13 +71,13 @@ twostep.post('/profile/two-step', async (c) => {
   const u = me(c)
   const step = u.totp_secret ? stepOf(u.totp_secret, clean(text(await readForm(c), 'code', 'Code', { max: 20 }))) : 0
   if (!step) throw new UserError('This code is not correct. Check that the time on your phone is right, and enter the newest code.')
-  if (!(await run(c.env.DB, 'UPDATE users SET totp_on = 1, totp_step = ? WHERE id = ? AND totp_on = 0 AND totp_secret = ?', step, u.id, u.totp_secret))) throw new UserError('Two-step sign-in is already on.', 409)
+  if (!(await run(c.env.DB, "UPDATE users SET totp_on = 1, totp_step = ?, code_fails = 0, code_locked_until = '' WHERE id = ? AND totp_on = 0 AND totp_secret = ?", step, u.id, u.totp_secret))) throw new UserError('Two-step sign-in is already on.', 409)
   await endOtherSessions(c, u.id)
   return c.redirect('/profile/two-step?ok=twostep', 303)
 })
 const confirmed = async (c: C) => {
   if (!me(c).totp_on) throw new UserError('Two-step sign-in is off.', 409)
-  if (!(await checkCode(c.env.DB, me(c), clean(text(await readForm(c), 'code', 'Code', { max: 40 }))))) throw new UserError('This code is not correct or was already used.')
+  if (!(await checkCode(c, me(c), clean(text(await readForm(c), 'code', 'Code', { max: 40 }))))) throw new UserError('This code is not correct or was already used.')
 }
 twostep.post('/profile/two-step/codes', async (c) => {
   const u = me(c)
@@ -94,5 +94,5 @@ twostep.post('/profile/two-step/off', async (c) => {
   return c.redirect('/profile?ok=twostepoff', 303)
 })
 export const turnOff = (db: D1Database, user: number) => [
-  db.prepare("UPDATE users SET totp_on = 0, totp_secret = '', totp_step = 0 WHERE id = ?").bind(user), db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(user),
+  db.prepare("UPDATE users SET totp_on = 0, totp_secret = '', totp_step = 0, code_fails = 0, code_locked_until = '' WHERE id = ?").bind(user), db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(user),
 ]

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { App, Article, C } from '../types'
 import { all, articles, issueName, one } from '../lib/db'
-import { fill, list, xml } from '../lib/text'
+import { day, fill, list, xml } from '../lib/text'
 import { names, origin } from '../views/ui'
 
 export const feeds = new Hono<App>()
@@ -81,7 +81,7 @@ async function answer(c: C, args: Record<string, string>, resuming: boolean, bas
   const header = (a: Article) => `<header><identifier>${xml(prefix)}${a.id}</identifier><datestamp>${stamp(a.updated_at)}</datestamp></header>`
   const record = (a: Article) => {
     const url = `${origin(c)}/article/${a.id}`
-    const dc = [['title', a.title], ['title', a.title_alt], ...a.authors.map((x) => ['creator', `${x.family_name}, ${x.given_name}`]), ...list(a.keywords).map((k) => ['subject', k]), ['description', a.abstract], ['description', a.abstract_alt], ['publisher', s.publisher], ['date', a.published_at!.slice(0, 10)],
+    const dc = [['title', a.title], ['title', a.title_alt], ...a.authors.map((x) => ['creator', `${x.family_name}, ${x.given_name}`]), ...list(a.keywords).map((k) => ['subject', k]), ['description', a.abstract], ['description', a.abstract_alt], ['publisher', s.publisher], ['date', day(a.published_at!)],
       ['type', 'info:eu-repo/semantics/article'], ['format', a.galley ? 'application/pdf' : ''], ['identifier', url], ['identifier', a.doi && `https://doi.org/${a.doi}`], ['source', `${s.name}; ${issueName(a.issue)}${a.pages && `; ${a.pages}`}`], ['source', s.issn_online], ['source', s.issn_print], ['language', a.language], ['relation', a.galley ? `${url}/pdf` : ''], ['rights', s.licence_url || s.licence_name]]
     return `<record>${header(a)}<metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">${dc.map(([k, v]) => tag(`dc:${k}`, v ?? '')).join('')}</oai_dc:dc></metadata></record>`
   }

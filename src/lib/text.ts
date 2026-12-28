@@ -6,11 +6,12 @@ export const escape = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charC
 /** Drop control characters that XML 1.0 does not allow, then escape. */
 export const xml = (s: string) => escape(s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ''))
 
-export const date = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+/** The journal works in Pakistan, which is five hours ahead of UTC all year, and so do its dates. */
+export const date = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Karachi' })
 /** Mail is always in English, whatever language the page that sends it is in. */
-export const mailDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
-export const day = (iso: string) => iso.slice(0, 10)
-/** The journal works in Pakistan, which is five hours ahead of UTC all year. */
+export const mailDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Karachi' })
+/** The day in Pakistan at that moment. A bare date stays as it is. */
+export const day = (iso: string) => (iso.length > 10 ? inPakistan(new Date(iso)).date : iso)
 const HOURS = '+05:00'
 export const moment = (iso: string) => `${new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Karachi' }).replace(' at ', ', ')}, Pakistan time`
 /** A date and a time typed on the clock in Pakistan, or null when they are not real ones. */

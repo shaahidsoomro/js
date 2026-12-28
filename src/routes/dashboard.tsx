@@ -8,7 +8,7 @@ import { me, signedIn } from '../lib/auth'
 import { all, articles, issueName, now, one, publishedIssues } from '../lib/db'
 import { documentsFor, stageOf } from '../lib/documents'
 import { drafted, draftOf } from '../lib/drafts'
-import { lang, t } from '../lib/i18n'
+import { both, lang, t } from '../lib/i18n'
 import { active } from '../plugins'
 import { day, names, number } from '../lib/text'
 import { type Task, Tasks } from '../views/office'
@@ -19,15 +19,17 @@ import { RECOMMENDATIONS } from './workspace'
 export const dashboard = new Hono<App>()
 for (const path of ['/dashboard', '/dashboard/*']) dashboard.use(path, signedIn)
 
-type Mine = Submission & { views: number; downloads: number; fee: string | null }
+type Mine = Submission & { changed: string; views: number; downloads: number; fee: string | null }
 type Asked = Review & { title: string; invited_at: string; certificate: number | null }
 type Special = Issue & { open: number; ready: number; empty: number }
 const DAY = 86_400_000
 const ENDED = ['published', 'declined', 'withdrawn']
 
-const submissionsOf = (c: C) => all<Mine>(c.env.DB, `SELECT s.*, (SELECT status FROM payments p WHERE p.submission_id = s.id) AS fee,
+/** SQL: what the author may know. While a paper is with the reviewers, its own date of change would show when they were invited. */
+const CHANGED = `CASE WHEN s.status IN ('submitted', 'in_review') THEN MAX(s.submitted_at, COALESCE((SELECT MAX(created_at) FROM decisions d WHERE d.submission_id = s.id), ''), COALESCE((SELECT MAX(created_at) FROM files f WHERE f.submission_id = s.id AND f.kind = 'manuscript'), '')) ELSE s.updated_at END`
+const submissionsOf = (c: C) => all<Mine>(c.env.DB, `SELECT s.*, ${CHANGED} AS changed, (SELECT status FROM payments p WHERE p.submission_id = s.id) AS fee,
   (SELECT COALESCE(SUM(views), 0) FROM usage_daily u WHERE u.submission_id = s.id) AS views, (SELECT COALESCE(SUM(downloads), 0) FROM usage_daily u WHERE u.submission_id = s.id) AS downloads
-  FROM submissions s WHERE submitter_id = ? ORDER BY updated_at DESC`, me(c).id)
+  FROM submissions s WHERE submitter_id = ? ORDER BY changed DESC`, me(c).id)
 const reviewsOf = (c: C) => all<Asked>(c.env.DB, "SELECT r.*, s.title, (SELECT k.id FROM certificates k WHERE k.submission_id = r.submission_id AND k.reviewer_id = r.reviewer_id AND k.round = r.round) AS certificate FROM reviews r JOIN submissions s ON s.id = r.submission_id WHERE r.reviewer_id = ? AND r.status <> 'cancelled' ORDER BY r.status IN ('invited', 'accepted') DESC, CASE WHEN r.status IN ('invited', 'accepted') THEN r.due_at END, r.completed_at DESC, r.due_at DESC", me(c).id)
 const preparedOf = (c: C) => all<Submission>(c.env.DB, "SELECT * FROM submissions WHERE staff_id = ? AND status IN ('accepted', 'scheduled', 'published') ORDER BY updated_at", me(c).id)
 /** Special issues the person edits, with the papers that wait for a recommendation or for reviewers. Their own papers do not count. */
@@ -84,7 +86,7 @@ const nowWith = (s: Submission) => s.status === 'submitted' ? t('An editor reads
     : s.status === 'scheduled' ? t('It is ready and waits for its issue to be published.')
       : s.stage === 'ready' ? t('It is ready. The editor chooses its issue.') : t('The copyeditor is working on it. You will be asked to check the result.')
 const Paper: FC<{ c: C; s: Mine }> = ({ c, s }) => { const step = steps(c, s); return <li><div class="paper-head"><h3><a class="title-link" href={`/submissions/${s.id}`} dir="auto">{s.title}</a></h3><StatusTag status={s.status} /></div><Track s={s} />
-  <div class="paper-foot"><p class="muted">{step ? step.text : nowWith(s)} {t('Last change:')}{' '}<When at={s.updated_at} /></p>{step && <a class="button small" href={`/submissions/${s.id}`}>{step.action}<span class="sr">: {s.title}</span></a>}</div></li> }
+  <div class="paper-foot"><p class="muted">{step ? step.text : nowWith(s)} {t('Last change:')}{' '}<When at={s.changed} /></p>{step && <a class="button small" href={`/submissions/${s.id}`}>{step.action}<span class="sr">: {s.title}</span></a>}</div></li> }
 
 const DueTag: FC<{ r: Asked }> = ({ r }) => {
   const left = Math.ceil((Date.parse(r.due_at) - Date.now()) / DAY)
@@ -114,7 +116,7 @@ dashboard.get('/dashboard', async (c) => {
   for (const s of x.mine) { const step = steps(c, s); if (step) tasks.push({ title: step.action, text: s.title, action: t('Open it'), link: `/submissions/${s.id}` }) }
   for (const s of x.prepared.filter(toPrepare)) tasks.push({ title: s.stage === 'typesetting' ? t('A proof to prepare') : t('An article to copyedit'), text: s.title, action: t('Open it'), link: `/production/${s.id}` })
   for (const i of x.specials) {
-    const name = i.title || issueName(i)
+    const name = both(i.title, i.title_ur) || issueName(i)
     if (i.ready) tasks.push({ title: i.ready === 1 ? t('A paper waits for your recommendation') : t('{n} papers wait for your recommendation', { n: i.ready }), text: name, action: t('See the papers'), link: `/guest/${i.id}` })
     if (i.empty) tasks.push({ title: i.empty === 1 ? t('A paper needs reviewers') : t('{n} papers need reviewers', { n: i.empty }), text: name, action: t('See the papers'), link: `/guest/${i.id}` })
   }
@@ -191,7 +193,7 @@ dashboard.get('/dashboard/production', async (c) => {
 })
 
 // ---------- Guest editor ----------
-const Specials: FC<{ items: Special[] }> = ({ items }) => <ul class="entries bare">{items.map((i) => <li class="row between"><div><h3><a class="title-link" href={`/guest/${i.id}`} dir="auto">{i.title || issueName(i)}</a></h3><p class="muted">{issueName(i)}{i.published_at ? <> · {t('Published')}</> : i.call_until ? <> · {t('Call open until')}{' '}<When at={i.call_until} /></> : null}</p></div>
+const Specials: FC<{ items: Special[] }> = ({ items }) => <ul class="entries bare">{items.map((i) => <li class="row between"><div><h3><a class="title-link" href={`/guest/${i.id}`} dir="auto">{both(i.title, i.title_ur) || issueName(i)}</a></h3><p class="muted">{issueName(i)}{i.published_at ? <> · {t('Published')}</> : i.call_until ? <> · {t('Call open until')}{' '}<When at={i.call_until} /></> : null}</p></div>
   <span class="row">{i.open > 0 && <span class="status">{t('{n} under review', { n: i.open })}</span>}{i.ready > 0 && <span class="status act">{t('{n} for your recommendation', { n: i.ready })}</span>}{i.empty > 0 && <span class="status act">{t('{n} without reviewers', { n: i.empty })}</span>}</span></li>)}</ul>
 dashboard.get('/dashboard/special', async (c) => {
   const x = await load(c)
@@ -210,7 +212,7 @@ const Latest: FC<{ news: Newest; small?: boolean }> = ({ news: { issue, latest }
   ? <section class="block"><h2>{issueName(issue)}</h2><ul>{latest.map((a) => <li><a href={`/article/${a.id}`} dir="auto">{a.title}</a></li>)}<li><a href="/current">{t('Current issue')}</a></li></ul></section>
   : <section class="panel"><h2>{t('Current issue')}: {issueName(issue)}</h2><ul class="entries bare">{latest.map((a) => <li><h3><a class="title-link" href={`/article/${a.id}`} dir="auto">{a.title}</a></h3><p class="muted" dir="auto">{names(a.authors)}</p></li>)}</ul></section>
 const News: FC<{ news: Newest }> = ({ news: { calls, announcements } }) => <>
-  {calls.length > 0 && <section class="block"><h2>{t('Calls for papers')}</h2><ul>{calls.map((i) => <li><a href="/calls" dir="auto">{i.title}</a><br /><small class="muted">{t('Call open until')}{' '}<When at={i.call_until!} /></small></li>)}</ul></section>}
+  {calls.length > 0 && <section class="block"><h2>{t('Calls for papers')}</h2><ul>{calls.map((i) => <li><a href="/calls" dir="auto">{both(i.title, i.title_ur)}</a><br /><small class="muted">{t('Call open until')}{' '}<When at={i.call_until!} /></small></li>)}</ul></section>}
   {announcements.length > 0 && <section class="block"><h2>{t('Announcements')}</h2><ul>{announcements.map((n) => <li><a href={`/announcements/${n.id}`} dir="auto">{pageTitle(n)}</a><br /><small class="muted"><When at={n.published_at} /></small></li>)}</ul></section>}</>
 const Account: FC<{ u: User }> = ({ u }) => <section class="block"><h2>{t('Your account')}</h2><ul><li><a href="/profile">{t('Profile')}</a></li><li><a href="/profile/two-step">{t('Two-step sign-in')}</a>: {u.totp_on ? t('On') : t('Off')}</li><li><a href="/alerts">{t('New issues by email')}</a></li></ul></section>
 dashboard.get('/dashboard/reading', async (c) => {

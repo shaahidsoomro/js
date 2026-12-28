@@ -10,7 +10,7 @@ import { countryName, id, readForm, text } from '../lib/form'
 import { IMAGE_ACCEPT, readImage } from '../lib/logos'
 import { mail, nameOf } from '../lib/mail'
 import { inLetters } from '../lib/review'
-import { inPakistan } from '../lib/text'
+import { day, inPakistan } from '../lib/text'
 import { Office } from '../views/office'
 import { Check, Field, When } from '../views/ui'
 
@@ -94,7 +94,7 @@ async function filled(c: C, { s, r, issued }: Awaited<ReturnType<typeof finished
   const f = await readForm(c)
   if (f.show_title === '1' && OPEN.includes(s.status)) throw new UserError('The title can be printed only after the final decision on the paper.')
   return { id: issued?.id ?? 0, submission_id: s.id, reviewer_id: r.reviewer_id, round: r.round, name: text(f, 'name', 'Name', { max: 160 }), affiliation: text(f, 'affiliation', 'Affiliation', { max: 300, optional: true }).replace(/\s+/g, ' '),
-    review_type: s.review_type, title: f.show_title === '1' ? s.title : '', completed_on: r.completed_at!.slice(0, 10), issued_on: issued?.issued_on ?? today(), signers: issued?.signers ?? JSON.stringify(signersOf(c.get('settings'))) }
+    review_type: s.review_type, title: f.show_title === '1' ? s.title : '', completed_on: day(r.completed_at!), issued_on: issued?.issued_on ?? today(), signers: issued?.signers ?? JSON.stringify(signersOf(c.get('settings'))) }
 }
 certificates.get('/editor/submissions/:id/reviews/:review/certificate', async (c) => {
   const { s, r, reviewer, issued, base } = await finished(c)

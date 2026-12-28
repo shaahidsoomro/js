@@ -5,7 +5,7 @@ import { emailLogo } from './logos'
 import { holdUntil } from './undo'
 import { compose, isMessage, type MessageKey, MESSAGES, subjectOf, type Wording } from './messages'
 
-const MAX_ATTEMPTS = 6
+export const MAX_ATTEMPTS = 6
 
 type Person = { given_name: string; family_name: string }
 export const nameOf = (p: Person) => `${p.given_name} ${p.family_name}`.trim()

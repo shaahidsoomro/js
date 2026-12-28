@@ -20,13 +20,18 @@ export const lateReview = async (db: D1Database, review: number, submission: num
  * an invitation for a week, and up to three times after the deadline, at least five days apart.
  */
 export async function remindReviewers(db: D1Database, site: string) {
-  const claim = async (change: string, where: string, ...values: string[]) => {
-    const ids = await all<{ id: number }>(db, `UPDATE reviews SET reminded_at = ?${change} WHERE ${where} RETURNING id`, now(), ...values)
-    return ids.length ? all<Late>(db, `SELECT ${DETAILS} WHERE r.id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids.map((x) => x.id))) : []
-  }
-  // In this order, so that nobody gets two on one day
-  const late = await claim(', late_reminders = late_reminders + 1', "status = 'accepted' AND late_reminders < 3 AND due_at < ? AND (reminded_at IS NULL OR reminded_at < ?)", inDays(-3), inDays(-5.5))
-  const unanswered = await claim(', asked_again = 1', "status = 'invited' AND asked_again = 0 AND invited_at < ? AND due_at > ?", inDays(-7), now())
-  const due = await claim('', "status IN ('invited', 'accepted') AND (reminded_at IS NULL OR reminded_at < ?) AND due_at >= ? AND due_at < ?", inDays(-4), now(), inDays(3))
-  return Promise.all([...late.map((r) => reminder(db, site, r, 'review_late')), ...unanswered.map((r) => reminder(db, site, r, 'review_unanswered')), ...due.map((r) => reminder(db, site, r, 'review_due'))])
+  const find = async (where: string, ...values: string[]) => all<Late>(db, `SELECT ${DETAILS} WHERE ${where}`, ...values)
+  const [late, silent, soon] = await Promise.all([
+    find("r.status = 'accepted' AND r.late_reminders < 3 AND r.due_at < ? AND (r.reminded_at IS NULL OR r.reminded_at < ?)", inDays(-3), inDays(-5.5)),
+    find("r.status = 'invited' AND r.asked_again = 0 AND r.invited_at < ? AND r.due_at > ?", inDays(-7), now()),
+    find("r.status IN ('invited', 'accepted') AND (r.reminded_at IS NULL OR r.reminded_at < ?) AND r.due_at >= ? AND r.due_at < ?", inDays(-4), now(), inDays(3)),
+  ])
+  // Nobody gets two about one review on one day
+  const asked = new Set(silent.map((r) => r.id))
+  const groups = [[late, 'review_late', ', late_reminders = late_reminders + 1'], [silent, 'review_unanswered', ', asked_again = 1'], [soon.filter((r) => !asked.has(r.id)), 'review_due', '']] as const
+  // The note that someone was reminded is saved together with the message, so neither is ever without the other
+  return (await Promise.all(groups.map(async ([list, key, change]) => (list.length ? [
+    db.prepare(`UPDATE reviews SET reminded_at = ?${change} WHERE id IN (SELECT value FROM json_each(?))`).bind(now(), JSON.stringify(list.map((r) => r.id))),
+    ...await Promise.all(list.map((r) => reminder(db, site, r, key))),
+  ] : [])))).flat()
 }

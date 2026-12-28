@@ -64,11 +64,11 @@ identifiers.get('/editor/indexing/tables/:table', async (c) => {
   if (table === 'board.csv') {
     rows.push(['Name', 'Role', 'Affiliation'], ...(await all<{ name: string; role: string; affiliation: string }>(db, 'SELECT name, role, affiliation FROM board ORDER BY position, id')).map((b) => [b.name, b.role, b.affiliation]))
   } else if (table === 'issues.csv') {
-    rows.push(['Volume', 'Number', 'Year', 'Title', 'Published', 'Articles', 'Address'], ...(await all<Issue & { n: number }>(db, "SELECT i.*, (SELECT COUNT(*) FROM submissions s WHERE s.issue_id = i.id AND s.status = 'published') AS n FROM issues i WHERE i.published_at IS NOT NULL ORDER BY volume, number")).map((i) => [i.volume, i.number, i.year, i.title, i.published_at!.slice(0, 10), i.n, `${origin(c)}/issues/${i.id}`]))
+    rows.push(['Volume', 'Number', 'Year', 'Title', 'Published', 'Articles', 'Address'], ...(await all<Issue & { n: number }>(db, "SELECT i.*, (SELECT COUNT(*) FROM submissions s WHERE s.issue_id = i.id AND s.status = 'published') AS n FROM issues i WHERE i.published_at IS NOT NULL ORDER BY volume, number")).map((i) => [i.volume, i.number, i.year, i.title, day(i.published_at!), i.n, `${origin(c)}/issues/${i.id}`]))
   } else if (table === 'articles.csv') {
     const items = await articles(db, '1', [], 'ORDER BY i.volume DESC, i.number DESC, s.id LIMIT 500')
     rows.push(['Title', 'Title in the other language', 'Type', 'Authors', 'Affiliations', 'Countries', 'Volume', 'Number', 'Year', 'Pages', 'DOI', 'Received', 'Published', 'Address'],
-      ...items.map((a) => [a.title, a.title_alt, a.section, names(a.authors), [...new Set(a.authors.map((x) => x.affiliation).filter(Boolean))].join('; '), [...new Set(a.authors.map((x) => x.country).filter(Boolean))].join('; '), a.issue.volume, a.issue.number, a.issue.year, a.pages, a.doi, a.submitted_at.slice(0, 10), a.published_at!.slice(0, 10), `${origin(c)}/article/${a.id}`]))
+      ...items.map((a) => [a.title, a.title_alt, a.section, names(a.authors), [...new Set(a.authors.map((x) => x.affiliation).filter(Boolean))].join('; '), [...new Set(a.authors.map((x) => x.country).filter(Boolean))].join('; '), a.issue.volume, a.issue.number, a.issue.year, a.pages, a.doi, a.submitted_at.slice(0, 10), day(a.published_at!), `${origin(c)}/article/${a.id}`]))
   } else throw new UserError('This table was not found.', 404)
   return download(c, rows.map(csvRow).join('\r\n'), `${c.get('settings').acronym?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'journal'}-${table}`, 'text/csv')
 })

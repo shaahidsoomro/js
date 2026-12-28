@@ -84,7 +84,7 @@ Delete `restore.sql` and the JSON file afterwards: they show who reviewed what.
 
 ### Two-step sign-in
 
-Anyone can turn it on under **Profile**, and every administrator should. It works with any authenticator app. Someone who has lost both the phone and the recovery codes needs an administrator, who can turn it off under **People**. If the only administrator is locked out:
+Anyone can turn it on under **Profile**, and every administrator should. It works with any authenticator app. Someone who has lost both the phone and the recovery codes needs an administrator, who can turn it off under **People**. Five wrong codes in a row close the account to codes from the app for 15 minutes, then for twice as long each time, up to a day, and its owner gets an email; recovery codes keep working. If the only administrator is locked out:
 
 ```
 npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, totp_secret = '' WHERE email = '...'"
@@ -114,7 +114,10 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 - **Help:** every office screen, and every screen of authors, reviewers and copyeditors, starts with *Help with this page*. The texts are in `src/lib/help.ts`
 - **Handling editor:** each submission can have one editor, chosen on its page, or by itself when its section has an editor under *Settings > Sections*. Its messages then go to that person instead of every editor, and *Mine* shows what someone handles. All editors can still open and act on every submission except their own, so that someone can step in. If the person stops being an editor, the submission goes back to all editors
 - **Board:** *Submissions > Board* shows every open submission by stage, whom it waits for, and for how long nothing has happened. Dragging a card, or its *Move* menu, moves it, or opens the form for the decision, reviewer or issue that the move needs
-- **Reminders to reviewers:** three days before the deadline; once after a week without an answer to the invitation; and after the deadline up to three times, at least five days apart. Editors can also send one with *Remind*, at most once a day
+- **Reminders to reviewers:** three days before the deadline; once after a week without an answer to the invitation; and after the deadline up to three times, at least five days apart. Editors can also send one with *Remind*, at most once a day. If the day's work fails, the site tries it again after an hour
+- **Email that fails** is tried six times. After that it waits under **Settings > Waiting email**, where an administrator can send it again or delete it
+- **Production steps:** when an editor changes the step by hand or on the board, the author or the copyeditor who has to act gets an email, held for ten minutes so that it can be undone
+- **Dates** are those of Pakistan, also in citations, indexes and DOIs
 - **Review dates:** editors and guest editors can change the date of an open review; the reviewer gets an email and the reminders start again. Someone who declined, or whose review was cancelled, can be invited again in the same round
 - **Close and reopen:** a paper that waits for its author (a revision, or production) can be closed, which keeps it as withdrawn. Declined and withdrawn papers can be reopened, for example after an appeal: a closed one returns to the step it had reached, others go back to the editors. The author gets an email each time
 - **Limits against abuse:** one account can send five new submissions in 24 hours, and signing in to an unconfirmed account sends at most one new link an hour
@@ -216,7 +219,7 @@ Give office holders of the publisher the role **Publisher** under *People*. They
 - **Final PDFs** are compared with the details that Google Scholar reads, before an issue is published and under *Checks of the PDFs*. The editor's browser reads the file with [PDF.js](https://mozilla.github.io/pdf.js/) (`public/pdfjs`, Apache License 2.0); the site only compares. It is a hint and stops nothing
 - **DOAJ:** the same page makes the XML file that DOAJ accepts for upload. It needs an ISSN
 - **JATS:** every published article offers its record as JATS XML 1.1 (details, declarations, notices and references, not the full text)
-- **Checks on a submission:** the page compares the file and title with other submissions, and the abstract with those that share an author, the file or a similar title. It also looks for missing years, repeats and broken DOIs in the references. *Look up with Crossref* also finds earlier publication of the same title, DOIs that do not exist or belong to another work, and retracted works. It sends only the title and the DOIs. This is not a similarity check of the full text, which needs a paid service such as iThenticate
+- **Checks on a submission:** the page compares the file and title with other submissions, and the abstract with those that share an author, the file or a similar title. It also looks for missing years, repeats and broken DOIs in the references. *Look up with Crossref* also finds earlier publication of the same title, DOIs that do not exist or belong to another work, and retracted works. It sends only the title and the DOIs. This is not a similarity check of the full text, which needs a paid service such as iThenticate. Its score can be recorded for each round under *Integrity checks*, and one above the limit in **Settings** is marked
 
 ## Plugins
 
@@ -248,7 +251,7 @@ Each decision has its own email: accepted, revisions required, declined after re
 
 ## Languages
 
-Readers, authors, reviewers and copyeditors can use the site in English or Urdu. Articles can be in either; Urdu articles also need an English title and abstract. Pages and announcements show their Urdu text when an editor has written one, and otherwise a machine translation of the English with a note. The editorial office and all email are in English.
+Readers, authors, reviewers and copyeditors can use the site in English or Urdu. Articles can be in either; Urdu articles also need an English title and abstract. Pages, announcements, issues, sections and the editorial board show their Urdu text when an editor has written one, and otherwise a machine translation of the English with a note. The editorial office and all email are in English.
 
 ## Work on it
 

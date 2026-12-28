@@ -205,6 +205,7 @@ export const UR: Record<string, string> = {
   'The email or password is not correct.': 'ای میل یا پاس ورڈ درست نہیں ہے۔', 'Please confirm your email address first. We have sent you a new link.': 'پہلے اپنے ای میل پتے کی تصدیق کیجیے۔ ہم نے آپ کو نیا لنک بھیج دیا ہے۔',
   'Please confirm that the journal may store your details.': 'براہِ کرم تصدیق کیجیے کہ جریدہ آپ کے کوائف محفوظ رکھ سکتا ہے۔', 'The current password is not correct.': 'موجودہ پاس ورڈ درست نہیں ہے۔',
   'This link has expired or was already used. Please request a new one.': 'اس لنک کی مدت ختم ہو چکی ہے یا یہ استعمال ہو چکا ہے۔ نیا لنک منگوائیے۔', 'Your account does not have access to this page.': 'آپ کے اکاؤنٹ کو اس صفحے تک رسائی حاصل نہیں ہے۔',
+  'There were too many wrong codes, so codes from the app do not work for a while: 15 minutes at first, and longer if it happens again. A recovery code works now.': 'بہت زیادہ غلط کوڈ درج کیے گئے، اس لیے ایپ کے کوڈ کچھ دیر کام نہیں کریں گے: پہلی بار 15 منٹ، اور دوبارہ ایسا ہونے پر زیادہ دیر۔ بحالی کوڈ اس وقت بھی کام کرتا ہے۔',
   'Too many attempts. Please wait a minute and try again.': 'بہت زیادہ کوششیں ہو چکی ہیں۔ ایک منٹ بعد دوبارہ کوشش کیجیے۔', 'Next page': 'اگلا صفحہ', 'The link': 'لنک',
   'Please choose a password of at least 12 characters.': 'کم از کم 12 حروف کا پاس ورڈ منتخب کیجیے۔', 'Please choose a password of at most 200 characters.': 'زیادہ سے زیادہ 200 حروف کا پاس ورڈ منتخب کیجیے۔', 'Please choose a country from the list.': 'فہرست میں سے ملک منتخب کیجیے۔',
 

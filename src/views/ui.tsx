@@ -3,8 +3,8 @@ import type { Child, FC, PropsWithChildren } from 'hono/jsx'
 import type { Article, C, NoticeKind, PageLink, Settings, Stage, Status } from '../types'
 import { STYLES } from '../lib/cite'
 import { issueName } from '../lib/db'
-import { type Lang, lang, LANGS, t } from '../lib/i18n'
-import { date, names, number, safeUrl } from '../lib/text'
+import { both, type Lang, lang, LANGS, t } from '../lib/i18n'
+import { day, date, names, number, safeUrl } from '../lib/text'
 import { type Item, LANGUAGES } from '../lib/front'
 import { helpFor } from '../lib/help'
 import { logoOf } from '../lib/logos'
@@ -18,6 +18,7 @@ export { names }
 const NOTICES: Record<string, string> = {
   orcid: 'Your review is now in your ORCID record.',
   doisgiven: 'The articles have their DOIs. They are sent to Crossref within the next hour or so.', doisagain: 'They are sent to Crossref again within a few minutes.', doischecked: 'The DOIs were looked up. The result is below.', issnchecked: 'The ISSN Portal has answered. The result is below.',
+  mailagain: 'The email goes out again within a few minutes. If it fails once more, see Waiting email below.', similarity: 'The similarity score is saved.',
   mailbox: 'The mailbox is connected. Waiting email is sent within a few minutes.', testmail: 'The test email is on its way. If it does not arrive within a few minutes, see Email below.',
   twostep: 'Two-step sign-in is on. One thing is left: create your recovery codes.', twostepoff: 'Two-step sign-in is off.',
   backup: 'The backup is on. Files are copied a few at a time.', backingup: 'The backup has started. Reload this page in a moment to see the result.',
@@ -199,8 +200,8 @@ export const pageTitle = (p: Pick<PageLink, 'title' | 'title_ur'>) => (lang() ==
 export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: boolean; /** Links to the preview, for an article that readers cannot open yet. */ preview?: boolean }> = ({ a, heading: H = 'h3', showIssue, preview }) => (
   <article class="card">
     <div class="card-top">
-      <span><span class="tag">{t(a.section)}</span>{a.notice && <> <a class={`status ${a.notice === 'correction' ? 'act' : 'bad'}`} href={`/article/${a.id}`}>{t(NOTICE_KINDS[a.notice])}</a></>}</span>
-      <span class="mono">{showIssue && `${issueName(a.issue)} · `}{a.pages && <>{t('pp.')} <bdi dir="ltr">{a.pages}</bdi> · </>}<time dir="ltr" datetime={a.published_at!.slice(0, 10)}>{a.published_at!.slice(0, 10)}</time></span>
+      <span><span class="tag">{both(a.section, a.section_ur)}</span>{a.notice && <> <a class={`status ${a.notice === 'correction' ? 'act' : 'bad'}`} href={`/article/${a.id}`}>{t(NOTICE_KINDS[a.notice])}</a></>}</span>
+      <span class="mono">{showIssue && `${issueName(a.issue)} · `}{a.pages && <>{t('pp.')} <bdi dir="ltr">{a.pages}</bdi> · </>}<time dir="ltr" datetime={day(a.published_at!)}>{day(a.published_at!)}</time></span>
     </div>
     <H><a class="title-link" href={preview ? `/editor/submissions/${a.id}/preview` : `/article/${a.id}`} lang={a.language} dir="auto">{a.title}</a></H>
     <p class="authors" dir="auto" translate="no">{names(a.authors)}</p>

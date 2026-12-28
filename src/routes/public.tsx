@@ -9,13 +9,14 @@ import { all, articles, issueName, matchQuery, now, one, publishedIssues } from 
 import { sendFile } from '../lib/files'
 import { countryName, id } from '../lib/form'
 import { countUse, homeMetrics, niceMaximum } from '../lib/metrics'
-import { lang, t } from '../lib/i18n'
+import { both, lang, t } from '../lib/i18n'
 import { active } from '../plugins'
 import { jats } from '../lib/exports'
-import { fill, links, list, markup, number, plain } from '../lib/text'
+import { day, fill, links, list, markup, number, plain } from '../lib/text'
 import { ArticleCard, Field, Mark, NOTICE_KINDS, Page, pageTitle, When, names, origin } from '../views/ui'
 import { DECLARATIONS, Statements } from '../views/submission'
 
+export interface Member { name: string; role: string; affiliation: string; name_ur: string; role_ur: string; affiliation_ur: string }
 interface Announcement { id: number; title: string; title_ur: string; body: string; body_ur: string; published_at: string }
 /** What an Urdu text written by an editor needs, so that it reads right to left and is never translated again. */
 const URDU = { lang: 'ur', dir: 'rtl', translate: 'no' } as const
@@ -37,7 +38,7 @@ publicRoutes.get('/', async (c) => {
     homeMetrics(c.env.DB), openCalls(c.env.DB),
   ])
   const contents = issue ? await articles(c.env.DB, 's.issue_id = ?', [issue.id]) : []
-  const sections = [...new Set(contents.map((a) => a.section))]
+  const sections = [...new Map(contents.map((a) => [a.section, a.section_ur]))]
   const { totals } = metrics
   const introduction = fill(s, (lang() === 'ur' && s.introduction_ur) || s.introduction || '')
   const hasTotals = totals.articles > 0
@@ -80,7 +81,7 @@ publicRoutes.get('/', async (c) => {
           {issue && <section>
             <div class="section-head"><h2>{t('In this issue')}</h2><a class="pill mono" href={`/issues/${issue.id}`}>{issueName(issue)}</a></div>
             {sections.length > 1 && <div class="filters" role="group" aria-label={t('Filter by section')} hidden>
-              <button type="button" data-filter="">{t('All sections')}</button>{sections.map((x) => <button type="button" data-filter={x}>{t(x)}</button>)}<span role="status"></span>
+              <button type="button" data-filter="">{t('All sections')}</button>{sections.map(([x, urdu]) => <button type="button" data-filter={x}>{both(x, urdu)}</button>)}<span role="status"></span>
             </div>}
             <ul class="cards">{contents.map((a) => <li data-section={a.section}><ArticleCard a={a} /></li>)}</ul>
           </section>}
@@ -93,7 +94,7 @@ publicRoutes.get('/', async (c) => {
           <section class="block"><h2>{t('Journal details')}</h2><dl class="facts">
             {facts.filter(([, v]) => v).map(([k, v, url]) => <div><dt>{t(k)}</dt><dd>{url ? <a href={url}>{v}</a> : v}</dd></div>)}
           </dl></section>
-          {calls.length > 0 && <section class="block"><h2>{t('Calls for papers')}</h2><ul>{calls.slice(0, 3).map((i) => <li><a href={`/calls#call-${i.id}`} dir="auto">{i.title}</a><br /><small class="muted">{t('Until')}{' '}<When at={i.call_until!} /></small></li>)}</ul></section>}
+          {calls.length > 0 && <section class="block"><h2>{t('Calls for papers')}</h2><ul>{calls.slice(0, 3).map((i) => <li><a href={`/calls#call-${i.id}`} dir="auto">{both(i.title, i.title_ur)}</a><br /><small class="muted">{t('Until')}{' '}<When at={i.call_until!} /></small></li>)}</ul></section>}
           {(authorLinks.length > 0 || c.get('pages').length > 0) && <section class="block"><h2>{t('For authors')}</h2><ul>
             {c.get('pages').filter((p) => p.slug !== 'about' && p.slug !== 'privacy').map((p) => <li><a href={`/p/${p.slug}`}>{pageTitle(p)}</a></li>)}
             {authorLinks.map((l) => <li>{l.url ? <a href={l.url}>{l.label}</a> : l.label}</li>)}
@@ -156,7 +157,7 @@ publicRoutes.get('/current', async (c) => {
 publicRoutes.get('/issues', async (c) => {
   const issues = await all<Issue & { n: number }>(c.env.DB, "SELECT i.*, (SELECT COUNT(*) FROM submissions s WHERE s.issue_id = i.id AND s.status = 'published') AS n FROM issues i WHERE published_at IS NOT NULL ORDER BY volume DESC, number DESC")
   return c.html(<Page c={c} title={t('Archive')}><div class="page-head"><h1>{t('Archive')}</h1></div><div class="panel">
-    {issues.length ? <ul class="entries bare">{issues.map((i) => <li class={i.cover_key ? 'with-cover' : undefined}>{i.cover_key && <Cover i={i} small />}<div><h2><a class="title-link" href={`/issues/${i.id}`}>{issueName(i)}{i.title && `: ${i.title}`}</a></h2><p class="muted">{t('Published')}{' '}<When at={i.published_at!} /> · {i.n === 1 ? t('1 article') : t('{n} articles', { n: i.n })}</p></div></li>)}</ul> : <p>{t('No issue has been published yet.')}</p>}
+    {issues.length ? <ul class="entries bare">{issues.map((i) => <li class={i.cover_key ? 'with-cover' : undefined}>{i.cover_key && <Cover i={i} small />}<div><h2><a class="title-link" href={`/issues/${i.id}`}>{issueName(i)}{i.title && `: ${both(i.title, i.title_ur)}`}</a></h2><p class="muted">{t('Published')}{' '}<When at={i.published_at!} /> · {i.n === 1 ? t('1 article') : t('{n} articles', { n: i.n })}</p></div></li>)}</ul> : <p>{t('No issue has been published yet.')}</p>}
   </div></Page>)
 })
 
@@ -175,8 +176,8 @@ publicRoutes.get('/calls', async (c) => {
   const [calls, people] = await Promise.all([openCalls(c.env.DB), guestEditors(c.env.DB)])
   const accepting = c.get('settings').accepting === '1'
   return c.html(<Page c={c} title={t('Calls for papers')}><div class="page-head"><h1>{t('Calls for papers')}</h1></div>
-    {calls.length ? <div class="stack">{calls.map((i) => <section class="panel" id={`call-${i.id}`}><h2 dir="auto">{i.title}</h2><p class="muted">{t('Special issue')} · {t('Until')}{' '}<When at={i.call_until!} /></p><Guests people={people.filter((g) => g.issue_id === i.id)} />
-      {i.description && <div class="prose" dir="auto">{markup(i.description)}</div>}{accepting && <p><a class="button" href={`/submit?special=${i.id}`}>{t('Submit to this special issue')}</a></p>}</section>)}</div>
+    {calls.length ? <div class="stack">{calls.map((i) => <section class="panel" id={`call-${i.id}`}><h2 {...ownUrdu(i.title_ur ?? '')}>{both(i.title, i.title_ur)}</h2><p class="muted">{t('Special issue')} · {t('Until')}{' '}<When at={i.call_until!} /></p><Guests people={people.filter((g) => g.issue_id === i.id)} />
+      {i.description && <div class="prose" {...ownUrdu(i.description_ur ?? '')}>{markup(both(i.description, i.description_ur))}</div>}{accepting && <p><a class="button" href={`/submit?special=${i.id}`}>{t('Submit to this special issue')}</a></p>}</section>)}</div>
       : <div class="panel"><p>{t('There is no open call at the moment. You can always submit to a regular issue.')}</p>{accepting && <p><a class="button" href="/submit">{t('Submit a manuscript')}</a></p>}</div>}</Page>)
 })
 
@@ -184,9 +185,9 @@ publicRoutes.get('/calls', async (c) => {
 export const IssueView: FC<{ c: C; issue: Issue; contents: Article[]; guests: GuestEditor[]; preview?: boolean }> = ({ c, issue, contents, guests, preview }) => <Page c={c} title={issueName(issue)} citing={!preview}>
   {preview && <PreviewNote back={`/editor/issues/${issue.id}`} />}
   <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/issues">{t('Archive')}</a> / {issueName(issue)}</nav>
-  <div class="page-head"><div><h1>{issue.title || issueName(issue)}</h1><p class="muted">{issue.title && `${issueName(issue)} · `}{t('Published')}{' '}<When at={issue.published_at ?? now()} /></p></div></div>
-  {(issue.cover_key || issue.description || guests.length > 0) && <div class={issue.cover_key ? 'with-cover issue-top' : 'issue-top'}>{issue.cover_key && <Cover i={issue} />}<div><Guests people={guests} />{issue.description && <div class="prose">{markup(issue.description)}</div>}</div></div>}
-  <div class="stack">{[...new Set(contents.map((a) => a.section))].map((x) => <section><h2>{t(x)}</h2><ul class="cards">{contents.filter((a) => a.section === x).map((a) => <li><ArticleCard a={a} preview={preview} /></li>)}</ul></section>)}</div>
+  <div class="page-head"><div><h1 {...ownUrdu(issue.title_ur ?? '')}>{both(issue.title, issue.title_ur) || issueName(issue)}</h1><p class="muted">{issue.title && `${issueName(issue)} · `}{t('Published')}{' '}<When at={issue.published_at ?? now()} /></p></div></div>
+  {(issue.cover_key || issue.description || guests.length > 0) && <div class={issue.cover_key ? 'with-cover issue-top' : 'issue-top'}>{issue.cover_key && <Cover i={issue} />}<div><Guests people={guests} />{issue.description && <div class="prose" {...ownUrdu(issue.description_ur ?? '')}>{markup(both(issue.description, issue.description_ur))}</div>}</div></div>}
+  <div class="stack">{[...new Map(contents.map((a) => [a.section, a.section_ur]))].map(([x, urdu]) => <section><h2>{both(x, urdu)}</h2><ul class="cards">{contents.filter((a) => a.section === x).map((a) => <li><ArticleCard a={a} preview={preview} /></li>)}</ul></section>)}</div>
 </Page>
 /** Says that only the office sees this page. */
 export const PreviewNote: FC<{ back?: string }> = ({ back }) => <p class="warning row">Preview. Readers cannot see this page yet.{back && <a class="button quiet small" href={back}>Back to the editorial office</a>}</p>
@@ -211,13 +212,13 @@ export async function articlePage(c: C, a: Article, preview?: { pdf: string }) {
   // Read by Google Scholar and reference managers
   const tags: [string, string][] = [
     ['citation_title', a.title], ...a.authors.flatMap((x) => [['citation_author', `${x.family_name}, ${x.given_name}`], ['citation_author_institution', x.affiliation], ['citation_author_orcid', x.orcid && `https://orcid.org/${x.orcid}`]] as [string, string][]),
-    ['citation_publication_date', a.published_at!.slice(0, 10).replace(/-/g, '/')], ['citation_journal_title', s.name ?? ''], ['citation_issn', s.issn_online || s.issn_print || ''], ['citation_volume', String(a.issue.volume)], ['citation_issue', String(a.issue.number)],
+    ['citation_publication_date', day(a.published_at!).replace(/-/g, '/')], ['citation_journal_title', s.name ?? ''], ['citation_issn', s.issn_online || s.issn_print || ''], ['citation_volume', String(a.issue.volume)], ['citation_issue', String(a.issue.number)],
     ['citation_firstpage', firstPage(a.pages)], ['citation_lastpage', lastPage(a.pages)], ['citation_doi', a.doi], ['citation_publisher', s.publisher ?? ''], ['citation_abstract_html_url', url], ['citation_pdf_url', a.galley ? `${url}/pdf` : ''], ['citation_language', a.language],
     ...list(a.keywords).map((k) => ['citation_keywords', k] as [string, string]), ...list(a.refs, /\n/).map((r) => ['citation_reference', r] as [string, string]),
   ]
   return c.html(<Page c={c} title={a.title} description={plain(a.abstract)} citing={!preview} head={<>{tags.filter(([, v]) => v).map(([name, content]) => <meta name={name} content={content} />)}<link rel="canonical" href={url} /></>}>
     {preview && <PreviewNote back={`/editor/submissions/${a.id}`} />}
-    <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/issues">{t('Archive')}</a> / <a href={`/issues/${a.issue.id}`}>{issueName(a.issue)}</a> / {t(a.section)}</nav>
+    <nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/issues">{t('Archive')}</a> / <a href={`/issues/${a.issue.id}`}>{issueName(a.issue)}</a> / {both(a.section, a.section_ur)}</nav>
     <div class="columns">
       <article class="panel">
         <h1 lang={a.language} dir="auto">{a.title}</h1>
@@ -285,7 +286,7 @@ publicRoutes.get('/search', async (c) => {
   const year = /^\d{4}$/.test(c.req.query('year') ?? '') ? Number(c.req.query('year')) : 0
   const page = Math.max(1, Math.min(1000, parseInt(c.req.query('page') ?? '1', 10) || 1))
   const [sections, years] = await Promise.all([
-    all<{ id: number; title: string }>(c.env.DB, 'SELECT id, title FROM sections ORDER BY position'),
+    all<{ id: number; title: string; title_ur: string }>(c.env.DB, 'SELECT id, title, title_ur FROM sections ORDER BY position'),
     all<{ year: number }>(c.env.DB, 'SELECT DISTINCT year FROM issues WHERE published_at IS NOT NULL ORDER BY year DESC'),
   ])
   const match = matchQuery(q)
@@ -303,7 +304,7 @@ publicRoutes.get('/search', async (c) => {
     <form class="panel fields" role="search">
       <Field label={t('Title, author, keyword, abstract or DOI')} name="q" type="search" value={q} optional />
       <div class="pair">
-        <Field label={t('Section')} name="section" optional value={section || ''} options={[['', t('All sections')], ...sections.map((x) => [x.id, t(x.title)] as const)]} />
+        <Field label={t('Section')} name="section" optional value={section || ''} options={[['', t('All sections')], ...sections.map((x) => [x.id, both(x.title, x.title_ur)] as const)]} />
         <Field label={t('Year')} name="year" optional value={year || ''} options={[['', t('All years')], ...years.map((y) => [y.year, String(y.year)] as const)]} />
       </div>
       <div><button class="button">{t('Search')}</button></div>
@@ -332,9 +333,9 @@ publicRoutes.get('/announcements/:id', async (c) => {
   return c.html(<Page c={c} title={pageTitle(n)} description={plain(body)}><nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/announcements">{t('Announcements')}</a></nav><article class="panel"><h1 {...ownUrdu(n.title_ur)}>{pageTitle(n)}</h1><p class="muted"><When at={n.published_at} /></p><div class="prose" {...ownUrdu(n.body_ur)}>{markup(body)}</div></article></Page>)
 })
 publicRoutes.get('/board', async (c) => {
-  const people = await all<{ name: string; role: string; affiliation: string }>(c.env.DB, 'SELECT * FROM board ORDER BY position, id')
+  const people = await all<Member>(c.env.DB, 'SELECT * FROM board ORDER BY position, id')
   return c.html(<Page c={c} title={t('Editorial board')}><div class="page-head"><h1>{t('Editorial board')}</h1></div><div class="panel">
-    {people.length ? <div class="stack">{[...new Set(people.map((p) => p.role))].map((role) => <section><h2>{t(role)}</h2><ul class="entries bare">{people.filter((p) => p.role === role).map((p) => <li><strong>{p.name}</strong><p class="muted">{p.affiliation}</p></li>)}</ul></section>)}</div> : <p>{t('The editorial board will be announced here.')}</p>}
+    {people.length ? <div class="stack">{[...new Map(people.map((p) => [p.role, people.find((x) => x.role === p.role && x.role_ur)?.role_ur]))].map(([role, urdu]) => <section><h2>{both(role, urdu)}</h2><ul class="entries bare">{people.filter((p) => p.role === role).map((p) => <li><strong {...ownUrdu(p.name_ur)}>{both(p.name, p.name_ur)}</strong><p class="muted" {...ownUrdu(p.affiliation_ur)}>{both(p.affiliation, p.affiliation_ur)}</p></li>)}</ul></section>)}</div> : <p>{t('The editorial board will be announced here.')}</p>}
   </div></Page>)
 })
 publicRoutes.get('/p/:slug', async (c) => {

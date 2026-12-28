@@ -1,3 +1,4 @@
+import { day } from './text'
 import type { Article, Author, Settings } from '../types'
 
 export const STYLES = { apa: 'APA', chicago: 'Chicago', harvard: 'Harvard', ieee: 'IEEE', mla: 'MLA', vancouver: 'Vancouver' } as const
@@ -15,7 +16,7 @@ export function cite(a: Article, s: Settings, style: Style, url: string) {
   const title = a.title.replace(/\.$/, '')
   const p = (before: string) => (pages ? before + pages : '')
   const inverted = a.authors.map((x) => `${x.family_name}, ${initials(x)}`)
-  const month = new Date(a.published_at!).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })
+  const month = new Date(a.published_at!).toLocaleDateString('en-GB', { month: 'short', timeZone: 'Asia/Karachi' })
   switch (style) {
     case 'apa': {
       const names = inverted.length > 20 ? `${inverted.slice(0, 19).join(', ')}, … ${inverted.at(-1)}` : inverted.length === 2 ? inverted.join(', & ') : join(inverted, ' & ')
@@ -54,7 +55,7 @@ export { firstPage, lastPage }
 export function ris(a: Article, s: Settings, url: string) {
   const rows: [string, string][] = [['TY', 'JOUR'], ...a.authors.map((x) => ['AU', `${x.family_name}, ${x.given_name}`] as [string, string]),
     ['TI', a.title], ['JO', s.name ?? ''], ['VL', String(a.issue.volume)], ['IS', String(a.issue.number)], ['SP', firstPage(a.pages)], ['EP', lastPage(a.pages)],
-    ['PY', String(a.issue.year)], ['DA', a.published_at!.slice(0, 10).replace(/-/g, '/')], ['SN', s.issn_online || s.issn_print || ''], ['PB', s.publisher ?? ''], ['DO', a.doi], ['UR', url], ['AB', a.abstract],
+    ['PY', String(a.issue.year)], ['DA', day(a.published_at!).replace(/-/g, '/')], ['SN', s.issn_online || s.issn_print || ''], ['PB', s.publisher ?? ''], ['DO', a.doi], ['UR', url], ['AB', a.abstract],
     ...a.keywords.split(/[;,\n]/).map((k) => ['KW', k] as [string, string])]
   return [...rows.filter(([, v]) => line(v)).map(([k, v]) => `${k}  - ${line(v)}`), 'ER  - ', ''].join('\r\n')
 }

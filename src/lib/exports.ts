@@ -1,6 +1,6 @@
 import type { Article, Notice, Settings } from '../types'
 import { firstPage, lastPage } from './cite'
-import { list, xml } from './text'
+import { day, list, xml } from './text'
 
 const el = (name: string, value: string | number | undefined | null, attributes = '') => (value ? `<${name}${attributes}>${xml(String(value))}</${name}>` : '')
 const paragraphs = (text: string, tag = 'p') => text.split(/\n+/).filter((p) => p.trim()).map((p) => el(tag, p.trim())).join('')
@@ -20,7 +20,7 @@ const kind = (section: string) => (/book review/i.test(section) ? 'book-review' 
 /** The record of one article in JATS Journal Publishing 1.1, https://jats.nlm.nih.gov/publishing/1.1/. The text itself is in the PDF. */
 export function jats(a: Article, s: Settings, notices: Notice[], base: string) {
   const url = `${base}/article/${a.id}`
-  const [year, month, date] = a.published_at!.slice(0, 10).split('-')
+  const [year, month, date] = day(a.published_at!).split('-')
   const { found, of } = places(a)
   const refs = list(a.refs, /\n/)
   const country = (code: string) => (code ? `<country country="${xml(code)}">${xml(new Intl.DisplayNames('en', { type: 'region' }).of(code) ?? code)}</country>` : '')
@@ -29,7 +29,7 @@ export function jats(a: Article, s: Settings, notices: Notice[], base: string) {
   const back = [
     notes && `<fn-group>${notes}</fn-group>`,
     a.data_access && `<sec sec-type="data-availability"><title>Data availability</title>${paragraphs(a.data_access)}</sec>`,
-    ...notices.map((n) => `<notes notes-type="${n.kind}"><title>${{ correction: 'Correction', concern: 'Expression of concern', retraction: 'Retraction' }[n.kind]}, ${n.created_at.slice(0, 10)}</title>${paragraphs(n.body)}</notes>`),
+    ...notices.map((n) => `<notes notes-type="${n.kind}"><title>${{ correction: 'Correction', concern: 'Expression of concern', retraction: 'Retraction' }[n.kind]}, ${day(n.created_at)}</title>${paragraphs(n.body)}</notes>`),
     refs.length && `<ref-list><title>References</title>${refs.map((r, i) => `<ref id="r${i + 1}">${el('mixed-citation', r)}</ref>`).join('')}</ref-list>`,
   ].filter(Boolean).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -56,5 +56,5 @@ export const doaj = (items: Article[], s: Settings, base: string) => `<?xml vers
 <records>${items.map((a) => {
     const { found, of } = places(a)
     const language = (l: 'en' | 'ur') => ` language="${LANGUAGE[l]}"`
-    return `<record>${el('language', LANGUAGE[a.language])}${el('publisher', s.publisher)}${el('journalTitle', s.name)}${el('issn', s.issn_print)}${el('eissn', s.issn_online)}${el('publicationDate', a.published_at!.slice(0, 10))}${el('volume', a.issue.volume)}${el('issue', a.issue.number)}${el('startPage', firstPage(a.pages))}${el('endPage', lastPage(a.pages))}${el('doi', a.doi)}${el('publisherRecordId', a.id)}${el('documentType', a.section)}${el('title', a.title, language(a.language))}${el('title', a.title_alt, language(other(a)))}<authors>${a.authors.map((x, i) => `<author>${el('name', `${x.given_name} ${x.family_name}`)}${of[i]! >= 0 ? `<affiliationId>${of[i]! + 1}</affiliationId>` : ''}${el('orcid_id', x.orcid && `https://orcid.org/${x.orcid}`)}</author>`).join('')}</authors>${found.length ? `<affiliationsList>${found.map((p, i) => el('affiliationName', p.name, ` affiliationId="${i + 1}"`)).join('')}</affiliationsList>` : ''}${el('abstract', a.abstract, language(a.language))}${el('abstract', a.abstract_alt, language(other(a)))}<fullTextUrl format="html">${xml(`${base}/article/${a.id}`)}</fullTextUrl>${a.keywords ? `<keywords${language(a.language)}>${list(a.keywords).slice(0, KEYWORDS).map((k) => el('keyword', k)).join('')}</keywords>` : ''}${a.refs ? `<references>${list(a.refs, /\n/).map((r) => el('reference', r)).join('')}</references>` : ''}</record>`
+    return `<record>${el('language', LANGUAGE[a.language])}${el('publisher', s.publisher)}${el('journalTitle', s.name)}${el('issn', s.issn_print)}${el('eissn', s.issn_online)}${el('publicationDate', day(a.published_at!))}${el('volume', a.issue.volume)}${el('issue', a.issue.number)}${el('startPage', firstPage(a.pages))}${el('endPage', lastPage(a.pages))}${el('doi', a.doi)}${el('publisherRecordId', a.id)}${el('documentType', a.section)}${el('title', a.title, language(a.language))}${el('title', a.title_alt, language(other(a)))}<authors>${a.authors.map((x, i) => `<author>${el('name', `${x.given_name} ${x.family_name}`)}${of[i]! >= 0 ? `<affiliationId>${of[i]! + 1}</affiliationId>` : ''}${el('orcid_id', x.orcid && `https://orcid.org/${x.orcid}`)}</author>`).join('')}</authors>${found.length ? `<affiliationsList>${found.map((p, i) => el('affiliationName', p.name, ` affiliationId="${i + 1}"`)).join('')}</affiliationsList>` : ''}${el('abstract', a.abstract, language(a.language))}${el('abstract', a.abstract_alt, language(other(a)))}<fullTextUrl format="html">${xml(`${base}/article/${a.id}`)}</fullTextUrl>${a.keywords ? `<keywords${language(a.language)}>${list(a.keywords).slice(0, KEYWORDS).map((k) => el('keyword', k)).join('')}</keywords>` : ''}${a.refs ? `<references>${list(a.refs, /\n/).map((r) => el('reference', r)).join('')}</references>` : ''}</record>`
   }).join('\n')}</records>`
