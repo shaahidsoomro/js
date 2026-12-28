@@ -245,7 +245,7 @@ Each decision has its own email: accepted, revisions required, declined after re
 
 ## Languages
 
-Readers, authors, reviewers and copyeditors can use the site in English or Urdu. Articles can be in either; Urdu articles also need an English title and abstract. Pages show their Urdu text when there is one, and otherwise the English with a note. The editorial office and all email are in English.
+Readers, authors, reviewers and copyeditors can use the site in English or Urdu. Articles can be in either; Urdu articles also need an English title and abstract. Pages and announcements show their Urdu text when an editor has written one, and otherwise a machine translation of the English with a note. The editorial office and all email are in English.
 
 ## Work on it
 

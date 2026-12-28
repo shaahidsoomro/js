@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { UR } from '../src/lib/ur'
 import { DECLARATIONS } from '../src/views/submission'
 import { NOTICE_KINDS } from '../src/views/ui'
-import { admin, Client, idIn, manuscript, prepare } from './helpers'
+import { admin, Client, idIn, manuscript, PASSWORD, prepare } from './helpers'
 
 const SOURCES = import.meta.glob('../src/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 // Shown only in the English editorial office or during first set-up
@@ -57,6 +57,24 @@ describe('languages', () => {
     const page = await (await a.fetch('/editor', { headers: { cookie: `${a.cookie}; lang=ur` } })).text()
     expect(page).toContain('<html lang="en"')
     expect(page).toContain('Submissions')
+  })
+
+  it('shows an announcement in the Urdu of its editor', async () => {
+    const editor = new Client()
+    await editor.post('/login', { email: 'admin@example.org', password: PASSWORD })
+    await editor.post('/editor/announcements/new', { title: 'Office closed', body: 'We are away.', title_ur: 'دفتر بند ہے', body_ur: 'ہم JIHSS کے دفتر میں نہیں۔' })
+    const n = await env.DB.prepare('SELECT MAX(id) AS id FROM announcements').first<number>('id')
+    for (const path of ['/', '/announcements', `/announcements/${n}`]) {
+      const page = await new Client().get(`${path}?lang=ur`)
+      expect(page).toContain('دفتر بند ہے')
+      expect(page).not.toContain('Office closed')
+      expect(await new Client().get(path)).toContain('Office closed')
+    }
+    expect(await new Client().get(`/announcements/${n}?lang=ur`)).toContain('<div class="prose" lang="ur" dir="rtl" translate="no">')
+    const undo = (await editor.post(`/editor/announcements/${n}`, { title: 'Office open', body: 'We are back.', title_ur: '', body_ur: '' })).split('undo=')[1]
+    expect(await new Client().get(`/announcements/${n}?lang=ur`)).toContain('Office open')
+    await editor.post(`/editor/undo/${undo}`)
+    expect(await new Client().get(`/announcements/${n}?lang=ur`)).toContain('دفتر بند ہے')
   })
 
   it('takes Urdu articles only with an English title and abstract', async () => {

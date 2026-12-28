@@ -16,7 +16,10 @@ import { fill, links, list, markup, number, plain } from '../lib/text'
 import { ArticleCard, Field, Mark, NOTICE_KINDS, Page, pageTitle, When, names, origin } from '../views/ui'
 import { DECLARATIONS, Statements } from '../views/submission'
 
-interface Announcement { id: number; title: string; body: string; published_at: string }
+interface Announcement { id: number; title: string; title_ur: string; body: string; body_ur: string; published_at: string }
+/** What an Urdu text written by an editor needs, so that it reads right to left and is never translated again. */
+const URDU = { lang: 'ur', dir: 'rtl', translate: 'no' } as const
+const ownUrdu = (text: string) => (lang() === 'ur' && text ? URDU : { dir: 'auto' as const })
 
 export const publicRoutes = new Hono<App>()
 
@@ -110,7 +113,7 @@ publicRoutes.get('/', async (c) => {
 })
 
 const News: FC<{ items: Announcement[]; heading: 'h2' | 'h3' }> = ({ items, heading: H }) => (
-  <ul class="entries bare">{items.map((n) => <li><span class="mono muted"><When at={n.published_at} /></span><H><a class="title-link" dir="auto" href={`/announcements/${n.id}`}>{n.title}</a></H><p class="muted" dir="auto">{plain(n.body).slice(0, 200)}</p></li>)}</ul>
+  <ul class="entries bare">{items.map((n) => <li><span class="mono muted"><When at={n.published_at} /></span><H><a class="title-link" {...ownUrdu(n.title_ur)} href={`/announcements/${n.id}`}>{pageTitle(n)}</a></H><p class="muted" {...ownUrdu(n.body_ur)}>{plain((lang() === 'ur' && n.body_ur) || n.body).slice(0, 200)}</p></li>)}</ul>
 )
 
 /** Views and downloads for a year, as a chart and as a table. */
@@ -325,7 +328,8 @@ publicRoutes.get('/announcements', async (c) => {
 publicRoutes.get('/announcements/:id', async (c) => {
   const n = await one<Announcement>(c.env.DB, 'SELECT * FROM announcements WHERE id = ?', id(c))
   if (!n) throw new UserError('This announcement was not found.', 404)
-  return c.html(<Page c={c} title={n.title} description={plain(n.body)}><nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/announcements">{t('Announcements')}</a></nav><article class="panel"><h1 dir="auto">{n.title}</h1><p class="muted"><When at={n.published_at} /></p><div class="prose" dir="auto">{markup(n.body)}</div></article></Page>)
+  const body = (lang() === 'ur' && n.body_ur) || n.body
+  return c.html(<Page c={c} title={pageTitle(n)} description={plain(body)}><nav class="crumbs" aria-label={t('Breadcrumb')}><a href="/announcements">{t('Announcements')}</a></nav><article class="panel"><h1 {...ownUrdu(n.title_ur)}>{pageTitle(n)}</h1><p class="muted"><When at={n.published_at} /></p><div class="prose" {...ownUrdu(n.body_ur)}>{markup(body)}</div></article></Page>)
 })
 publicRoutes.get('/board', async (c) => {
   const people = await all<{ name: string; role: string; affiliation: string }>(c.env.DB, 'SELECT * FROM board ORDER BY position, id')
@@ -340,5 +344,5 @@ publicRoutes.get('/p/:slug', async (c) => {
   const urdu = lang() === 'ur'
   const body = fill(c.get('settings'), (urdu && p.body_ur) || p.body)
   const title = pageTitle(p)
-  return c.html(<Page c={c} title={title} description={plain(body)}><article class="panel"><h1>{title}</h1>{urdu && !p.body_ur && <p class="muted" data-english-only>{t('This page is available in English only.')}</p>}{!p.published && <p class="warning">{t('This page is a draft. Only editors can see it.')}</p>}<div class="prose" {...(urdu && p.body_ur ? { lang: 'ur', dir: 'rtl', translate: 'no' } : { lang: urdu ? 'en' : undefined, dir: 'auto' })}>{markup(body)}</div></article></Page>)
+  return c.html(<Page c={c} title={title} description={plain(body)}><article class="panel"><h1>{title}</h1>{urdu && !p.body_ur && <p class="muted" data-english-only>{t('This page is available in English only.')}</p>}{!p.published && <p class="warning">{t('This page is a draft. Only editors can see it.')}</p>}<div class="prose" {...(urdu && p.body_ur ? URDU : { lang: urdu ? 'en' : undefined, dir: 'auto' })}>{markup(body)}</div></article></Page>)
 })

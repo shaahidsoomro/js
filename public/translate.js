@@ -190,7 +190,8 @@ export async function translate(code) {
       meter.value = Math.min(1, done / total)
     }
     for (const span of document.querySelectorAll('[data-call]')) { span.textContent = CALLS[code] + span.textContent.match(/[:\s]*$/)[0]; span.lang = code }
-    if (words(document.title)) {
+    // A title that is already Urdu only carries the English name of the journal
+    if (words(document.title) && !(urdu && /[\u0600-\u06ff]/.test(document.title))) {
       const [start = ''] = document.title.match(CALL) ?? []
       document.title = (start && CALLS[code] + start.match(/[:\s]*$/)[0]) + (await engine.run([{ text: document.title.slice(start.length), html: false }]))[0]
     }

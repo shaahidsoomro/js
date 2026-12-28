@@ -12,7 +12,7 @@ import { lang, t } from '../lib/i18n'
 import { active } from '../plugins'
 import { day, names, number } from '../lib/text'
 import { type Task, Tasks } from '../views/office'
-import { Page, STAGES, StatusTag, When } from '../views/ui'
+import { Page, pageTitle, STAGES, StatusTag, When } from '../views/ui'
 import { officeTasks } from './editor'
 import { RECOMMENDATIONS } from './workspace'
 
@@ -202,7 +202,7 @@ dashboard.get('/dashboard/special', async (c) => {
 /** What is new in the journal. */
 async function reading(c: C, most: number) {
   const db = c.env.DB
-  const [[issue], calls, announcements] = await Promise.all([publishedIssues(db), openCalls(db), all<{ id: number; title: string; published_at: string }>(db, 'SELECT id, title, published_at FROM announcements WHERE published_at <= ? ORDER BY published_at DESC LIMIT ?', now(), most)])
+  const [[issue], calls, announcements] = await Promise.all([publishedIssues(db), openCalls(db), all<{ id: number; title: string; title_ur: string; published_at: string }>(db, 'SELECT id, title, title_ur, published_at FROM announcements WHERE published_at <= ? ORDER BY published_at DESC LIMIT ?', now(), most)])
   return { issue, calls: calls.slice(0, most), announcements, latest: issue ? await articles(db, 's.issue_id = ?', [issue.id], `ORDER BY sec.position, s.id LIMIT ${most === 3 ? 3 : 30}`) : [] }
 }
 type Newest = Awaited<ReturnType<typeof reading>>
@@ -211,7 +211,7 @@ const Latest: FC<{ news: Newest; small?: boolean }> = ({ news: { issue, latest }
   : <section class="panel"><h2>{t('Current issue')}: {issueName(issue)}</h2><ul class="entries bare">{latest.map((a) => <li><h3><a class="title-link" href={`/article/${a.id}`} dir="auto">{a.title}</a></h3><p class="muted" dir="auto">{names(a.authors)}</p></li>)}</ul></section>
 const News: FC<{ news: Newest }> = ({ news: { calls, announcements } }) => <>
   {calls.length > 0 && <section class="block"><h2>{t('Calls for papers')}</h2><ul>{calls.map((i) => <li><a href="/calls" dir="auto">{i.title}</a><br /><small class="muted">{t('Call open until')}{' '}<When at={i.call_until!} /></small></li>)}</ul></section>}
-  {announcements.length > 0 && <section class="block"><h2>{t('Announcements')}</h2><ul>{announcements.map((n) => <li><a href={`/announcements/${n.id}`} dir="auto">{n.title}</a><br /><small class="muted"><When at={n.published_at} /></small></li>)}</ul></section>}</>
+  {announcements.length > 0 && <section class="block"><h2>{t('Announcements')}</h2><ul>{announcements.map((n) => <li><a href={`/announcements/${n.id}`} dir="auto">{pageTitle(n)}</a><br /><small class="muted"><When at={n.published_at} /></small></li>)}</ul></section>}</>
 const Account: FC<{ u: User }> = ({ u }) => <section class="block"><h2>{t('Your account')}</h2><ul><li><a href="/profile">{t('Profile')}</a></li><li><a href="/profile/two-step">{t('Two-step sign-in')}</a>: {u.totp_on ? t('On') : t('Off')}</li><li><a href="/alerts">{t('New issues by email')}</a></li></ul></section>
 dashboard.get('/dashboard/reading', async (c) => {
   const [x, news, signed] = await Promise.all([load(c), reading(c, 5), one(c.env.DB, 'SELECT 1 FROM subscribers WHERE email = ? AND confirmed_at IS NOT NULL', me(c).email)])

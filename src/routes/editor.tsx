@@ -437,23 +437,23 @@ editor.post('/editor/preview', async (c) => {
 const newsId = (c: C) => (c.req.param('id') === 'new' ? null : id(c))
 editor.get('/editor/announcements/:id', async (c) => {
   const key = newsId(c)
-  const n = key ? await one<{ id: number; title: string; body: string }>(c.env.DB, 'SELECT * FROM announcements WHERE id = ?', key) : null
+  const n = key ? await one<{ id: number; title: string; title_ur: string; body: string; body_ur: string }>(c.env.DB, 'SELECT * FROM announcements WHERE id = ?', key) : null
   if (key && !n) throw new UserError('This announcement was not found.', 404)
-  return c.html(<Office c={c} title="Announcement"><div class="page-head"><h1>{n ? 'Edit announcement' : 'New announcement'}</h1></div><form method="post" class="panel fields"><Field label="Title" name="title" value={n?.title} /><Field label="Text" name="body" value={n?.body} rows={12} max={20000} hint={MARKUP} /><div class="row"><button class="button">{n ? 'Save' : 'Publish'}</button>{PREVIEW}</div></form>
+  return c.html(<Office c={c} title="Announcement"><div class="page-head"><h1>{n ? 'Edit announcement' : 'New announcement'}</h1></div><form method="post" class="panel fields"><Field label="Title" name="title" value={n?.title} /><Field label="Text" name="body" value={n?.body} rows={12} max={20000} hint={MARKUP} /><Field label="Title in Urdu" name="title_ur" value={n?.title_ur} optional /><Field label="Text in Urdu" name="body_ur" value={n?.body_ur} rows={10} max={20000} optional hint="While this is empty, Urdu readers get a machine translation. When you change the English text, change this too." /><div class="row"><button class="button">{n ? 'Save' : 'Publish'}</button>{PREVIEW}</div></form>
     {n && <form method="post" action={`/editor/announcements/${n.id}/delete`} class="panel" data-confirm="Move this announcement to the trash?"><button class="button danger">Delete</button></form>}</Office>)
 })
 editor.post('/editor/announcements/:id', async (c) => {
   const f = await readForm(c)
   const key = newsId(c)
-  const v = [text(f, 'title', 'Title'), text(f, 'body', 'Text', { max: 20000 })] as const
+  const v = { title: text(f, 'title', 'Title'), body: text(f, 'body', 'Text', { max: 20000 }), title_ur: text(f, 'title_ur', 'Title in Urdu', { optional: true }), body_ur: text(f, 'body_ur', 'Text in Urdu', { max: 20000, optional: true }) }
   if (key) {
-    const old = await one<{ title: string; body: string }>(c.env.DB, 'SELECT title, body FROM announcements WHERE id = ?', key)
+    const old = await one<typeof v>(c.env.DB, 'SELECT title, body, title_ur, body_ur FROM announcements WHERE id = ?', key)
     if (!old) throw new UserError('This announcement was not found.', 404)
     const undo = newUndo()
-    await c.env.DB.batch([c.env.DB.prepare('UPDATE announcements SET title = ?, body = ? WHERE id = ?').bind(...v, key), undoable(c, undo, `Announcement: ${old.title}`, [{ do: 'set', table: 'announcements', where: { id: key, title: v[0], body: v[1] }, values: old }])])
+    await c.env.DB.batch([c.env.DB.prepare('UPDATE announcements SET title = ?, body = ?, title_ur = ?, body_ur = ? WHERE id = ?').bind(...Object.values(v), key), undoable(c, undo, `Announcement: ${old.title}`, [{ do: 'set', table: 'announcements', where: { id: key, ...v }, values: old }])])
     return c.redirect(`/editor/content?ok=saved&undo=${undo}`, 303)
   }
-  await run(c.env.DB, 'INSERT INTO announcements (title, body, published_at) VALUES (?, ?, ?)', ...v, now())
+  await run(c.env.DB, 'INSERT INTO announcements (title, body, title_ur, body_ur, published_at) VALUES (?, ?, ?, ?, ?)', ...Object.values(v), now())
   return c.redirect('/editor/content?ok=saved', 303)
 })
 editor.post('/editor/announcements/:id/delete', async (c) => {

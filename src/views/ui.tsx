@@ -193,7 +193,7 @@ const CiteDialog = () => (
 )
 
 export const NOTICE_KINDS: Record<NoticeKind, string> = { correction: 'Correction', concern: 'Expression of concern', retraction: 'Retraction' }
-export const pageTitle = (p: PageLink) => (lang() === 'ur' && p.title_ur) || p.title
+export const pageTitle = (p: Pick<PageLink, 'title' | 'title_ur'>) => (lang() === 'ur' && p.title_ur) || p.title
 
 export const ArticleCard: FC<{ a: Article; heading?: 'h2' | 'h3'; showIssue?: boolean; /** Links to the preview, for an article that readers cannot open yet. */ preview?: boolean }> = ({ a, heading: H = 'h3', showIssue, preview }) => (
   <article class="card">

@@ -36,7 +36,7 @@ h1, h2, h3, h4 { margin: 0; font-family: var(--sans); font-weight: 700; line-hei
 /* Amatic SC is narrow and light, so it is set large and only for short headings. Titles that people write use Montserrat. */
 h1, h2 { font-family: var(--display); line-height: 1.1; }
 h1 { font-size: 3.3rem; } h2 { font-size: 2.3rem; } h3 { font-size: 1.15rem; }
-h1[dir=auto] { font: 700 1.9rem/1.35 var(--sans); }
+h1[dir=auto], h1[dir=rtl] { font: 700 1.9rem/1.35 var(--sans); }
 a { color: var(--brand-text); text-underline-offset: .15em; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
