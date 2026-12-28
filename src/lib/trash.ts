@@ -1,6 +1,6 @@
 import { type C, type Env, type FileRow, type Issue, type Submission, UserError } from '../types'
 import { me } from './auth'
-import { dropCopies } from './backup'
+import { clearCopies, forgetCopies } from './backup'
 import { dropCover } from './covers'
 import { all, inDays, now, one, run } from './db'
 import { insertRows, newUndo, undoable } from './undo'
@@ -11,7 +11,7 @@ const TABLES = { announcement: 'announcements', letter: 'letters', issue: 'issue
 export type TrashKind = keyof typeof TABLES
 export interface TrashItem { id: number; kind: TrashKind; item: number; name: string; data: string; deleted_at: string; by: string | null }
 /** What belongs to a submission. A table comes after those it points to. */
-const PARTS = ['authors', 'files', 'reviews', 'decisions', 'events', 'stage_notes', 'payments', 'lookups', 'advice', 'certificates', 'similarity'] as const
+const PARTS = ['authors', 'files', 'reviews', 'decisions', 'events', 'stage_notes', 'payments', 'lookups', 'advice', 'certificates', 'similarity', 'scans', 'prints'] as const
 
 /** Move one thing to the trash. Returns the key that undoes it. */
 export async function discard(c: C, kind: TrashKind, id: number, label: string) {
@@ -52,7 +52,7 @@ export async function restoreItem(db: D1Database, id: number) {
   if (parts.files) {
     const files = await free('files', parts.files)
     await free('reviews', parts.reviews ?? [])
-    for (const r of [...(parts.reviews ?? []), ...(parts.payments ?? [])]) if (files.has(r.file_id)) r.file_id = files.get(r.file_id)!
+    for (const r of [...(parts.reviews ?? []), ...(parts.payments ?? []), ...(parts.scans ?? [])]) if (files.has(r.file_id)) r.file_id = files.get(r.file_id)!
     // Nothing points to these, so they take new numbers
     for (const t of ['authors', 'decisions', 'events', 'stage_notes', 'advice']) for (const r of parts[t] ?? []) delete r.id
     for (const rows of Object.values(parts)) for (const r of rows) r.submission_id = row.id!
@@ -74,8 +74,8 @@ export async function purge(env: Env, id?: number) {
     const files: Pick<FileRow, 'r2_key' | 'backup_id'>[] = x.kind === 'document' && row?.r2_key ? [{ r2_key: row.r2_key, backup_id: row.backup_id ?? '' }] : parts?.files ?? []
     if (x.kind === 'issue' && row) await dropCover(env, row)
     await Promise.all(files.map((f) => env.FILES.delete(f.r2_key)))
-    await dropCopies(env, files.map((f) => f.backup_id).filter(Boolean))
-    await run(env.DB, 'DELETE FROM trash WHERE id = ?', x.id)
+    await env.DB.batch([env.DB.prepare('DELETE FROM trash WHERE id = ?').bind(x.id), forgetCopies(env.DB, files.map((f) => f.backup_id))])
+    await clearCopies(env)
     // Nobody asked for this now, so no request records it
     if (!id) await run(env.DB, "INSERT INTO audit (name, action, created_at) VALUES ('The site itself', ?, ?)", `Deleted for good after ${TRASH_DAYS} days in the trash: ${x.kind} ${x.item}`, now())
   }

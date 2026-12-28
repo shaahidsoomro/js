@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { type App, type User, UserError } from '../types'
-import { checkPassword, hashPassword, issueToken, limited, me, safeNext, sameSecret, signedIn, signIn, signOut, useToken } from '../lib/auth'
+import { checkPassword, countTry, forgetTries, hashPassword, issueToken, limited, me, safeNext, sameSecret, signedIn, signIn, signOut, useToken } from '../lib/auth'
 import { inDays, now, one, run } from '../lib/db'
 import { countries, country, email, newAccount, orcid, password, readForm, text } from '../lib/form'
 import { releaseNews } from '../lib/digest'
@@ -19,9 +19,12 @@ account.get('/login', (c) => (c.get('user') ? c.redirect('/dashboard') : c.html(
     <button class="button">{t('Sign in')}</button><p><a href="/forgot">{t('Forgot your password?')}</a> · <a href="/register">{t('Create an account')}</a></p></form></div></Page>)))
 account.post('/login', async (c) => {
   const form = await readForm(c)
-  const user = await one<User & { password_hash: string | null }>(c.env.DB, 'SELECT * FROM users WHERE email = ?', text(form, 'email', 'Email'))
+  const address = text(form, 'email', 'Email')
+  await countTry(c.env.DB, address)
+  const user = await one<User & { password_hash: string | null }>(c.env.DB, 'SELECT * FROM users WHERE email = ?', address)
   const right = await checkPassword(text(form, 'password', 'Password'), user?.password_hash ?? null)
   if (!user || !right || user.disabled) throw new UserError('The email or password is not correct.')
+  await (await forgetTries(c.env.DB, address)).run()
   if (!user.verified_at) {
     // One link an hour. Otherwise signing in again and again would fill the mailbox of whoever owns the address
     if (await one(c.env.DB, "SELECT 1 FROM tokens WHERE user_id = ? AND kind = 'verify' AND expires_at > ?", user.id, inDays(2 - 1 / 24))) throw new UserError('Please confirm your email address first. We sent you a link less than an hour ago. Please look in your inbox and your spam folder.', 403)
@@ -91,6 +94,7 @@ account.post('/reset', async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE users SET password_hash = ?, google_sub = CASE WHEN verified_at IS NULL THEN NULL ELSE google_sub END, verified_at = COALESCE(verified_at, ?) WHERE id = ?').bind(hash, now(), user),
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user),
+    await forgetTries(c.env.DB, (await one<{ email: string }>(c.env.DB, 'SELECT email FROM users WHERE id = ?', user))!.email),
   ])
   return c.redirect('/login?ok=password', 303)
 })
@@ -121,7 +125,9 @@ account.post('/profile/password', signedIn, async (c) => {
   const row = await one<{ password_hash: string | null }>(c.env.DB, 'SELECT password_hash FROM users WHERE id = ?', me(c).id)
   if (!(await checkPassword(text(f, 'current', 'Current password'), row!.password_hash))) throw new UserError('The current password is not correct.')
   const hash = await hashPassword(password(text(f, 'password', 'New password')))
-  await c.env.DB.batch([c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, me(c).id), c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(me(c).id)])
+  await c.env.DB.batch([c.env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(hash, me(c).id), c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(me(c).id),
+    // A link that was sent earlier must not change the password again
+    c.env.DB.prepare("DELETE FROM tokens WHERE user_id = ? AND kind = 'password'").bind(me(c).id)])
   return c.redirect('/login?ok=password', 303)
 })
 

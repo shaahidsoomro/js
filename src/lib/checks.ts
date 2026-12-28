@@ -12,7 +12,7 @@ export interface Health { name: string; state: 'good' | 'act' | 'bad'; text: str
 
 interface Facts {
   pack_facts: number; admins: number; open_admins: number; editors: number; reviewers: number; copyeditors: number; board: number; archiving: number
-  migration: string | null; files: number; copied: number; bytes: number; waiting: number; stuck: number; oldest: string | null; doi_failed: number; doi_waiting: number; no_doi: number; overdue: number
+  migration: string | null; files: number; copied: number; bytes: number; waiting: number; stuck: number; oldest: string | null; doi_failed: number; doi_waiting: number; no_doi: number; overdue: number; old_copies: number
 }
 
 const facts = (db: D1Database) => one<Facts>(db, `SELECT
@@ -22,7 +22,7 @@ const facts = (db: D1Database) => one<Facts>(db, `SELECT
   (SELECT COUNT(*) FROM files) + (SELECT COUNT(*) FROM documents) + (SELECT COUNT(*) FROM issues WHERE cover_key <> '') AS files, (SELECT COUNT(*) FROM files WHERE backup_id <> '') + (SELECT COUNT(*) FROM documents WHERE backup_id <> '') + (SELECT COUNT(*) FROM issues WHERE cover_copy <> '') AS copied, (SELECT COALESCE(SUM(size), 0) FROM files) + (SELECT COALESCE(SUM(size), 0) FROM documents) + (SELECT COALESCE(SUM(cover_size), 0) FROM issues) AS bytes,
   (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND digest = '') AS waiting, (SELECT COUNT(*) FROM outbox WHERE sent_at IS NULL AND attempts >= 6) AS stuck, (SELECT MIN(created_at) FROM outbox WHERE sent_at IS NULL AND digest = '' AND template <> 'alert') AS oldest,
   (SELECT COUNT(*) FROM pack_facts) AS pack_facts, (SELECT COUNT(*) FROM doi_deposits WHERE status = 'failed') AS doi_failed, (SELECT COUNT(*) FROM doi_deposits WHERE status = 'queued') AS doi_waiting, (SELECT COUNT(*) FROM submissions WHERE status = 'published' AND doi = '') AS no_doi,
-  (SELECT COUNT(*) FROM reviews WHERE status IN ('invited', 'accepted') AND due_at < ?) AS overdue`, now())
+  (SELECT COUNT(*) FROM reviews WHERE status IN ('invited', 'accepted') AND due_at < ?) AS overdue, (SELECT COUNT(*) FROM old_copies) AS old_copies`, now())
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -60,9 +60,10 @@ export async function inspect(env: Env, s: Settings, box: Mailbox | null): Promi
         : f.stuck ? { name: 'Email', state: 'bad', text: `${count(f.stuck, 'message')} could not be delivered after six attempts.`, ...settings }
           : f.oldest && age(f.oldest) > 1 / 12 ? { name: 'Email', state: 'act', text: `${count(f.waiting, 'message has', 'messages have')} been waiting, the oldest for more than two hours.`, ...settings }
             : { name: 'Email', state: 'good', text: `Sending from ${env.MAIL_FROM}.` },
-    !box?.backup ? { name: 'Backup of files', state: 'bad', text: 'Off. Files exist only on this site.', ...settings }
+    !box?.backup ? { name: 'Backup of files', state: 'bad', text: `Off. Files exist only on this site.${f.old_copies ? ` ${count(f.old_copies, 'copy', 'copies')} of deleted files will be removed from Google Drive when it is on again.` : ''}`, ...settings }
       : box.backup_error ? { name: 'Backup of files', state: 'bad', text: box.backup_error, ...settings }
         : f.copied < f.files ? { name: 'Backup of files', state: 'act', text: `${f.copied} of ${count(f.files, 'file')} copied. The rest follow within minutes.` }
+          : f.old_copies ? { name: 'Backup of files', state: 'act', text: `All files are copied. ${count(f.old_copies, 'copy', 'copies')} of deleted files still ${f.old_copies === 1 ? 'has' : 'have'} to be removed from Google Drive. The site tries it again each day.` }
           : { name: 'Backup of files', state: 'good', text: f.files ? `${count(f.files, 'file')}, all copied.` : 'On. There are no files yet.' },
     !box?.backup ? { name: 'Backup of the database', state: 'bad', text: 'Off. Cloudflare can take the database back 7 days, but there is no copy elsewhere.', ...settings }
       : box.data_error ? { name: 'Backup of the database', state: 'bad', text: box.data_error, ...settings }

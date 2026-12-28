@@ -27,8 +27,8 @@ export interface Plugin {
   unaccepted?(c: C, s: Submission): Step[]
   published?(c: C, articles: { id: number; volume: number; number: number; year: number }[]): D1PreparedStatement[]
   changed?(c: C, submission: number): D1PreparedStatement[]
-  /** A reason why this submission cannot be published yet, or null. */
-  blocks?(db: D1Database, s: Submission): Promise<string | null>
+  /** Reasons why some of these submissions cannot be published yet, by number. */
+  blocks?(db: D1Database, items: Submission[]): Promise<Map<number, string>>
   /** Runs every five minutes and after each successful form. */
   tick?(env: Env, s: Settings): Promise<void>
 

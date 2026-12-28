@@ -186,10 +186,14 @@ workspace.post('/reviews/:id/complete', async (c) => {
   const answers = readAnswers(f, await questionsFor(c.env.DB, r.section_id))
   const comments = [text(f, 'comments_author', 'Comments for the author', { max: 30000 }), text(f, 'comments_editor', 'Comments for the editor', { max: 10000, optional: true })] as const
   const db = c.env.DB
-  let file: number | null = null
-  if (f.file instanceof File && f.file.size) file = (await (await storeFile(c, f.file, r.submission_id, 'review', r.round)).run()).meta.last_row_id
-  if (!(await run(db, "UPDATE reviews SET status = 'completed', recommendation = ?, comments_author = ?, comments_editor = ?, answers = ?, file_id = ?, completed_at = ? WHERE id = ? AND status = 'accepted'", recommendation, ...comments, answers.length ? JSON.stringify(answers) : '', file, now(), r.id))) throw new UserError('This review has already been sent or is no longer needed.', 409)
-  await db.batch([dropDraft(c, `review-${r.id}`), logEvent(db, r.submission_id, me(c).id, 'Review completed'), mail(db, me(c), 'review_thanks', { title: r.title, id: String(r.submission_id) }), ...await mailEditors(c, { id: r.submission_id }, 'review_received', { title: r.title })])
+  const file = f.file instanceof File && f.file.size ? [await storeFile(c, f.file, r.submission_id, 'review', r.round)] : []
+  // The file and the review are saved together or not at all
+  const save = db.prepare(`UPDATE reviews SET status = CASE WHEN status = 'accepted' THEN 'completed' END, recommendation = ?1, comments_author = ?2, comments_editor = ?3, answers = ?4, completed_at = ?5,
+    file_id = ${file.length ? "(SELECT MAX(id) FROM files WHERE submission_id = reviews.submission_id AND kind = 'review' AND uploaded_by = reviews.reviewer_id)" : 'NULL'} WHERE id = ?6`).bind(recommendation, ...comments, answers.length ? JSON.stringify(answers) : '', now(), r.id)
+  try { await db.batch([...file, save, dropDraft(c, `review-${r.id}`), logEvent(db, r.submission_id, me(c).id, 'Review completed'), mail(db, me(c), 'review_thanks', { title: r.title, id: String(r.submission_id) }), ...await mailEditors(c, { id: r.submission_id }, 'review_received', { title: r.title })]) } catch (e) {
+    if (/NOT NULL constraint failed: reviews\.status/.test(String(e))) throw new UserError('This review has already been sent or is no longer needed.', 409)
+    throw e
+  }
   return c.redirect(`/reviews/${r.id}?ok=reviewed`, 303)
 })
 

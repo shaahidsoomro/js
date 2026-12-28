@@ -32,7 +32,7 @@ export const fill = (s: Record<string, string>, text: string) => text.replaceAll
 export const plain = (s: string) => s.replace(/^#+\s*|\*\*|\[([^\]]+)\]\([^)]+\)/gm, '$1').replace(/\s+/g, ' ').trim()
 
 /** Only web, mail and same-site addresses may become links. */
-export const safeUrl = (url: string) => (/^(https?:\/\/|mailto:|\/(?!\/))/i.test(url) ? url : null)
+export const safeUrl = (url: string) => (/^(https?:\/\/|mailto:|\/(?![/\\]))/i.test(url) ? url : null)
 
 /** "Name | URL" lines typed in settings. */
 export const links = (s: string) => list(s, /\n/).map((line) => {

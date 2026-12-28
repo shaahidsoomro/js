@@ -395,7 +395,7 @@ all('[data-letters]').forEach((box) => {
 // Without this script the same forms post normally and show an error page.
 document.addEventListener('submit', async (e) => {
   const form = e.target
-  if (form.method !== 'post' || form.hasAttribute('data-plain') || e.submitter?.formTarget) return
+  if (form.getAttribute('method') !== 'post' || form.hasAttribute('data-plain') || e.submitter?.formTarget) return
   e.preventDefault()
   if (form.dataset.confirm && !confirm(form.dataset.confirm)) return
   if (form.dataset.busy) return
@@ -412,7 +412,8 @@ document.addEventListener('submit', async (e) => {
   if (large) message = say('The file is larger than 1 MB.')
   else try {
     const plain = ![...data.values()].some((v) => v instanceof File)
-    const response = await fetch(form.action, { method: 'POST', body: plain ? new URLSearchParams(data) : data, headers: { 'x-form': '1' } })
+    // Not form.action: a button with the name "action" would stand in its place
+    const response = await fetch(e.submitter?.getAttribute('formaction') || form.getAttribute('action') || location.pathname + location.search, { method: 'POST', body: plain ? new URLSearchParams(data) : data, headers: { 'x-form': '1' } })
     if (response.ok) { location.assign(response.url); return }
     message = (await response.json()).error
   } catch { /* keep the message */ }

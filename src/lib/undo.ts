@@ -1,4 +1,5 @@
 import { type C, UserError } from '../types'
+import { isAuthor } from './access'
 import { me } from './auth'
 import { all, inDays, logEvent, now, one, run } from './db'
 
@@ -40,10 +41,26 @@ export interface UndoRow { id: string; submission_id: number | null; label: stri
 export const undoList = (c: C) => all<Omit<UndoRow, 'steps'>>(c.env.DB, `SELECT id, submission_id, label, created_at FROM undo u WHERE user_id = ? AND created_at > ?
   AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.undo = u.id AND (o.sent_at IS NOT NULL OR o.attempts > 0)) ORDER BY created_at DESC LIMIT 20`, me(c).id, inDays(-1))
 
+/** What only administrators may change. */
+const ADMIN: Table[] = ['users', 'settings', 'documents']
+/** Whoever takes a change back must still be allowed to make it. */
+async function allowed(c: C, u: UndoRow) {
+  const db = c.env.DB
+  const steps = JSON.parse(u.steps) as Step[]
+  const trashed = steps.flatMap((x) => (x.do === 'trash' ? [x.id] : []))
+  const admin = steps.some((x) => x.do !== 'trash' && ADMIN.includes(x.table)) || (trashed.length > 0 && !!(await one(db, "SELECT 1 FROM trash WHERE id IN (SELECT value FROM json_each(?)) AND kind IN ('submission', 'document')", JSON.stringify(trashed))))
+  if (admin && !me(c).is_admin) throw new UserError('Only an administrator can undo this.', 403)
+  const s = u.submission_id ? await one<{ id: number; submitter_id: number }>(db, 'SELECT id, submitter_id FROM submissions WHERE id = ?', u.submission_id) : null
+  if (s && await isAuthor(db, me(c), s)) throw new UserError('You are an author of this submission, so another editor must handle it.', 403)
+}
+/** A statement that stops the whole transaction when this finds a row. */
+const stopIf = (db: D1Database, found: string, ...values: Value[]) => db.prepare(`INSERT INTO undo (id, user_id, label, steps, created_at) SELECT 'stop', NULL, '', '', '' WHERE EXISTS (${found})`).bind(...values)
 const CHANGED = 'This can no longer be undone, because it has been changed again since.'
 /** Take a change back. Returns it, or explains why it is too late. */
 export async function takeBack(c: C, id: string, restore: (trash: number) => Promise<unknown>): Promise<UndoRow> {
   const db = c.env.DB
+  const before = UNDO_ID.test(id) ? await one<UndoRow>(db, 'SELECT * FROM undo WHERE id = ? AND user_id = ?', id, me(c).id) : null
+  if (before) await allowed(c, before)
   // Claimed first, so that a double click cannot undo twice
   const u = UNDO_ID.test(id) ? await one<UndoRow>(db, 'DELETE FROM undo WHERE id = ? AND user_id = ? AND created_at > ? RETURNING *', id, me(c).id, inDays(-1)) : null
   if (!u) throw new UserError('This was undone already, or is more than a day old.', 409)
@@ -66,6 +83,11 @@ export async function takeBack(c: C, id: string, restore: (trash: number) => Pro
     if (found.some((r) => !r.results.length)) throw new UserError(CHANGED, 409)
     for (const x of steps) if (x.do === 'trash') await restore(x.id)
     await db.batch([...steps.flatMap((x) => {
+      // Looked at again in the same moment as the change, because someone may have been faster
+      if (x.do === 'insert' || x.do === 'replace' || x.do === 'trash') return []
+      const w = matches(x.where)
+      return [stopIf(db, `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${name(x.table)} WHERE ${w.sql})`, ...w.values)]
+    }), ...steps.flatMap((x) => {
       if (x.do === 'set') {
         const w = matches(x.where)
         return [db.prepare(`UPDATE ${name(x.table)} SET ${Object.keys(x.values).map((k) => `${name(k)} = ?`).join(', ')} WHERE ${w.sql}`).bind(...Object.values(x.values), ...w.values)]
@@ -73,7 +95,10 @@ export async function takeBack(c: C, id: string, restore: (trash: number) => Pro
       if (x.do === 'remove') { const w = matches(x.where); return [db.prepare(`DELETE FROM ${name(x.table)} WHERE ${w.sql}`).bind(...w.values)] }
       if (x.do === 'replace') return [db.prepare(`DELETE FROM ${name(x.table)}`), ...insertRows(db, x.table, x.rows)]
       return x.do === 'insert' ? insertRows(db, x.table, x.rows) : []
-    }), db.prepare('DELETE FROM outbox WHERE undo = ?').bind(id), ...(u.submission_id ? [logEvent(db, u.submission_id, me(c).id, `Undone: ${u.label}`)] : [])])
+    }),
+    // An article cannot go back into an issue that has been published since
+    ...steps.flatMap((x) => (x.do === 'set' && x.table === 'submissions' && x.where.id ? [stopIf(db, "SELECT 1 FROM submissions s LEFT JOIN issues i ON i.id = s.issue_id WHERE s.id = ? AND s.status = 'scheduled' AND (i.id IS NULL OR i.published_at IS NOT NULL)", x.where.id)] : [])),
+    db.prepare('DELETE FROM outbox WHERE undo = ?').bind(id), ...(u.submission_id ? [logEvent(db, u.submission_id, me(c).id, `Undone: ${u.label}`)] : [])])
   } catch (e) {
     await run(db, "UPDATE outbox SET next_at = ? WHERE undo = ? AND next_at = '9999'", now(), id)
     if (/constraint failed/i.test(String(e))) throw new UserError(CHANGED, 409)

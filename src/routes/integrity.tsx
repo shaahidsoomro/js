@@ -133,9 +133,10 @@ integrity.post('/editor/reviewers/:id/identity', async (c) => {
 // ---------- Cases ----------
 interface Case { id: number; kind: keyof typeof KINDS; title: string; concern: string; source: keyof typeof SOURCES; submission_id: number | null; restricted: number; about_id: number | null; owner_id: number | null; status: 'open' | 'closed'; outcome: string; next_on: string; created_at: string; closed_at: string | null; paper: string | null; owner: string | null }
 interface Entry extends FileRow { case_id: number; by_name: string; what: 'note' | 'step' | 'letter' | 'file' | 'change'; step: number | null; body: string; recipient: string; digest: string }
-/** SQL: the case (k) may be seen by the person ?2 who is an administrator when ?3 is 1. Authors of the paper and the person concerned never see it. */
-const SEES = `(k.restricted = 0 OR ?3 = 1 OR k.owner_id = ?2) AND COALESCE(k.about_id, 0) <> ?2
-  AND NOT EXISTS (SELECT 1 FROM submissions q WHERE q.id = k.submission_id AND (q.submitter_id = ?2 OR EXISTS (SELECT 1 FROM authors x JOIN users me ON me.id = ?2 WHERE x.submission_id = q.id AND x.email = me.email)))`
+/** SQL: the case (k) may be seen by the person `me`, who is an administrator when `admin` is 1. Authors of the paper and the person concerned never see it. */
+export const sees = (me: string, admin: string) => `(k.restricted = 0 OR ${admin} = 1 OR k.owner_id = ${me}) AND COALESCE(k.about_id, 0) <> ${me}
+  AND NOT EXISTS (SELECT 1 FROM submissions q WHERE q.id = k.submission_id AND (q.submitter_id = ${me} OR EXISTS (SELECT 1 FROM authors x JOIN users who ON who.id = ${me} WHERE x.submission_id = q.id AND x.email = who.email)))`
+const SEES = sees('?2', '?3')
 const casesOf = (c: C, where: string, value: string | number) => all<Case>(c.env.DB, `SELECT k.*, s.title AS paper, u.given_name || ' ' || u.family_name AS owner FROM cases k LEFT JOIN submissions s ON s.id = k.submission_id LEFT JOIN users u ON u.id = k.owner_id
   WHERE (?1 = ?1) AND ${SEES} AND ${where} ORDER BY k.status = 'closed', k.next_on = '', k.next_on, k.id DESC LIMIT 300`, 0, me(c).id, me(c).is_admin, value)
 /** Cases with something to do today, for the start page. */

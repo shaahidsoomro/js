@@ -3,6 +3,7 @@ import { Unreadable, withoutNames } from './anonymous'
 import { restore } from './backup'
 import { now } from './db'
 import { t } from './i18n'
+import { put } from './store'
 
 const MAX_BYTES = 1024 * 1024
 const TYPES: Record<string, string> = {
@@ -32,7 +33,7 @@ export async function storeFile(c: C, value: unknown, submission: number, kind: 
   const digest = kind === 'manuscript' ? Buffer.from(await crypto.subtle.digest('SHA-256', content)).toString('hex') : ''
   const key = `submissions/${submission}/${crypto.randomUUID()}.${extension}`
   try {
-    await c.env.FILES.put(key, content)
+    await put(c.env, key, content)
   } catch (e) {
     console.error(e)
     throw new UserError(t('The file could not be stored. Please try again later, or write to the editorial office.'), 503)

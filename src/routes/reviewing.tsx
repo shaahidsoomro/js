@@ -77,7 +77,6 @@ export async function invite(c: C, s: Submission) {
     if (await isAuthor(db, { id: 0, email: address }, s)) throw new UserError('This person is an author of the submission.')
     await run(db, 'INSERT INTO users (email, given_name, family_name, is_reviewer, created_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT (email) DO UPDATE SET is_reviewer = 1', address, ...person, now())
     reviewer = await one<User>(db, 'SELECT * FROM users WHERE email = ? AND disabled = 0', address)
-    if (reviewer && !reviewer.verified_at) link = `${origin(c)}/reset?token=${await issueToken(db, reviewer.id, 'password', Math.min(days, 30))}`
   }
   if (!reviewer) throw new UserError('This person cannot review at the moment.')
   if (await isAuthor(db, reviewer, s)) throw new UserError('This person is an author of the submission.')
@@ -89,12 +88,18 @@ export async function invite(c: C, s: Submission) {
   const review = await one<{ id: number }>(db, `INSERT INTO reviews (submission_id, reviewer_id, round, due_at, invited_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (submission_id, reviewer_id, round) DO UPDATE SET status = 'invited', due_at = excluded.due_at, invited_at = excluded.invited_at, reminded_at = NULL, late_reminders = 0, asked_again = 0 WHERE status IN ('declined', 'cancelled') RETURNING id`, s.id, reviewer.id, s.round, inDays(days), now())
   if (!review) throw new UserError('This person has already been invited for this round.', 409)
+  // Also for someone from the list who has never signed in
+  if (!reviewer.verified_at) link = `${origin(c)}/reset?token=${await issueToken(db, reviewer.id, 'password', Math.min(days, 30))}`
   const undo = keeps(c)
   const { id: _, ...values } = before ?? { id: 0 }
   const where = { id: review.id, status: 'invited' }
   // The submission stays in review, because someone else may have been invited since
-  await commit(db, [move(db, s.id, ['submitted', 'in_review'], 'in_review'), ...(undo ? [undoable(c, undo, `Invitation of ${nameOf(reviewer)}`, [before ? { do: 'set', table: 'reviews', where, values } : { do: 'remove', table: 'reviews', where }], s.id)] : []), logEvent(db, s.id, me(c).id, `Reviewer invited${before ? ' again' : ''}: ${nameOf(reviewer)}${conflicts.length ? ` (despite: ${conflicts.join('; ')})` : ''}`),
-    mail(db, reviewer, 'invitation', { title: s.title, id: String(s.id), ...inLetters(s.review_type), ...signed(me(c)), respond_by: mailDate(inDays(Math.min(days, 7))), due: mailDate(inDays(days)), abstract: s.abstract, password_link: link }, `${origin(c)}/reviews/${review.id}`, undo)])
+  try { await commit(db, [move(db, s.id, ['submitted', 'in_review'], 'in_review'), ...(undo ? [undoable(c, undo, `Invitation of ${nameOf(reviewer)}`, [before ? { do: 'set', table: 'reviews', where, values } : { do: 'remove', table: 'reviews', where }], s.id)] : []), logEvent(db, s.id, me(c).id, `Reviewer invited${before ? ' again' : ''}: ${nameOf(reviewer)}${conflicts.length ? ` (despite: ${conflicts.join('; ')})` : ''}`),
+    mail(db, reviewer, 'invitation', { title: s.title, id: String(s.id), ...inLetters(s.review_type), ...signed(me(c)), respond_by: mailDate(inDays(Math.min(days, 7))), due: mailDate(inDays(days)), abstract: s.abstract, password_link: link }, `${origin(c)}/reviews/${review.id}`, undo)]) } catch (e) {
+    // The author withdrew at the same moment, or something else failed: nobody is invited to a paper that has moved on
+    await (before ? run(db, `UPDATE reviews SET ${Object.keys(values).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...Object.values(values), review.id) : run(db, 'DELETE FROM reviews WHERE id = ?', review.id))
+    throw e
+  }
   return undo
 }
 

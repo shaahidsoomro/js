@@ -21,11 +21,11 @@ import { inspect } from '../lib/checks'
 import { drafted, draftOf, dropDraft } from '../lib/drafts'
 import { newUndo, undoable } from '../lib/undo'
 import { canDiscard, discard } from '../lib/trash'
-import { Office, Rare, type Task, Flow, Tasks } from '../views/office'
+import { Office, Pager, pageOf, Rare, type Task, Flow, Tasks } from '../views/office'
 import { DraftNote } from './drafts'
 import { Checks, checksOf } from './indexing'
 import { PdfChecks } from './identifiers'
-import { Handler, ownOnly, type Row, rowsOf, Views } from './stages'
+import { Handler, MOST, ownOnly, type Row, rowsOf, Views } from './stages'
 import { clearToPublish } from '../lib/publish'
 import { pagesOf } from './issues'
 import { DECISIONS, letters } from './office'
@@ -83,7 +83,7 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   add(review.filter((x) => !x.waiting && x.done < 2 && !(x.guests && x.moved > inDays(-14))), some('manuscript has nobody reviewing it', 'manuscripts have nobody reviewing them'), 'It has fewer than two reviews for this round.', 'Invite a reviewer')
   if (paying?.n) tasks.push({ title: some('payment or waiver to check', 'payments or waivers to check')(paying.n), text: 'The author cannot go on until you answer.', action: 'Check it', link: `/editor/submissions/${paying.id}` })
   const accepted = rows.filter((x) => x.status === 'accepted')
-  add(accepted.filter((x) => !x.staff_id && (x.stage === 'copyediting' || x.stage === 'typesetting')), some('accepted article has no copyeditor', 'accepted articles have no copyeditor'), 'Assign someone, or do the step yourself.', 'Assign')
+  add(accepted.filter((x) => !x.staff && (x.stage === 'copyediting' || x.stage === 'typesetting')), some('accepted article has no copyeditor', 'accepted articles have no copyeditor'), 'Assign someone, or do the step yourself.', 'Assign')
   add(accepted.filter((x) => x.stage === 'ready'), some('article is ready for an issue', 'articles are ready for an issue'), 'The author has approved the proof.', 'Choose an issue')
   const issues = [...new Set(rows.filter((x) => x.status === 'scheduled').map((x) => x.issue_id))].filter((n) => !dated.some((i) => i.id === n))
   if (issues.length) tasks.push({ title: some('issue is waiting to be published', 'issues are waiting to be published')(issues.length), text: 'Check the contents, then publish it when it is complete.', action: 'Publish this issue', link: `/editor/issues/${issues[0]}/publish` })
@@ -130,14 +130,16 @@ editor.get('/editor', async (c) => {
   const db = c.env.DB
   const status = Object.hasOwn(STATUS, c.req.query('status') ?? '') ? (c.req.query('status') as Status) : null
   const own = ownOnly(c)
+  const page = pageOf(c)
   const [counts, rows, queue, box] = await Promise.all([
     all<{ status: Status; n: number }>(db, `SELECT status, COUNT(*) AS n FROM submissions s ${own ? `WHERE ${HANDLER} = ?` : ''} GROUP BY status`, ...(own ? [me(c).id] : [])),
-    rowsOf(c, status, own),
+    rowsOf(c, status, own, page),
     one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM outbox WHERE sent_at IS NULL AND digest = ''"),
     mailbox(c.env),
   ])
   const n = (s: Status) => counts.find((x) => x.status === s)?.n ?? 0
-  const home = !status && !own
+  const home = !status && !own && page === 1
+  const total = status ? n(status) : counts.reduce((sum, x) => sum + (['published', 'declined', 'withdrawn'].includes(x.status) ? 0 : x.n), 0)
   const [tasks, lately] = home ? await Promise.all([tasksOf(c, rows, box), latest(c)]) : [[], null]
   return c.html(<Office c={c} title="Editorial office">
     <div class="page-head"><h1>{home ? 'Editorial office' : 'Submissions'}</h1></div>
@@ -145,7 +147,7 @@ editor.get('/editor', async (c) => {
     {!c.get('practice') && !!me(c).is_admin && !me(c).totp_on && <p class="warning">Your account can open and change everything here, and only a password protects it. <a href="/profile/two-step">Turn on two-step sign-in</a></p>}
     {!!box?.backup && !!box.data_error && <p class="warning">The daily backup of the database has a problem: {box.data_error}</p>}
     {!!box?.backup_error && <p class="warning">The backup of uploaded files has a problem: {box.backup_error}</p>}
-    {lately && <><Tasks tasks={tasks} />
+    {lately && <><Tasks tasks={tasks} />{total > MOST && <p class="warning">The tasks come from the {MOST} open submissions that changed last. Older ones are on the next page of the list below.</p>}
       <section class="area" aria-labelledby="flow"><h2 id="flow">Where the papers are</h2><Flow label="Submissions by stage" items={(['submitted', 'in_review', 'revisions', 'accepted', 'scheduled', 'published'] as const).map((x) => ({ name: x === 'submitted' ? 'New' : STATUS[x][0], n: n(x), link: `/editor?status=${x}` }))} /></section>
       <div class="halves"><div class="stack"><Dates {...lately} />{lately.site && <Site c={c} site={lately.site} box={box} />}</div><Happened {...lately} /></div>
       <h2 class="list-title">Open submissions</h2></>}
@@ -154,7 +156,7 @@ editor.get('/editor', async (c) => {
     <div class="panel">{rows.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Editor</th><th scope="col">Reviews</th><th scope="col">Updated</th></tr></thead><tbody>
       {rows.map((s) => <tr><td class="mono">{s.id}</td><th scope="row">{s.mine ? <>{s.title}<br /><small class="muted">You are an author, so another editor handles this.</small></> : <a href={`/editor/submissions/${s.id}`}>{s.title}</a>}</th><td><StatusTag status={s.status} />{s.status === 'accepted' && s.stage && <><br /><small class="muted">{STAGES[s.stage]}</small></>}</td>
         <td>{s.mine ? '' : <Handler c={c} s={s} />}</td><td>{s.mine ? '' : <>{s.done} done, {s.waiting} open {s.late > 0 && <span class="status bad">{s.late} overdue</span>}</>}</td><td class="mono">{day(s.updated_at)}</td></tr>)}
-    </tbody></table></div> : <p class="muted">Nothing here.</p>}</div>
+    </tbody></table></div> : <p class="muted">Nothing here.</p>}<Pager page={page} size={MOST} total={total} link={`/editor?${status ? `status=${status}&` : ''}${own ? 'mine=1&' : ''}`} /></div>
   </Office>)
 })
 
@@ -201,7 +203,7 @@ editor.get('/editor/submissions/:id', async (c) => {
         <div data-letters hidden><div class="field"><label for="f-letter">Start from a letter</label><select id="f-letter" name="letter"><option value="">Choose…</option>{templates.map((l) => <option value={l.id} data-decision={l.decision} data-body={fill(c.get('settings'), l.body).replaceAll('{title}', s.title)}>{l.name}</option>)}</select><small><a href="/editor/letters">Change the letters</a></small></div></div>
         <Field label="Decision" name="decision" value={Object.hasOwn(DECISIONS, asked) ? asked : drafted(draft, 'decision')} options={[['', 'Choose…'], ...Object.entries(DECISIONS)]} /><Field label="Message to the author" name="message" value={chosen?.message ?? drafted(draft, 'message')} rows={12} max={20000} hint="The email adds a greeting, the decision, the reviewers' comments for this round without their names, and your signature. Open reviews are cancelled." /><Field label="Revision due" name="due_on" type="date" value={drafted(draft, 'due_on') || day(inDays(REVISION_DAYS))} optional hint="Only used when you ask for revisions." /><div class="row"><button class="button">Record decision</button><button class="button quiet" formaction={`/editor/submissions/${s.id}/decide/preview`} formtarget="_blank">Preview the email</button></div></form>}
       {s.status === 'accepted' && <section class="panel"><h2>Production</h2><Steps stage={s.stage} />
-        <Rare c={c} label="Choose the copyeditor or change the step" open={!s.staff_id}><form method="post" action={`/editor/submissions/${s.id}/stage`} class="fields"><input type="hidden" name="from" value={s.stage} /><div class="pair"><Field label="Copyeditor" name="staff" value={s.staff_id ?? ''} optional options={[['', 'No one yet'], ...staff.map((u) => [u.id, `${u.given_name} ${u.family_name}`] as const)]} hint="Give people the Copyeditor role under People." /><Field label="Step" name="stage" value={s.stage} options={Object.entries(STAGES)} hint="Steps normally move on by themselves. Change this to repeat or skip one. Whoever has to act next gets an email." /></div><div><button class="button quiet">Save</button></div></form></Rare>
+        <Rare c={c} label="Choose the copyeditor or change the step" open={!staff.some((u) => u.id === s.staff_id)}><form method="post" action={`/editor/submissions/${s.id}/stage`} class="fields"><input type="hidden" name="from" value={s.stage} /><div class="pair"><Field label="Copyeditor" name="staff" value={s.staff_id ?? ''} optional options={[['', 'No one yet'], ...staff.map((u) => [u.id, `${u.given_name} ${u.family_name}`] as const)]} hint="Give people the Copyeditor role under People." /><Field label="Step" name="stage" value={s.stage} options={Object.entries(STAGES)} hint="Steps normally move on by themselves. Change this to repeat or skip one. Whoever has to act next gets an email." /></div><div><button class="button quiet">Save</button></div></form></Rare>
         {s.stage !== 'ready' && <details><summary>Do this step yourself</summary><SendForm s={s} /></details>}</section>}
       {notes.length > 0 && <section class="panel"><h2>Production messages</h2><Notes notes={notes} /></section>}
       {production && <form method="post" action={`/editor/submissions/${s.id}/production`} enctype="multipart/form-data" class="panel fields" data-go={asked === 'schedule' ? '' : undefined}><div class="row"><h2>Publication</h2>{s.status === 'scheduled' && <a class="button quiet small" href={`/editor/submissions/${s.id}/preview`}>Preview the article</a>}</div>
@@ -538,9 +540,10 @@ const ROLES = [['is_admin', 'Administrator'], ['is_editor', 'Editor'], ['is_revi
 const roleName = (label: string) => label.split(':')[0]
 editor.get('/editor/users', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100)
-  const users = await all<User>(c.env.DB, "SELECT * FROM users WHERE ? = '' OR instr(lower(email || ' ' || given_name || ' ' || family_name), lower(?)) ORDER BY is_admin DESC, is_editor DESC, family_name LIMIT 200", q, q)
+  const page = pageOf(c)
+  const users = await all<User & { total: number }>(c.env.DB, "SELECT *, COUNT(*) OVER () AS total FROM users WHERE ? = '' OR instr(lower(email || ' ' || given_name || ' ' || family_name), lower(?)) ORDER BY is_admin DESC, is_editor DESC, family_name, id LIMIT 200 OFFSET ?", q, q, (page - 1) * 200)
   return c.html(<Office c={c} title="People"><div class="page-head"><h1>People</h1></div><form class="panel row" role="search"><label class="sr" for="uq">Search people</label><input id="uq" name="q" type="search" value={q} placeholder="Name or email" style="flex:1;width:auto" /><button class="button">Search</button></form>
-    <div class="panel scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th></tr></thead><tbody>{users.map((u) => <tr><th scope="row"><a href={`/editor/users/${u.id}`}>{u.family_name}, {u.given_name}</a></th><td>{u.email}{!u.verified_at && <> <span class="status act">Not confirmed</span></>}{!!u.totp_on && <> <span class="status good">Two-step</span></>}</td><td>{u.disabled ? <span class="status bad">Disabled</span> : ROLES.filter(([k]) => u[k]).map(([, l]) => roleName(l)).join(', ') || 'Author'}</td></tr>)}</tbody></table></div>
+    <div class="panel scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th></tr></thead><tbody>{users.map((u) => <tr><th scope="row"><a href={`/editor/users/${u.id}`}>{u.family_name}, {u.given_name}</a></th><td>{u.email}{!u.verified_at && <> <span class="status act">Not confirmed</span></>}{!!u.totp_on && <> <span class="status good">Two-step</span></>}</td><td>{u.disabled ? <span class="status bad">Disabled</span> : ROLES.filter(([k]) => u[k]).map(([, l]) => roleName(l)).join(', ') || 'Author'}</td></tr>)}</tbody></table><Pager page={page} size={200} total={users[0]?.total ?? 0} link={`/editor/users?${q ? `q=${encodeURIComponent(q)}&` : ''}`} /></div>
     <form method="post" class="panel fields"><h2>Add a person</h2><div class="pair"><Field label="Given name" name="given_name" max={100} /><Field label="Family name" name="family_name" max={100} /></div><Field label="Email" name="email" type="email" />{ROLES.map(([k, l]) => <Check name={k} label={l} />)}<div><button class="button">Add and send invitation</button></div></form></Office>)
 })
 editor.post('/editor/users', async (c) => {
@@ -683,6 +686,9 @@ editor.post('/editor/emails/:key', async (c) => {
 
 // ---------- Settings ----------
 const stopped = (m: { attempts: number }) => m.attempts >= MAX_ATTEMPTS
+/** Messages to reviewers and editors are named by their kind only: their subject would tell an administrator what happens to their own paper. */
+const open = (m: { template: string }) => isMessage(m.template) && ['Accounts', 'Authors', 'Readers'].includes(MESSAGES[m.template].group)
+const subjectFor = (m: { template: string; subject: string }) => (open(m) || !isMessage(m.template) ? m.subject : MESSAGES[m.template].name)
 const mailReturn = (c: C) => `${origin(c)}/editor/settings/mail/return`
 editor.get('/editor/settings', async (c) => {
   const s: Settings = c.get('settings')
@@ -706,8 +712,8 @@ editor.get('/editor/settings', async (c) => {
       <Check name="accepting" checked={s.accepting === '1'} label="Accept new submissions" /><Check name="launched" checked={s.launched === '1'} label="The journal is launched: let search engines list this site" /><div><button class="button">Save settings</button></div></form>
     <section class="panel"><h2>Sections</h2><p>New submissions go to the editor of their section. A section without one sends them to every editor, and so does a submission that its section's editor wrote. The sections the journal started with are translated already, so their Urdu fields can stay empty.</p><div class="stack">{[...sections, { id: 0, title: '', description: '', title_ur: '', description_ur: '', position: sections.length + 1, open: 1, editor_id: null }].map((x) => <form method="post" action={`/editor/settings/sections/${x.id || 'new'}`} class="pair" style="align-items:end"><Field label={x.id ? 'Title' : 'New section'} name="title" id={`sec-${x.id}`} value={x.title} /><Field label="Order" name="position" id={`pos-${x.id}`} type="number" value={x.position} min={0} /><Field label="Description" name="description" id={`desc-${x.id}`} value={x.description} max={300} optional /><Field label="Title in Urdu" name="title_ur" id={`sec-ur-${x.id}`} value={x.title_ur} max={100} optional /><Field label="Description in Urdu" name="description_ur" id={`desc-ur-${x.id}`} value={x.description_ur} max={300} optional /><Field label="Editor" name="editor" id={`ed-${x.id}`} value={x.editor_id ?? ''} optional options={[['', 'Every editor'], ...editors.map((e) => [e.id, `${e.given_name} ${e.family_name}`] as const)]} /><Check name="open" checked={!!x.open} label="Open for submissions" /><button class="button quiet">{x.id ? 'Save' : 'Add'}</button></form>)}</div></section>
     <section class="panel" id="waiting"><h2>Waiting email</h2>{queue.some(stopped) && <div class="warning row"><p>The site tried some messages {MAX_ATTEMPTS} times and has stopped. Put right what the last error says, then send them again. If a message holds a link to sign in or confirm an address, the link may have expired.</p><form method="post" action="/editor/settings/mail/again"><button class="button small">Send all of them again</button></form></div>}
-      {queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Message</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{m.subject}{stopped(m) && <><br /><small class="muted">{isMessage(m.template) && ['Accounts', 'Authors', 'Readers'].includes(MESSAGES[m.template].group) ? `To ${m.recipient}` : 'To an editor, reviewer or copyeditor'}</small></>}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}{stopped(m) && <> <span class="status bad">Stopped</span></>}</td>
-        <td>{m.last_error}{stopped(m) && <div class="card-actions"><form method="post" action="/editor/settings/mail/again"><input type="hidden" name="message" value={m.id} /><button class="button small">Send again<span class="sr">: {m.subject}</span></button></form><form method="post" action="/editor/settings/mail/drop" data-confirm="Delete this message? The person will not get it."><input type="hidden" name="message" value={m.id} /><button class="button danger small">Delete<span class="sr">: {m.subject}</span></button></form></div>}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
+      {queue.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">Message</th><th scope="col">Created</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead><tbody>{queue.map((m) => <tr><th scope="row">{subjectFor(m)}{stopped(m) && <><br /><small class="muted">{open(m) ? `To ${m.recipient}` : 'To an editor, reviewer or copyeditor'}</small></>}</th><td class="mono">{day(m.created_at)}</td><td>{m.attempts}{stopped(m) && <> <span class="status bad">Stopped</span></>}</td>
+        <td>{m.last_error}{stopped(m) && <div class="card-actions"><form method="post" action="/editor/settings/mail/again"><input type="hidden" name="message" value={m.id} /><button class="button small">Send again<span class="sr">: {subjectFor(m)}</span></button></form><form method="post" action="/editor/settings/mail/drop" data-confirm="Delete this message? The person will not get it."><input type="hidden" name="message" value={m.id} /><button class="button danger small">Delete<span class="sr">: {subjectFor(m)}</span></button></form></div>}</td></tr>)}</tbody></table></div> : <p class="muted">No messages are waiting.</p>}</section></Office>)
 })
 editor.post('/editor/settings', async (c) => {
   const f = await readForm(c)

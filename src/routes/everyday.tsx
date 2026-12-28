@@ -81,6 +81,8 @@ everyday.get('/editor/search', async (c) => {
 })
 
 // ---------- Undo and trash ----------
+/** SQL: the thing in the trash (t) is a paper that the person ?1 with the address ?2 sent or wrote. */
+const OWN = `(t.kind = 'submission' AND (json_extract(t.data, '$.row.submitter_id') = ?1 OR EXISTS (SELECT 1 FROM json_each(t.data, '$.parts.authors') a WHERE json_extract(a.value, '$.email') = ?2)))`
 const KINDS: Record<TrashKind, [string, (id: number) => string]> = { announcement: ['Announcement', (n) => `/editor/announcements/${n}`], letter: ['Letter', (n) => `/editor/letters/${n}`], issue: ['Issue', (n) => `/editor/issues/${n}`], document: ['Document', () => '/publisher/office/documents'], submission: ['Submission', (n) => `/editor/submissions/${n}`] }
 everyday.post('/editor/undo/:id', async (c) => {
   const u = await takeBack(c, c.req.param('id'), (item) => restoreItem(c.env.DB, item))
@@ -89,17 +91,18 @@ everyday.post('/editor/undo/:id', async (c) => {
 })
 everyday.get('/editor/trash', async (c) => {
   const admin = !!me(c).is_admin
-  const [undo, items] = await Promise.all([undoList(c), all<TrashItem>(c.env.DB, "SELECT t.id, t.kind, t.item, t.name, t.deleted_at, u.given_name || ' ' || u.family_name AS by FROM trash t LEFT JOIN users u ON u.id = t.user_id WHERE t.kind NOT IN ('submission', 'document') OR ? = 1 ORDER BY t.deleted_at DESC LIMIT 200", admin ? 1 : 0)])
+  const [undo, items] = await Promise.all([undoList(c), all<TrashItem & { mine: number }>(c.env.DB, `SELECT t.id, t.kind, t.item, t.name, t.deleted_at, ${OWN} AS mine, u.given_name || ' ' || u.family_name AS by FROM trash t LEFT JOIN users u ON u.id = t.user_id WHERE t.kind NOT IN ('submission', 'document') OR ?3 = 1 ORDER BY t.deleted_at DESC LIMIT 200`, me(c).id, me(c).email, admin ? 1 : 0)])
   return c.html(<Office c={c} title="Undo and trash"><div class="page-head"><h1>Undo and trash</h1></div>
     <section class="panel"><h2>Your latest changes</h2>{undo.length ? <ul class="lights bare">{undo.map((u) => <li><span class="mono muted">{u.created_at.slice(11, 16)} UTC</span><div><h3>{u.label}</h3></div><form method="post" action={`/editor/undo/${u.id}`}><button class="button quiet small">Undo<span class="sr">: {u.label}</span></button></form></li>)}</ul> : <p class="muted">Nothing to undo.</p>}
       <p class="muted">Changes can be undone for a day. A change that sends an email can be undone until the email leaves, ten minutes later. Publishing cannot be undone.</p></section>
     <section class="panel"><h2>Trash</h2>{items.length ? <ul class="lights bare">{items.map((x) => <li><span class="status">{KINDS[x.kind][0]}</span><div><h3 dir="auto">{x.name}</h3><p>Deleted by {x.by ?? 'someone'} on <When at={x.deleted_at} /></p></div>
-      <div class="row"><form method="post" action={`/editor/trash/${x.id}/restore`}><button class="button small">Restore<span class="sr">: {x.name}</span></button></form>{admin && <form method="post" action={`/editor/trash/${x.id}/delete`} data-confirm="Delete this for good? It cannot be restored afterwards."><button class="button danger small">Delete for good<span class="sr">: {x.name}</span></button></form>}</div></li>)}</ul> : <p class="muted">The trash is empty.</p>}
+      {x.mine ? <p class="muted">You are an author of this, so another administrator decides.</p> : <div class="row"><form method="post" action={`/editor/trash/${x.id}/restore`}><button class="button small">Restore<span class="sr">: {x.name}</span></button></form>{admin && <form method="post" action={`/editor/trash/${x.id}/delete`} data-confirm="Delete this for good? It cannot be restored afterwards."><button class="button danger small">Delete for good<span class="sr">: {x.name}</span></button></form>}</div>}</li>)}</ul> : <p class="muted">The trash is empty.</p>}{items.length === 200 && <p class="muted">Only the latest 200 are shown.</p>}
       <p class="muted">Everything here is deleted for good after {TRASH_DAYS} days, with its files.</p></section></Office>)
 })
 const itemOf = async (c: C) => {
-  const x = await one<TrashItem>(c.env.DB, 'SELECT * FROM trash WHERE id = ?', id(c))
+  const x = await one<TrashItem & { mine: number }>(c.env.DB, `SELECT t.*, ${OWN} AS mine FROM trash t WHERE t.id = ?3`, me(c).id, me(c).email, id(c))
   if (!x || ((x.kind === 'submission' || x.kind === 'document') && !me(c).is_admin)) throw new UserError('This is no longer in the trash.', 404)
+  if (x.mine) throw new UserError('You are an author of this submission, so another administrator must decide about it.', 403)
   return x
 }
 everyday.post('/editor/trash/:id/restore', async (c) => {

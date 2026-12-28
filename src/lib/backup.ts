@@ -161,13 +161,19 @@ export async function checkBackup(env: Env) {
   }
 }
 
-/** Delete the copies of files that were deleted for good. What Drive refuses stays, and is reported. */
-export async function dropCopies(env: Env, ids: string[]) {
-  const box = ids.length ? await ready(env) : null
+/** Note copies whose files were deleted for good. Batch it with that deletion. */
+export const forgetCopies = (db: D1Database, ids: string[]) => db.prepare('INSERT OR IGNORE INTO old_copies (backup_id, created_at) SELECT value, ? FROM json_each(?)').bind(now(), JSON.stringify(ids.filter(Boolean)))
+/** Delete those copies, a few at a time. What Drive refuses stays noted and is tried again each day, also when the backup was off in the meantime. */
+export async function clearCopies(env: Env) {
+  const old = await all<{ backup_id: string }>(env.DB, 'SELECT backup_id FROM old_copies ORDER BY created_at LIMIT 15')
+  const box = old.length ? await ready(env) : null
   if (!box) return
   try {
     const token = await accessToken(env, box)
-    for (const id of ids) await drive(token, `${DRIVE}/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((e) => { if (e.status !== 404) throw e })
+    for (const { backup_id: id } of old) {
+      await drive(token, `${DRIVE}/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((e) => { if (e.status !== 404) throw e })
+      await run(env.DB, 'DELETE FROM old_copies WHERE backup_id = ?', id)
+    }
   } catch (e) { console.error(e) }
 }
 

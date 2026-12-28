@@ -35,7 +35,7 @@ guests.get('/guest/:id', async (c) => {
     <div class="page-head"><div><h1 dir="auto">{i.title || issueName(i)}</h1><p class="muted">{issueName(i)}. You are a guest editor.{!i.published_at && i.call_until && ` Authors can send papers until ${date(i.call_until)}.`}</p></div></div>
     <section class="panel"><h2>Papers</h2>{papers.length ? <div class="scroll" tabindex={0} role="region" aria-label="Table"><table><thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Reviews</th><th scope="col">Next</th><th scope="col">Updated</th></tr></thead><tbody>
       {papers.map((s) => <tr><td class="mono">{s.id}</td><th scope="row" dir="auto">{s.mine ? <>{s.title}<br /><small class="muted">You are an author, so the journal's editors handle this.</small></> : <a href={`/guest/papers/${s.id}`}>{s.title}</a>}</th><td><StatusTag status={s.status} /></td><td>{s.mine ? '' : <>{s.done} done, {s.waiting} open</>}</td><td>{s.mine ? '' : next(s)}</td><td class="mono">{day(s.updated_at)}</td></tr>)}
-    </tbody></table></div> : <p class="muted">No papers yet. You get an email when one arrives.</p>}</section></Page>)
+    </tbody></table></div> : <p class="muted">No papers yet. You get an email when one arrives.</p>}{papers.length === 200 && <p class="muted">Only 200 papers are shown, those under review first.</p>}</section></Page>)
 })
 
 guests.get('/guest/papers/:id', async (c) => {

@@ -7,9 +7,9 @@ import { active } from '../plugins'
 
 /** Refuses when a plugin, such as the publication fee, still holds an article back. */
 export const clearToPublish = async (c: C, items: Submission[]) => {
-  for (const s of items) for (const p of active(c.get('settings'))) {
-    const reason = await p.blocks?.(c.env.DB, s)
-    if (reason) throw new UserError(`${s.title}: ${reason}`, 409)
+  for (const p of active(c.get('settings'))) for (const [n, reason] of await p.blocks?.(c.env.DB, items) ?? []) {
+    const s = items.find((x) => x.id === n)
+    if (s) throw new UserError(`${s.title}: ${reason}`, 409)
   }
 }
 

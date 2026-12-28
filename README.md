@@ -84,7 +84,7 @@ Delete `restore.sql` and the JSON file afterwards: they show who reviewed what.
 
 ### Two-step sign-in
 
-Anyone can turn it on under **Profile**, and every administrator should. It works with any authenticator app. Someone who has lost both the phone and the recovery codes needs an administrator, who can turn it off under **People**. Five wrong codes in a row close the account to codes from the app for 15 minutes, then for twice as long each time, up to a day, and its owner gets an email; recovery codes keep working. If the only administrator is locked out:
+Anyone can turn it on under **Profile**, and every administrator should. It works with any authenticator app. Someone who has lost both the phone and the recovery codes needs an administrator, who can turn it off under **People**. Five wrong codes in a row close the account to codes from the app for 15 minutes, then for twice as long each time, up to a day, and its owner gets an email; recovery codes keep working. Ten wrong passwords in a row close an address to password sign-in for five minutes, then for up to an hour, whichever computers they came from; a link from *Forgot your password?* or Google still opens the account. If the only administrator is locked out:
 
 ```
 npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, totp_secret = '' WHERE email = '...'"
@@ -117,6 +117,9 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 - **Reminders to reviewers:** three days before the deadline; once after a week without an answer to the invitation; and after the deadline up to three times, at least five days apart. Editors can also send one with *Remind*, at most once a day. If the day's work fails, the site tries it again after an hour
 - **Email that fails** is tried six times. After that it waits under **Settings > Waiting email**, where an administrator can send it again or delete it
 - **Production steps:** when an editor changes the step by hand or on the board, the author or the copyeditor who has to act gets an email, held for ten minutes so that it can be undone
+- **Files** that no form ended up using are deleted after a day. Copies in Google Drive of files deleted for good are removed too; what Drive refuses is tried again each day and shown under **Setup and health**
+- **Undo** needs the same rights as the change itself, and never puts an article back into an issue that has been published
+- **Own papers:** an administrator cannot restore or delete a paper they wrote, and the log leaves out integrity cases that are kept from them
 - **Dates** are those of Pakistan, also in citations, indexes and DOIs
 - **Review dates:** editors and guest editors can change the date of an open review; the reviewer gets an email and the reminders start again. Someone who declined, or whose review was cancelled, can be invited again in the same round
 - **Close and reopen:** a paper that waits for its author (a revision, or production) can be closed, which keeps it as withdrawn. Declined and withdrawn papers can be reopened, for example after an appeal: a closed one returns to the step it had reached, others go back to the editors. The author gets an email each time

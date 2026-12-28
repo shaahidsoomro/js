@@ -25,10 +25,11 @@ reviewTools.get('/ror', signedIn, async (c) => {
 reviewTools.get('/editor/reviewers', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 100)
   const free = c.req.query('free') === '1'
-  const people = (await allReviewers(c.env.DB, me(c), q)).filter((r) => !free || !r.active)
+  const found = await allReviewers(c.env.DB, me(c), q)
+  const people = found.filter((r) => !free || !r.active)
   return c.html(<Office c={c} title="Reviewers"><div class="page-head"><div><h1>Reviewers</h1><p class="muted">Everyone who agreed to review, or was invited once. Numbers from papers that you wrote are left out.</p></div></div>
     <form class="panel fields" role="search"><Field label="Name, institution or subject" name="q" type="search" value={q} optional max={100} /><Check name="free" checked={free} label="Only people without an open review" /><div><button class="button">Search</button></div></form>
-    <section class="panel"><p role="status">{people.length} {people.length === 1 ? 'person' : 'people'}</p>{people.length > 0 && <ReviewerTable people={people} />}
+    <section class="panel"><p role="status">{people.length} {people.length === 1 ? 'person' : 'people'}</p>{found.length === 500 && <p class="warning">Only the first 500 people are looked at. Search by name, institution or subject to find others.</p>}{people.length > 0 && <ReviewerTable people={people} />}
       <p class="muted">Answers: how many invitations got a yes or a no before the deadline. Accepts: how many of those were a yes. On time: reviews sent by their deadline. Days: the average from invitation to review. Reviewers write their interests and conflicts in their own profile.</p></section></Office>)
 })
 

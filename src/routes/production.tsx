@@ -52,7 +52,7 @@ const working = async (c: C) => {
   if (!s || !(isEditor(u) || (u.is_copyeditor && s.staff_id === u.id)) || (await isAuthor(c.env.DB, u, s))) throw new UserError('This submission was not found.', 404)
   return s
 }
-const people = (c: C, s: Submission) => Promise.all([one<User>(c.env.DB, 'SELECT * FROM users WHERE id = ?', s.submitter_id), one<User>(c.env.DB, 'SELECT * FROM users WHERE id = ? AND disabled = 0', s.staff_id ?? 0)])
+const people = (c: C, s: Submission) => Promise.all([one<User>(c.env.DB, 'SELECT * FROM users WHERE id = ?', s.submitter_id), one<User>(c.env.DB, 'SELECT * FROM users WHERE id = ? AND is_copyeditor = 1 AND disabled = 0', s.staff_id ?? 0)])
 
 production.get('/production/:id', async (c) => {
   const s = await working(c)

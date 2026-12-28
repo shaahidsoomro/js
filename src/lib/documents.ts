@@ -3,6 +3,7 @@ import { type C, type FileRow, type User, UserError } from '../types'
 import { all } from './db'
 import { mail } from './mail'
 import { inPakistan, mailDate } from './text'
+import { put } from './store'
 
 export const DOCUMENT_KINDS = { registration: 'Registration', agreement: 'Agreement or licence', membership: 'Membership', identifier: 'ISSN and DOI', indexing: 'Indexing', finance: 'Finance and tax', policy: 'Policy or minutes', other: 'Other' } as const
 export type DocumentKind = keyof typeof DOCUMENT_KINDS
@@ -21,7 +22,7 @@ export async function storeDocument(c: C, value: unknown): Promise<Pick<Doc, 'r2
   // What the file really is, whatever its name says
   if (!Object.hasOwn(STARTS, extension) || !STARTS[extension]!.every((b, i) => bytes[i] === b)) throw new UserError('This is not a PDF, DOC, DOCX, JPG or PNG file.')
   const key = `documents/${crypto.randomUUID()}.${extension}`
-  try { await c.env.FILES.put(key, content) } catch (e) {
+  try { await put(c.env, key, content) } catch (e) {
     console.error(e)
     throw new UserError('The file could not be stored. Please try again later.', 503)
   }

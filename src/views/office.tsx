@@ -43,3 +43,9 @@ export interface Task { title: string; text: string; link: string; action: strin
 /** What needs a person today: one thing and one button on each card. */
 export const Tasks: FC<{ tasks: Task[] }> = ({ tasks }) => <section class="tasks-area" aria-labelledby="tasks"><h2 id="tasks">{t('Needs your attention')}</h2>
   {tasks.length ? <ul class="tasks">{tasks.map((x) => <li class={x.urgent ? 'urgent' : undefined}><h3>{x.title}</h3><p dir="auto">{x.text}</p><a class="button" href={x.link}>{x.action}<span class="sr">: {x.title}</span></a></li>)}</ul> : <p class="panel muted">{t('Nothing is waiting for you.')}</p>}</section>
+
+/** The page of a long list that the address asks for. */
+export const pageOf = (c: C) => Math.min(Math.max(Math.floor(Number(c.req.query('page'))) || 1, 1), 1000)
+/** Says how much of a long list is shown, and leads to the rest. `link` ends with ? or &. */
+export const Pager: FC<{ page: number; size: number; total: number; link: string }> = ({ page, size, total, link }) => (total > size || page > 1 ? <nav class="row space" aria-label="Pages of this list">
+  <p class="muted">{total ? `${(page - 1) * size + 1} to ${Math.min(page * size, total)} of ${total}` : 'Nothing on this page.'}</p>{page > 1 && <a class="button quiet" href={`${link}page=${page - 1}`}>Previous page</a>}{page * size < total && <a class="button quiet" href={`${link}page=${page + 1}`}>Next page</a>}</nav> : null)

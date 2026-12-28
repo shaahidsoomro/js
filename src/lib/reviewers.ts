@@ -39,6 +39,7 @@ export function conflictsOf(r: Known, authors: Author[]) {
   const stated = plain(r.conflicts)
   const mine = places(r.affiliation)
   return [
+    ...(r.is_editor || r.is_admin ? ['works in the editorial office, so can see who wrote this'] : []),
     ...(r.refused ? ['declined this paper because of a conflict'] : []), ...(r.together ? ['has written with an author'] : []),
     ...(authors.some((a) => a.email !== r.email && workplace(a.email) && workplace(a.email) === workplace(r.email)) ? ['email address at the same institution as an author'] : []),
     ...(authors.some((a) => places(a.affiliation).some((p) => mine.includes(p))) ? ['same institution as an author'] : []),

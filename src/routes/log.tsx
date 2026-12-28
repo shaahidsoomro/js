@@ -4,6 +4,7 @@ import { type App, type C, UserError } from '../types'
 import { adminOnly, me } from '../lib/auth'
 import { all, one } from '../lib/db'
 import { fromPakistan, inPakistan } from '../lib/text'
+import { sees } from './integrity'
 import { Office } from '../views/office'
 import { Field } from '../views/ui'
 
@@ -14,11 +15,12 @@ const PART = 2000
 const MOST = 20_000
 interface Entry { at: string; who: string; paper: number | null; title: string | null; action: string }
 
-/** Both sources as one list. Entries about papers that the reader wrote are left out, because they name the reviewers. */
+/** Both sources as one list. Entries about papers that the reader wrote are left out, because they name the reviewers, and so are integrity cases that are kept from them. */
 const LIST = `SELECT * FROM (
   SELECT e.created_at AS at, COALESCE(u.given_name || ' ' || u.family_name, 'The site itself') AS who, e.user_id AS user, e.submission_id AS paper, s.title AS title, e.action AS action, e.id AS n FROM events e JOIN submissions s ON s.id = e.submission_id LEFT JOIN users u ON u.id = e.user_id
     WHERE s.submitter_id <> ?1 AND NOT EXISTS (SELECT 1 FROM authors x WHERE x.submission_id = s.id AND x.email = ?2)
-  UNION ALL SELECT a.created_at, a.name, a.user_id, NULL, NULL, a.action, a.id FROM audit a)
+  UNION ALL SELECT a.created_at, a.name, a.user_id, NULL, NULL, a.action, a.id FROM audit a
+    WHERE a.action NOT LIKE 'Integrity case %' OR EXISTS (SELECT 1 FROM cases k WHERE k.id = CAST(substr(a.action, 16) AS INTEGER) AND ${sees('?1', '1')}))
   WHERE at >= ?3 AND at < ?4 AND (?5 = '' OR instr(lower(who), lower(?5))) AND (?6 = 0 OR paper = ?6)`
 function asked(c: C) {
   const [from, to, who, paper] = ['from', 'to', 'who', 'paper'].map((k) => (c.req.query(k) ?? '').trim().slice(0, 100)) as [string, string, string, string]
@@ -37,7 +39,7 @@ log.get('/editor/log', async (c) => {
   const [rows, total] = await Promise.all([all<Entry>(c.env.DB, `${LIST} ORDER BY at DESC, n DESC LIMIT ?7 OFFSET ?8`, ...a.values, PAGE, (page - 1) * PAGE), one<{ n: number }>(c.env.DB, `SELECT COUNT(*) AS n FROM (${LIST})`, ...a.values)])
   const query = (more: Record<string, string>) => new URLSearchParams(Object.entries({ from: a.from, to: a.to, who: a.who, paper: a.paper, ...more }).filter(([, v]) => v)).toString()
   const n = total!.n
-  return c.html(<Office c={c} title="Activity log"><div class="page-head"><div><h1>Activity log</h1><p class="muted">Every step and decision of each submission, and every change made in the office. Nobody can change or delete an entry here. Entries about papers that you wrote are left out.</p></div><a class="button" href={`/editor/log/export?${query({})}`}>Download as CSV</a></div>
+  return c.html(<Office c={c} title="Activity log"><div class="page-head"><div><h1>Activity log</h1><p class="muted">Every step and decision of each submission, and every change made in the office. Nobody can change or delete an entry here. Entries about papers that you wrote, and about integrity cases that you may not see, are left out.</p></div><a class="button" href={`/editor/log/export?${query({})}`}>Download as CSV</a></div>
     <form class="panel fields" role="search"><div class="pair"><Field label="From" name="from" type="date" value={a.from} optional /><Field label="To" name="to" type="date" value={a.to} optional /></div><div class="pair"><Field label="Person" name="who" value={a.who} max={100} optional /><Field label="Submission number" name="paper" value={a.paper} max={9} optional /></div><div><button class="button">Show</button></div></form>
     <section class="panel"><p role="status">{n} {n === 1 ? 'entry' : 'entries'}</p>{rows.length > 0 && <div class="scroll" tabindex={0} role="region" aria-label="Entries"><table><thead><tr><th scope="col">Time in Pakistan</th><th scope="col">Person</th><th scope="col">Action</th><th scope="col">Submission</th></tr></thead><tbody>
       {rows.map((r) => <tr><td class="mono">{timeOf(r.at)}</td><td dir="auto">{r.who}</td><td dir="auto">{r.action}</td><td>{r.paper && <a href={`/editor/submissions/${r.paper}`} dir="auto">{r.paper}: {r.title}</a>}</td></tr>)}</tbody></table></div>}

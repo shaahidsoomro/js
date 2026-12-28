@@ -107,11 +107,12 @@ interface Problem { name: string; text: string; stops: boolean; link?: string }
 async function problemsOf(c: C, items: Candidate[]): Promise<Problem[]> {
   if (!items.length) return [{ name: 'Articles', text: 'This issue has no articles yet.', stops: true, link: `/editor/issues/${id(c)}/publish?step=2` }]
   const found: Problem[] = []
+  const held = await Promise.all(active(c.get('settings')).map(async (p) => p.blocks?.(c.env.DB, items)))
   for (const s of items) {
     const link = s.mine ? undefined : `/editor/submissions/${s.id}`
     const add = (text: string, stops: boolean) => found.push({ name: s.title, text, stops, link })
     if (missing(s)) add(missing(s), true)
-    for (const p of active(c.get('settings'))) { const reason = await p.blocks?.(c.env.DB, s); if (reason) add(reason, true) }
+    for (const h of held) { const reason = h?.get(s.id); if (reason) add(reason, true) }
     if (!s.pages) add('It has no page numbers.', false)
     if (!s.keywords) add('It has no keywords.', false)
     if (!s.refs) add('It has no references, which indexes look for.', false)

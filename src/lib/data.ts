@@ -4,7 +4,7 @@ import { all, now } from './db'
  * Never copied: sign-ins, links and keys that would let whoever holds the file into an account,
  * waiting email (it contains such links), private drafts, the undo list, and the search index, which is made again from the articles.
  */
-const SKIP = ['sessions', 'tokens', 'recovery_codes', 'mailbox', 'outbox', 'drafts', 'undo', 'prints']
+const SKIP = ['sessions', 'tokens', 'recovery_codes', 'mailbox', 'outbox', 'drafts', 'undo', 'prints', 'uploads', 'login_tries']
 const SECRET = ['password_hash', 'totp_secret', 'totp_step', 'totp_on', 'code_fails', 'code_locked_until']
 /** Letters read in one question to the database. Cloudflare's free plan allows 50 questions for each visit, and small tables share one. */
 const PORTION = 2_000_000

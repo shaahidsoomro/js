@@ -1,5 +1,6 @@
 import { type C, type Env, type FileRow, type Issue, UserError } from '../types'
-import { dropCopies, restore } from './backup'
+import { clearCopies, forgetCopies, restore } from './backup'
+import { put } from './store'
 
 export const COVER_ACCEPT = '.jpg,.jpeg,.png,.webp'
 const MAX_BYTES = 1024 * 1024
@@ -15,7 +16,7 @@ export async function storeCover(c: C, issue: number, value: unknown) {
   const kind = kindOf(Buffer.from(content))
   if (!kind) throw new UserError('This file is not a JPG, PNG or WebP picture.')
   const key = `covers/${issue}/${crypto.randomUUID()}.${kind}`
-  try { await c.env.FILES.put(key, content) } catch (e) {
+  try { await put(c.env, key, content) } catch (e) {
     console.error(e)
     throw new UserError('The picture could not be stored. Please try again later.', 503)
   }
@@ -24,7 +25,9 @@ export async function storeCover(c: C, issue: number, value: unknown) {
 /** Delete a picture that no issue uses any more, with its copy. */
 export async function dropCover(env: Env, i: Pick<Issue, 'cover_key' | 'cover_copy'>) {
   if (i.cover_key) await env.FILES.delete(i.cover_key).catch((e) => console.error(e))
-  if (i.cover_copy) await dropCopies(env, [i.cover_copy])
+  if (!i.cover_copy) return
+  await forgetCopies(env.DB, [i.cover_copy]).run()
+  await clearCopies(env)
 }
 
 /** A new picture gets a new address, so browsers may keep each one for good. */

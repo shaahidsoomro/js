@@ -88,6 +88,17 @@ export async function checkCode(c: C, user: User, code: string) {
   return false
 }
 
+/** So many wrong passwords in a row close an address for five minutes at first, then twice as long each time, up to an hour. */
+const WRONG_PASSWORDS = 10
+const triesKey = (address: string) => digest(`login:${address.trim().toLowerCase()}`)
+/** Count a try to sign in, before the password is looked at. Addresses without an account are counted too, so the answer tells nobody who has one. */
+export async function countTry(db: D1Database, address: string) {
+  const open = await one(db, `INSERT INTO login_tries (key, fails, tried_at) VALUES (?1, 1, ?2) ON CONFLICT DO UPDATE SET tried_at = ?2, fails = CASE WHEN tried_at < ?3 THEN 1 ELSE fails + 1 END,
+    closed_until = CASE WHEN tried_at >= ?3 AND (fails + 1) % ${WRONG_PASSWORDS} = 0 THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || MIN(60, 5 * (1 << MIN(5, (fails + 1) / ${WRONG_PASSWORDS} - 1))) || ' minutes') ELSE '' END WHERE closed_until <= ?2 RETURNING fails`, await triesKey(address), now(), inDays(-1))
+  if (!open) throw new UserError('There were too many wrong passwords for this address, so signing in with a password is closed for some minutes. “Forgot your password?” and signing in with Google still work.', 429)
+}
+export const forgetTries = async (db: D1Database, address: string) => db.prepare('DELETE FROM login_tries WHERE key = ?').bind(await triesKey(address))
+
 /** Only paths on this site; "//host" and "/\\host" lead elsewhere. */
 export const safeNext = (next: string) => (/^\/(?![/\\])[\w\-./]*$/.test(next) ? next : '/dashboard')
 

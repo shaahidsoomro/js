@@ -20,7 +20,7 @@ export const lateReview = async (db: D1Database, review: number, submission: num
  * an invitation for a week, and up to three times after the deadline, at least five days apart.
  */
 export async function remindReviewers(db: D1Database, site: string) {
-  const find = async (where: string, ...values: string[]) => all<Late>(db, `SELECT ${DETAILS} WHERE ${where}`, ...values)
+  const find = async (where: string, ...values: string[]) => all<Late>(db, `SELECT ${DETAILS} WHERE u.disabled = 0 AND (${where})`, ...values)
   const [late, silent, soon] = await Promise.all([
     find("r.status = 'accepted' AND r.late_reminders < 3 AND r.due_at < ? AND (r.reminded_at IS NULL OR r.reminded_at < ?)", inDays(-3), inDays(-5.5)),
     find("r.status = 'invited' AND r.asked_again = 0 AND r.invited_at < ? AND r.due_at > ?", inDays(-7), now()),
