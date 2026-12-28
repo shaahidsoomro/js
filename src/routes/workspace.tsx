@@ -1,10 +1,10 @@
 // Author and reviewer pages
 import { Hono } from 'hono'
 import type { FC } from 'hono/jsx'
-import { type App, type C, type FileRow, type Issue, type Review, type Submission, UserError } from '../types'
+import { type App, type C, type FileRow, type Issue, type Review, type Submission, type User, UserError } from '../types'
 import { isAuthor, isEditor, isGuest, mailEditors, mailGuests, openCalls, own, placeBySection } from '../lib/access'
 import { me, signedIn } from '../lib/auth'
-import { all, authorsOf, commit, issueName, logEvent, move, now, one, publishedIssues, run } from '../lib/db'
+import { all, authorsOf, commit, inDays, issueName, logEvent, move, now, one, publishedIssues, run } from '../lib/db'
 import { ACCEPT, sendFile, storeFile } from '../lib/files'
 import { id, readForm, text } from '../lib/form'
 import { t } from '../lib/i18n'
@@ -23,6 +23,8 @@ export const workspace = new Hono<App>()
 for (const path of ['/submit', '/submissions/*', '/reviews/*', '/files/*']) workspace.use(path, signedIn)
 
 export const RECOMMENDATIONS: Record<string, string> = { accept: 'Accept', minor: 'Minor revisions', major: 'Major revisions', reject: 'Decline' }
+/** New submissions that one account can send in 24 hours, so that nobody can fill the storage. */
+const PER_DAY = 5
 const OPEN = ['submitted', 'in_review', 'revisions'] as const
 
 const openSections = (db: D1Database) => all<{ id: number; title: string; description: string }>(db, 'SELECT id, title, description FROM sections WHERE open = 1 ORDER BY position')
@@ -69,7 +71,10 @@ workspace.post('/submit', async (c) => {
   const u = me(c)
   const db = c.env.DB
   // A number in the trash is not given out again, so that links to it stay right
-  const created = (await one<{ id: number }>(db, "INSERT INTO submissions (id, submitter_id, section_id, special_id, title, abstract, keywords, refs, note, language, title_alt, abstract_alt, status, submitted_at, updated_at) VALUES ((SELECT MAX(COALESCE((SELECT MAX(id) FROM submissions), 0), COALESCE((SELECT MAX(item) FROM trash WHERE kind = 'submission'), 0)) + 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ?) RETURNING id", u.id, v.section, v.special, v.title, v.abstract, v.keywords, v.refs, note, v.language, v.title_alt, v.abstract_alt, now(), now()))!
+  const created = (await one<{ id: number }>(db, `INSERT INTO submissions (id, submitter_id, section_id, special_id, title, abstract, keywords, refs, note, language, title_alt, abstract_alt, status, submitted_at, updated_at)
+    SELECT (SELECT MAX(COALESCE((SELECT MAX(id) FROM submissions), 0), COALESCE((SELECT MAX(item) FROM trash WHERE kind = 'submission'), 0)) + 1), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?, ? WHERE (SELECT COUNT(*) FROM submissions WHERE submitter_id = ? AND submitted_at > ?) < ?
+    RETURNING id`, u.id, v.section, v.special, v.title, v.abstract, v.keywords, v.refs, note, v.language, v.title_alt, v.abstract_alt, now(), now(), u.id, inDays(-1), PER_DAY))
+  if (!created) throw new UserError(t('You have sent {n} submissions in the last 24 hours, which is the most that one account can send. Please send the next one tomorrow, or write to the editorial office.', { n: PER_DAY }), 429)
   try {
     const file = await storeFile(c, f.file, created.id, 'manuscript', 1)
     await db.batch([db.prepare('UPDATE submissions SET review_type = ? WHERE id = ?').bind(typeNow(c), created.id), ...saveAuthors(db, created.id, v.authors), saveDeclarations(db, created.id, v.declared), file, dropDraft(c, 'submit'), logEvent(db, created.id, u.id, 'Submitted'),
@@ -91,7 +96,7 @@ workspace.get('/submissions/:id', async (c) => {
     all<FileRow>(db, "SELECT * FROM files WHERE submission_id = ? AND kind <> 'review' ORDER BY id", s.id),
     all<{ round: number; decision: string; message: string; due_on: string; created_at: string }>(db, 'SELECT * FROM decisions WHERE submission_id = ? ORDER BY id DESC', s.id),
     // Reviews appear only once the editor has decided on that round
-    all<Review & { reviewer: string }>(db, "SELECT r.*, u.given_name || ' ' || u.family_name AS reviewer FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? AND r.status = 'completed' AND EXISTS (SELECT 1 FROM decisions d WHERE d.submission_id = r.submission_id AND d.round = r.round) ORDER BY r.id", s.id),
+    all<Review & { reviewer: string }>(db, "SELECT r.*, u.given_name || ' ' || u.family_name AS reviewer FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? AND r.status = 'completed' AND EXISTS (SELECT 1 FROM decisions d WHERE d.submission_id = r.submission_id AND d.round = r.round AND d.created_at >= r.completed_at) ORDER BY r.id", s.id),
     publishedIssues(db), authorsOf(db, [s.id]), stageNotes(db, s.id), Promise.all(active(c.get('settings')).map((p) => p.authorPanel?.(c, s))),
   ])
   const issue = issues.find((i) => i.id === s.issue_id)
@@ -105,7 +110,7 @@ workspace.get('/submissions/:id', async (c) => {
     {s.status === 'revisions' && <form method="post" action={`/submissions/${s.id}/revision`} enctype="multipart/form-data" class="panel fields" data-draft={`revision-${s.id}-${s.round}`}><h2>{t('Send your revised manuscript')}</h2>{decisions[0]?.due_on && <p>{t('Please send it by {date}.', { date: date(decisions[0].due_on) })}</p>}<DraftNote draft={draft} file />
       <Field label={t('Revised file')} name="file" type="file" accept={ACCEPT} hint={t('Remove author names from the text. Names in the file’s properties, comments and tracked changes are removed for you.')} /><Field label={t('Response to the reviewers')} name="note" value={drafted(draft, 'note')} rows={6} max={20000} hint={t('Editors see this. Do not include author names, as editors may share it with reviewers.')} /><div><button class="button">{t('Send revision')}</button></div></form>}
     {decisions.map((d) => <section class="panel"><h2>{t({ accept: 'Accepted', revisions: 'Revisions requested', decline: 'Declined' }[d.decision]!)} · {t('round {n}', { n: d.round })}</h2><p class="muted"><When at={d.created_at} /></p><p class="keep prose" dir="auto">{d.message}</p>
-      {reviews.filter((r) => r.round === d.round && r.comments_author).map((r, i) => <><h3>{t('Reviewer')}{' '}{i + 1}{s.review_type === 'open' && <>: {r.reviewer}</>}</h3><Answers items={answersOf(r).filter((x) => x.author)} /><p class="keep prose" dir="auto">{r.comments_author}</p></>)}</section>)}
+      {reviews.filter((r) => r.round === d.round && r.completed_at! <= d.created_at && r.comments_author).map((r, i) => <><h3>{t('Reviewer')}{' '}{i + 1}{s.review_type === 'open' && <>: {r.reviewer}</>}</h3><Answers items={answersOf(r).filter((x) => x.author)} /><p class="keep prose" dir="auto">{r.comments_author}</p></>)}</section>)}
     <section class="panel"><h2>{t('Files')}</h2><Files files={files} /></section>
     <section class="panel prose"><h2>{t('Details')}</h2><p>{(people.get(s.id) ?? []).map((a) => `${a.given_name} ${a.family_name}`).join(', ')}</p><p class="keep" dir="auto">{s.abstract}</p><p class="muted" dir="auto">{s.keywords}</p><h3>{t('Declarations')}</h3><Statements s={s} heading="h4" /></section>
     {(OPEN as readonly string[]).includes(s.status) && <form method="post" action={`/submissions/${s.id}/withdraw`} class="panel" data-confirm={t('Withdraw this submission? This cannot be undone.')}><button class="button danger">{t('Withdraw this submission')}</button></form>}
@@ -125,8 +130,9 @@ workspace.post('/submissions/:id/revision', async (c) => {
 workspace.post('/submissions/:id/withdraw', async (c) => {
   const s = await own(c)
   const db = c.env.DB
+  const open = await all<User>(db, "SELECT u.* FROM reviews r JOIN users u ON u.id = r.reviewer_id WHERE r.submission_id = ? AND r.status IN ('invited', 'accepted')", s.id)
   await commit(db, [move(db, s.id, [...OPEN], 'withdrawn'), db.prepare("UPDATE reviews SET status = 'cancelled' WHERE submission_id = ? AND status IN ('invited', 'accepted')").bind(s.id), logEvent(db, s.id, me(c).id, 'Withdrawn by the author'),
-    ...await mailEditors(c, s, 'withdrawn', { title: s.title })])
+    ...open.map((u) => mail(db, u, 'review_cancelled', { title: s.title })), ...await mailEditors(c, s, 'withdrawn', { title: s.title })])
   return c.redirect(`/submissions/${s.id}?ok=withdrawn`, 303)
 })
 

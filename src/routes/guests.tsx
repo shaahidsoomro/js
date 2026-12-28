@@ -12,7 +12,7 @@ import { Files, Statements } from '../views/submission'
 import { Field, names, origin, Page, STATUS, StatusTag, When } from '../views/ui'
 import { DraftNote } from './drafts'
 import { DECISIONS } from './office'
-import { AdviceList, adviceOf, cancel, inReview, invite, InviteForm, remind, Reviews, reviewsOf, TypeForm } from './reviewing'
+import { AdviceList, adviceOf, cancel, changeDue, inReview, invite, InviteForm, remind, Reviews, reviewsOf, TypeForm } from './reviewing'
 import { reviewersFor } from '../lib/reviewers'
 
 export const guests = new Hono<App>()
@@ -73,6 +73,7 @@ guests.get('/guest/papers/:id', async (c) => {
 
 guests.post('/guest/papers/:id/invite', async (c) => { const s = await guested(c); await invite(c, s); return c.redirect(`/guest/papers/${s.id}?ok=asked`, 303) })
 guests.post('/guest/papers/:id/reviews/:review/remind', async (c) => { const s = await guested(c); await remind(c, s); return c.redirect(`/guest/papers/${s.id}?ok=reminded`, 303) })
+guests.post('/guest/papers/:id/reviews/:review/due', async (c) => { const s = await guested(c); await changeDue(c, s); return c.redirect(`/guest/papers/${s.id}?ok=reviewmoved`, 303) })
 guests.post('/guest/papers/:id/reviews/:review/cancel', async (c) => { const s = await guested(c); await cancel(c, s); return c.redirect(`/guest/papers/${s.id}?ok=cancelledreview`, 303) })
 
 guests.post('/guest/papers/:id/advice', async (c) => {

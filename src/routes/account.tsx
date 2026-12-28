@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { type App, type User, UserError } from '../types'
 import { checkPassword, hashPassword, issueToken, limited, me, safeNext, sameSecret, signedIn, signIn, signOut, useToken } from '../lib/auth'
-import { now, one, run } from '../lib/db'
+import { inDays, now, one, run } from '../lib/db'
 import { countries, country, email, newAccount, orcid, password, readForm, text } from '../lib/form'
 import { releaseNews } from '../lib/digest'
 import { mustBeHuman } from '../lib/human'
@@ -23,6 +23,8 @@ account.post('/login', async (c) => {
   const right = await checkPassword(text(form, 'password', 'Password'), user?.password_hash ?? null)
   if (!user || !right || user.disabled) throw new UserError('The email or password is not correct.')
   if (!user.verified_at) {
+    // One link an hour. Otherwise signing in again and again would fill the mailbox of whoever owns the address
+    if (await one(c.env.DB, "SELECT 1 FROM tokens WHERE user_id = ? AND kind = 'verify' AND expires_at > ?", user.id, inDays(2 - 1 / 24))) throw new UserError('Please confirm your email address first. We sent you a link less than an hour ago. Please look in your inbox and your spam folder.', 403)
     const token = await issueToken(c.env.DB, user.id, 'verify', 2)
     await mail(c.env.DB, user, 'verify', {}, `${origin(c)}/verify?token=${token}`).run()
     throw new UserError('Please confirm your email address first. We have sent you a new link.', 403)

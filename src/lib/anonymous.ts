@@ -25,6 +25,21 @@ const empty = (xml: string, tags: string) => xml.replace(new RegExp(`(<(${tags})
 /** Comments and tracked changes need a name, so each gets the same one. */
 const unsigned = (xml: string) => xml.replace(/(\sw(?:15)?:(?:author|userId)=)("[^"]*"|'[^']*')/g, '$1"Author"').replace(/(\sw:initials=)("[^"]*"|'[^']*')/g, '$1"A"')
 
+/** A place on someone's own computer or network. Its folders often carry their name. */
+const LOCAL = String.raw`(?:file:|[A-Za-z]:(?:\\|/|%5C)|\\\\|/(?:Users|home|Volumes)/)`
+/** The name of a picture's file is enough; the folders before it go. */
+const unplaced = (xml: string) => xml.replace(new RegExp(`(\\s(?:descr|name|title|o:title|o:href)=")${LOCAL}[^"]*?([^"/\\\\]*)"`, 'g'), '$1$2"')
+  // Where the addresses for a serial letter come from
+  .replace(/(<w:(?:connectString|query|udl)\s+w:val=)(?:"[^"]*"|'[^']*')/g, '$1""')
+/** The template, and files that the text only points to. Addresses on the web stay, except the template's. */
+const unlinked = (xml: string) => xml.replace(/<(?:\w+:)?Relationship\s[^>]*>/g, (tag) => {
+  if (!/\sTargetMode\s*=\s*["']External["']/.test(tag)) return tag
+  const target = /\sTarget\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(tag)
+  const to = target?.[1] ?? target?.[2] ?? ''
+  if (!/\/attachedTemplate["']/.test(tag) && /^(?:https?:|mailto:|ftp:|tel:|doi:|urn:|#)/i.test(to)) return tag
+  return tag.replace(/(\sTarget\s*=\s*)(?:"[^"]*"|'[^']*')/, '$1"file:///removed"')
+})
+
 function docx(file: Buffer) {
   const end = file.lastIndexOf(Buffer.from('504b0506', 'hex'))
   if (end < 0) throw new Unreadable('This is not a DOCX file.')
@@ -45,9 +60,10 @@ function docx(file: Buffer) {
     const path = name.toString()
     document ||= path === 'word/document.xml'
     const clean = /^docProps\/core\d*\.xml$/i.test(path) ? (x: string) => empty(x, 'dc:creator|cp:lastModifiedBy')
-      : /^docProps\/app\d*\.xml$/i.test(path) ? (x: string) => empty(x, 'Company|Manager')
+      : /^docProps\/app\d*\.xml$/i.test(path) ? (x: string) => empty(x, 'Company|Manager|Template|HyperlinkBase')
+      : /\.rels$/i.test(path) ? unlinked
       : /^docProps\/custom\d*\.xml$/i.test(path) ? (x: string) => empty(x, 'vt:lpwstr|vt:lpstr|vt:bstr')
-      : /^word\/[^/]+\.xml$/i.test(path) ? unsigned : null
+      : /^word\/[^/]+\.xml$/i.test(path) ? (x: string) => unplaced(unsigned(x)) : null
     if (clean) {
       const before = (entry.readUInt16LE(10) === 8 ? inflateRawSync(data, { maxOutputLength: Math.max(room, 1) }) : data).toString()
       room -= before.length
@@ -209,6 +225,17 @@ function doc(file: Buffer) {
       const utf8 = page && file.readUInt16LE(page[1] + 4) === 65001
       names.add(value.toString(wide ? 'utf16le' : utf8 ? 'utf8' : 'latin1').replace(/\0[^]*$/, ''))
       out.fill(0, p + 8, p + 8 + length)
+    }
+  }
+  // Places on the author's computer, such as that of the template, each with its length in front
+  for (const start of [Buffer.from(':\\', 'utf16le'), Buffer.from('\\\\', 'utf16le')]) {
+    for (let found = file.indexOf(start); found >= 0; found = file.indexOf(start, found + 2)) {
+      const from = start[0] === 58 ? found - 2 : found
+      if (from < 2) continue
+      const length = file.readUInt16LE(from - 2)
+      if (length < 4 || length > 260 || from + length * 2 > file.length) continue
+      const place = file.toString('utf16le', from, from + length * 2)
+      if (/^(?:[A-Za-z]:)?\\[^\p{C}]+$/u.test(place)) out.write(' '.repeat(length), from, 'utf16le')
     }
   }
   // Word keeps the same names in its own lists, each with its length in front

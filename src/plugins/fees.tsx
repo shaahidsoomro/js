@@ -26,7 +26,8 @@ const payment = async (db: D1Database, id: number) => { const p = await find(db,
 const routes = new Hono<App>()
 routes.post('/payments/:id', signedIn, async (c) => {
   const s = await own(c)
-  await payment(c.env.DB, s.id)
+  // Before the receipt is stored
+  if ((await payment(c.env.DB, s.id)).status !== 'due' || s.status === 'withdrawn') throw new UserError('No payment is expected for this submission now.', 409)
   const f = await readForm(c)
   const db = c.env.DB
   if (f.action === 'waiver') {
@@ -78,7 +79,7 @@ export const fees: Plugin = {
   },
   async authorPanel(c, s) {
     const p = await find(c.env.DB, s.id)
-    if (!p) return null
+    if (!p || (s.status === 'withdrawn' && p.status !== 'paid')) return null
     const st = c.get('settings')
     return <section class="panel"><h2>{t('Publication fee')}</h2><p class="row"><strong dir="ltr">{p.currency} {p.amount}</strong><span class={`status ${LABEL[p.status][1]}`}>{t(LABEL[p.status][0])}</span></p>
       {p.status === 'due' && <>
@@ -90,7 +91,7 @@ export const fees: Plugin = {
   },
   async editorPanel(c, s) {
     const p = await find(c.env.DB, s.id)
-    if (!p) return null
+    if (!p || (s.status === 'withdrawn' && p.status !== 'paid')) return null
     return <section class="block"><h2>Publication fee</h2><div><p>{p.currency} {p.amount} <span class={`status ${LABEL[p.status][1]}`}>{LABEL[p.status][0]}</span></p>
       {p.reference && <p>Reference: <span class="mono">{p.reference}</span></p>}{p.file_id && <p><a href={`/files/${p.file_id}`}>Receipt</a></p>}{p.reason && <p class="keep">{p.reason}</p>}
       {p.status !== 'paid' && p.status !== 'waived' && <form method="post" action={`/editor/payments/${s.id}`} class="row" data-confirm="Record this for the author?"><button class="button small" name="action" value="paid">Confirm paid</button><button class="button quiet small" name="action" value="waived">Waive</button>{p.status !== 'due' && <button class="button danger small" name="action" value="due">Not accepted</button>}</form>}

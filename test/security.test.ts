@@ -17,6 +17,9 @@ describe('accounts', () => {
     expect(await c.post('/register', details)).toBe(first)
     expect((await lastMail('reg@example.org')).subject).toMatch(/already have/)
     await c.post('/login', { email: details.email, password: PASSWORD }, 403)
+    // An hour later a new link is sent, and the old one stops working
+    await env.DB.prepare("UPDATE tokens SET expires_at = ? WHERE kind = 'verify'").bind(new Date(Date.now() + 46 * 3_600_000).toISOString()).run()
+    await c.post('/login', { email: details.email, password: PASSWORD }, 403)
     await c.post('/verify', { token: verify }, 400)
     const latest = await token('reg@example.org')
     await c.get(`/verify?token=${latest}`)

@@ -115,6 +115,9 @@ npx wrangler d1 execute jihss --remote --command "UPDATE users SET totp_on = 0, 
 - **Handling editor:** each submission can have one editor, chosen on its page, or by itself when its section has an editor under *Settings > Sections*. Its messages then go to that person instead of every editor, and *Mine* shows what someone handles. All editors can still open and act on every submission except their own, so that someone can step in. If the person stops being an editor, the submission goes back to all editors
 - **Board:** *Submissions > Board* shows every open submission by stage, whom it waits for, and for how long nothing has happened. Dragging a card, or its *Move* menu, moves it, or opens the form for the decision, reviewer or issue that the move needs
 - **Reminders to reviewers:** three days before the deadline; once after a week without an answer to the invitation; and after the deadline up to three times, at least five days apart. Editors can also send one with *Remind*, at most once a day
+- **Review dates:** editors and guest editors can change the date of an open review; the reviewer gets an email and the reminders start again. Someone who declined, or whose review was cancelled, can be invited again in the same round
+- **Close and reopen:** a paper that waits for its author (a revision, or production) can be closed, which keeps it as withdrawn. Declined and withdrawn papers can be reopened, for example after an appeal: a closed one returns to the step it had reached, others go back to the editors. The author gets an email each time
+- **Limits against abuse:** one account can send five new submissions in 24 hours, and signing in to an unconfirmed account sends at most one new link an hour
 - **Letters:** decisions can start from a shared letter under **Letters**. Parts in `[[ ]]` must be completed before the decision can be sent
 - **Drafts:** submissions, revisions, reviews and decisions save themselves while people type. Chosen files are not saved. Only the writer can see a draft; it is deleted when the form is sent, or after 180 days, and is not part of the backup
 
@@ -269,4 +272,4 @@ Readers, authors, reviewers and copyeditors can use the site in English or Urdu.
 
 ## Not included
 
-Compared with Open Journal Systems, this site has no subscriptions, automatic confirmation of online payments, import from OJS, languages beyond English and Urdu, or PKP Preservation Network archiving (it accepts only OJS journals).
+Compared with Open Journal Systems, this site has no subscriptions, automatic confirmation of online payments, import from OJS, hand-written texts in languages beyond English and Urdu (others are translated by machine in the reader's browser), or PKP Preservation Network archiving (it accepts only OJS journals).

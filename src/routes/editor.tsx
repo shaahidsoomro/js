@@ -32,7 +32,7 @@ import { DECISIONS, letters } from './office'
 import { turnOff } from './twostep'
 import { active, PLUGINS } from '../plugins'
 import { Notes, SendForm, stageNotes, Steps } from './production'
-import { AdviceList, adviceOf, cancel, inReview, changeType, invite, InviteForm, remind, Reviews, reviewsOf, TypeForm } from './reviewing'
+import { AdviceList, adviceOf, cancel, changeDue, inReview, changeType, invite, InviteForm, remind, Reviews, reviewsOf, TypeForm } from './reviewing'
 import { forAuthor, inLetters, isReviewType, REVIEW_TYPES } from '../lib/review'
 import { reviewersFor } from '../lib/reviewers'
 import { PreviewNote } from './public'
@@ -51,7 +51,7 @@ async function tasksOf(c: C, all: Row[], box: Mailbox | null): Promise<Task[]> {
   const on = (id: string) => active(s).some((p) => p.id === id)
   const mine = '(s.submitter_id = ? OR EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = s.id AND a.email = ?))'
   const [paying, refused, setup, advised, dated, broken, papers, cases] = await Promise.all([
-    on('fees') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM payments p JOIN submissions s ON s.id = p.submission_id WHERE p.status IN ('sent', 'waiver_requested') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id) : null,
+    on('fees') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM payments p JOIN submissions s ON s.id = p.submission_id WHERE s.status <> 'withdrawn' AND p.status IN ('sent', 'waiver_requested') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id) : null,
     on('crossref') ? one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(*) AS n FROM doi_deposits d JOIN submissions s ON s.id = d.submission_id WHERE d.status = 'failed' AND NOT ${mine}`, me(c).id, me(c).email) : null,
     me(c).is_admin && !c.get('practice') ? inspect(c.env, s, box) : null,
     one<{ id: number; n: number }>(db, `SELECT MIN(s.id) AS id, COUNT(DISTINCT s.id) AS n FROM advice a JOIN submissions s ON s.id = a.submission_id AND s.round = a.round WHERE s.status IN ('submitted', 'in_review') AND NOT ${mine} AND COALESCE(${HANDLER}, ?) = ?`, me(c).id, me(c).email, me(c).id, me(c).id),
@@ -182,6 +182,7 @@ editor.get('/editor/submissions/:id', async (c) => {
   const authors = people.get(s.id) ?? []
   const completed = new Set(reviews.filter((r) => r.status === 'completed').map((r) => r.reviewer_id)).size
   const production = ['accepted', 'scheduled', 'published'].includes(s.status)
+  const back_ = returnsTo(s, decisions)
   // The board leads here with the form that a move needs
   const asked = c.req.query('do') ?? ''
   return c.html(<Office c={c} title={s.title}>
@@ -213,6 +214,7 @@ editor.get('/editor/submissions/:id', async (c) => {
         <details><summary>Add a notice</summary><form method="post" action={`/editor/submissions/${s.id}/notices`} class="fields space" data-confirm="Publish this notice with the article and email the author?">
           <Field label="Type" name="kind" options={[['', 'Choose…'], ...Object.entries(NOTICE_KINDS)]} hint="Correction: an error that leaves the findings sound. Expression of concern: a serious doubt that is still being looked into. Retraction: the findings cannot be relied on." />
           <Field label="Notice" name="body" rows={6} max={5000} hint="Readers see this above the article. Say what is wrong, why, and who decided. For a retraction, the article stays online and its title begins with RETRACTED; also replace its PDF above with one marked as retracted on every page." /><div><div class="row"><button class="button">Publish notice</button><button class="button quiet" formaction="/editor/preview" formtarget="_blank">Preview</button></div></div></form></details></section>}
+      <CloseForm s={s} /><ReopenForm s={s} back={back_} />
       {decisions.length > 0 && <section class="panel"><h2>Decisions</h2><ul class="entries bare">{decisions.map((d) => <li><strong>{{ accept: 'Accept', revisions: 'Revisions', decline: 'Decline' }[d.decision]}</strong> <span class="muted">round {d.round} · <When at={d.created_at} /></span><p class="keep">{d.message}</p></li>)}</ul></section>}
       <section class="panel prose"><h2>Abstract</h2><p class="keep" dir="auto">{s.abstract}</p>{s.title_alt && <><h3 dir="auto">{s.title_alt}</h3><p class="keep" dir="auto">{s.abstract_alt}</p></>}<p class="muted">{s.keywords}</p><h2>Declarations</h2><Statements s={s} />{s.note && <><h2>{s.round > 1 ? 'Response to the reviewers' : 'Note to the editor'}</h2><p class="keep">{s.note}</p></>}</section>
     </div>
@@ -268,6 +270,7 @@ editor.post('/editor/submissions/:id/editor', async (c) => {
 editor.post('/editor/submissions/:id/invite', async (c) => { const s = await handled(c); return back(c, s, 'invited', await invite(c, s)) })
 editor.post('/editor/submissions/:id/review-type', async (c) => { const s = await handled(c); await changeType(c, s); return back(c, s, 'saved') })
 editor.post('/editor/submissions/:id/reviews/:review/remind', async (c) => { const s = await handled(c); await remind(c, s); return back(c, s, 'reminded') })
+editor.post('/editor/submissions/:id/reviews/:review/due', async (c) => { const s = await handled(c); return back(c, s, 'reviewmoved', await changeDue(c, s)) })
 editor.post('/editor/submissions/:id/reviews/:review/cancel', async (c) => { const s = await handled(c); return back(c, s, 'cancelled', await cancel(c, s)) })
 
 editor.post('/editor/submissions/:id/delete', adminOnly, async (c) => {
@@ -335,6 +338,49 @@ editor.post('/editor/submissions/:id/decide', async (c) => {
     ...plugins.flatMap((p) => p.accepted?.(c, s, submitter!, undo) ?? []),
   ])
   return back(c, s, 'decided', undo)
+})
+
+/** Waiting for an author who does not answer. A paper under review gets a decision instead, and one in an issue is taken out first. */
+const CLOSABLE: Status[] = ['revisions', 'accepted']
+/** Where a closed or declined submission goes when it is opened again: to the step that it had reached, or to the editor. */
+function returnsTo(s: Submission, decisions: { round: number; decision: string }[]): Status {
+  const last = decisions.find((d) => d.round === s.round)?.decision
+  return s.status !== 'withdrawn' ? 'submitted' : s.stage ? 'accepted' : last === 'revisions' ? 'revisions' : 'submitted'
+}
+const CloseForm: FC<{ s: Submission }> = ({ s }) => (CLOSABLE.includes(s.status) ? <section class="panel"><details><summary>Close this submission</summary><form method="post" action={`/editor/submissions/${s.id}/close`} class="fields space" data-confirm="Close this submission and email the author?">
+  <p>For an author who no longer answers. It leaves the list of open work and is kept as withdrawn. You can reopen it later.</p>
+  <Field label="Reason for the author" name="reason" rows={4} max={5000} hint="The author gets this by email. Say what you waited for and since when." /><div><button class="button danger">Close this submission</button></div></form></details></section> : null)
+const ReopenForm: FC<{ s: Submission; back: Status }> = ({ s, back }) => (s.status === 'declined' || s.status === 'withdrawn' ? <section class="panel"><details><summary>Reopen this submission</summary><form method="post" action={`/editor/submissions/${s.id}/reopen`} class="fields space" data-confirm="Reopen this submission and email the author?">
+  <p>{s.status === 'declined' ? 'For an appeal that was accepted, or a decision made by mistake. An editor who was not involved in the decision should take over: choose them under Editor.' : 'Only when the author agrees, because a withdrawn paper may have been sent to another journal.'} {back === 'accepted' ? 'It returns to production.' : back === 'revisions' ? 'It waits for the revision again.' : 'It returns to the editors, who can invite reviewers and decide again.'} Earlier reviews and decisions are kept.</p>
+  <Field label="Message to the author" name="reason" rows={4} max={5000} />{back === 'revisions' && <Field label="Revision due" name="due_on" type="date" value={day(inDays(REVISION_DAYS))} />}<div><button class="button">Reopen this submission</button></div></form></details></section> : null)
+const submitterOf = async (c: C, s: Submission) => (await one<User>(c.env.DB, 'SELECT * FROM users WHERE id = ?', s.submitter_id))!
+
+editor.post('/editor/submissions/:id/close', async (c) => {
+  const s = await handled(c)
+  const db = c.env.DB
+  const message = text(await readForm(c), 'reason', 'Reason for the author', { max: 5000 })
+  if (!CLOSABLE.includes(s.status)) throw new UserError('Only a submission that waits for a revision or is in production can be closed.', 409)
+  const undo = newUndo()
+  await commit(db, [move(db, s.id, [s.status], 'withdrawn'), undoable(c, undo, 'Closed submission', [{ do: 'set', table: 'submissions', where: { id: s.id, status: 'withdrawn', round: s.round, stage: s.stage }, values: { status: s.status } }], s.id),
+    logEvent(db, s.id, me(c).id, `Closed by the editor: ${message}`), mail(db, await submitterOf(c, s), 'closed', { title: s.title, id: String(s.id), message, ...signed(me(c)) }, `${origin(c)}/submissions/${s.id}`, undo)])
+  return back(c, s, 'closed', undo)
+})
+editor.post('/editor/submissions/:id/reopen', async (c) => {
+  const s = await handled(c)
+  const f = await readForm(c)
+  const db = c.env.DB
+  const message = text(f, 'reason', 'Message to the author', { max: 5000 })
+  if (s.status !== 'declined' && s.status !== 'withdrawn') throw new UserError('This submission is open already.', 409)
+  const decisions = await all<{ id: number; round: number; decision: string; due_on: string }>(db, 'SELECT id, round, decision, due_on FROM decisions WHERE submission_id = ? ORDER BY id DESC', s.id)
+  const to = returnsTo(s, decisions)
+  const due = revisionDue(f, to)
+  const asked = to === 'revisions' ? decisions.find((d) => d.round === s.round) : undefined
+  const undo = newUndo()
+  await commit(db, [move(db, s.id, [s.status], to), ...(asked ? [db.prepare('UPDATE decisions SET due_on = ? WHERE id = ?').bind(due, asked.id)] : []),
+    undoable(c, undo, 'Reopened submission', [{ do: 'set', table: 'submissions', where: { id: s.id, status: to, round: s.round, stage: s.stage }, values: { status: s.status } }, ...(asked ? [{ do: 'set' as const, table: 'decisions' as const, where: { id: asked.id, due_on: due }, values: { due_on: asked.due_on } }] : [])], s.id),
+    logEvent(db, s.id, me(c).id, `Reopened: ${message}`),
+    mail(db, await submitterOf(c, s), 'reopened', { title: s.title, id: String(s.id), message, next: to === 'accepted' ? 'It continues where it stopped in production.' : to === 'revisions' ? `Please send your revised manuscript by ${mailDate(due)}.` : 'An editor will consider it again and write to you with a decision.', ...signed(me(c)) }, `${origin(c)}/submissions/${s.id}`, undo)])
+  return back(c, s, 'reopened', undo)
 })
 
 editor.post('/editor/submissions/:id/production', async (c) => {

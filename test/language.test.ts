@@ -39,7 +39,7 @@ describe('languages', () => {
 
   it('has hand-written Urdu for every page, with the same parts, numbers and links as the English', async () => {
     const { results } = await env.DB.prepare("SELECT slug, body, body_ur, published FROM pages").all<{ slug: string; body: string; body_ur: string; published: number }>()
-    expect(results.length).toBe(7)
+    expect(results.length).toBe(9)
     for (const { slug, body, body_ur, published } of results) {
       const count = (s: string, p: RegExp) => (s.match(p) ?? []).length
       for (const part of [/^## /gm, /^- /gm, /\n\n/g, /\*\*/g]) expect(count(body_ur, part), `${slug} ${part}`).toBe(count(body, part))

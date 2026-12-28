@@ -215,6 +215,8 @@ describe('everyday work', () => {
 
   it('collects news for editors in one email, and nothing else', async () => {
     await env.DB.prepare('DELETE FROM outbox').run()
+    // One account sends at most five a day
+    await env.DB.prepare("UPDATE submissions SET submitted_at = '2026-01-01T00:00:00.000Z'").run()
     await ed.post('/profile', { given_name: 'Test', family_name: 'ed', digest: 'daily' })
     await author.post('/submit', manuscript({ title: 'News one' }))
     await author.post('/submit', manuscript({ title: 'News two' }))

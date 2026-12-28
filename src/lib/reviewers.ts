@@ -6,6 +6,7 @@ import { freeMail } from './scan'
 export interface Known extends User {
   active: number; done: number; declined: number; silent: number; on_time: number; days: number | null; last: string | null
   /** Said before that they have a conflict with this paper. */ refused: number
+  /** What became of an earlier invitation in this round. */ before: string | null
   /** Has written with one of its authors for this journal. */ together: number
 }
 /** Papers of the person who looks are left out, or the numbers would tell them who reviewed those. */
@@ -16,14 +17,15 @@ const TALLY = `LEFT JOIN (SELECT r.reviewer_id, SUM(r.status = 'accepted' OR (r.
     AVG(CASE WHEN r.status = 'completed' THEN julianday(r.completed_at) - julianday(r.invited_at) END) AS days, MAX(r.invited_at) AS last
   FROM reviews r JOIN submissions s ON s.id = r.submission_id WHERE ${NOT_OWN} GROUP BY r.reviewer_id) n ON n.reviewer_id = u.id`
 
-export const allReviewers = (db: D1Database, viewer: User, q: string) => all<Known>(db, `SELECT u.*, ${NUMBERS}, 0 AS refused, 0 AS together FROM users u ${TALLY}
+export const allReviewers = (db: D1Database, viewer: User, q: string) => all<Known>(db, `SELECT u.*, ${NUMBERS}, 0 AS refused, 0 AS together, NULL AS before FROM users u ${TALLY}
   WHERE u.is_reviewer = 1 AND u.disabled = 0 AND (?4 = '' OR instr(lower(u.given_name || ' ' || u.family_name || ' ' || u.email || ' ' || u.affiliation || ' ' || u.interests), lower(?4))) ORDER BY u.family_name, u.given_name LIMIT 500`, viewer.id, viewer.email, now(), q)
 
 const PAPER = `EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = ?4 AND r.reviewer_id = u.id AND r.decline_reason = 'conflict') AS refused,
+  (SELECT r.status FROM reviews r WHERE r.submission_id = ?4 AND r.reviewer_id = u.id AND r.round = (SELECT round FROM submissions WHERE id = ?4)) AS before,
   EXISTS (SELECT 1 FROM authors a JOIN authors b ON b.submission_id = a.submission_id JOIN authors p ON p.email = b.email AND p.submission_id = ?4 WHERE a.email = u.email AND a.submission_id <> ?4) AS together`
-/** People who may review this submission and have not been asked in this round. */
+/** People who may review this submission and are not asked in this round. Someone who declined, or whose review was cancelled, can be asked again. */
 export const reviewersFor = (db: D1Database, viewer: User, s: Submission) => all<Known>(db, `SELECT u.*, ${NUMBERS}, ${PAPER} FROM users u ${TALLY} WHERE u.is_reviewer = 1 AND u.disabled = 0 AND u.id <> ?5
-  AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = ?4 AND a.email = u.email) AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = ?4 AND r.reviewer_id = u.id AND r.round = ?6)
+  AND NOT EXISTS (SELECT 1 FROM authors a WHERE a.submission_id = ?4 AND a.email = u.email) AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.submission_id = ?4 AND r.reviewer_id = u.id AND r.round = ?6 AND r.status NOT IN ('declined', 'cancelled'))
   AND NOT EXISTS (SELECT 1 FROM guest_editors g WHERE g.issue_id = ?7 AND g.user_id = u.id) ORDER BY u.family_name LIMIT 500`, viewer.id, viewer.email, now(), s.id, s.submitter_id, s.round, s.special_id)
 export const knownFor = async (db: D1Database, viewer: User, s: Submission, user: number) => (await all<Known>(db, `SELECT u.*, ${NUMBERS}, ${PAPER} FROM users u ${TALLY} WHERE u.id = ?5`, viewer.id, viewer.email, now(), s.id, user))[0]!
 
