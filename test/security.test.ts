@@ -173,6 +173,7 @@ describe('mail', () => {
     expect(head).toMatch(/^From: ".+" <journal@pakanthro\.org>/)
     expect(Buffer.from(body.split('\r\n--')[0]!, 'base64').toString()).toMatch(/^سلام https:\/\/journal\.test\/x\n\n--\n/)
     const subject = /Subject: ((?:.|\r\n )*?)\r\nMIME/.exec(head)![1]!
+    await env.DB.prepare("UPDATE pages SET published = 0 WHERE slug = 'archiving'").run()
     expect(subject.split('\r\n ').every((x) => x.length <= 75)).toBe(true)
     expect(subject.split('\r\n ').map((x) => Buffer.from(x.slice(10, -2), 'base64').toString()).join('')).toBe('Review due: گھریلو معیشت اور موسمی ہجرت پر ایک طویل عنوان')
     expect(await env.DB.prepare('SELECT body, (SELECT last_error FROM mailbox) AS problem FROM outbox').first()).toEqual({ body: '', problem: '' })
